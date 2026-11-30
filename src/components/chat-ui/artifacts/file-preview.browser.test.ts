@@ -71,7 +71,7 @@ beforeAll(async () => {
       import{Message,MessageContent}from'./src/components/ai-elements/message';import{MessageFileChip}from'./src/components/chat-ui/artifacts/message-file-chip';
       const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
       function DetectionExamples(){return <>{['streaming','static'].map(mode=><React.Fragment key={mode}><section aria-label={mode+' path detection'}><AgentResponse sessionId="fixture" mode={mode} text={${JSON.stringify(prose)}}/></section><section aria-label={mode+' inferred files'}><AgentResponse sessionId="fixture" mode={mode} text={${JSON.stringify(inferred)}}/></section><section aria-label={mode+' literal file labels'}><AgentResponse sessionId="fixture" mode={mode} text={${JSON.stringify(literalExamples)}}/></section></React.Fragment>)}</>}
-      function AttachmentExample(){return <section aria-label="Sent attachment"><Message from="user"><MessageContent><MessageFileChip tone="bubble" attachment={{fileName:'review.md',originalName:${JSON.stringify(pastedName)},mimeType:'text/markdown',size:99,uploadedAt:'2026-10-27T15:01:25Z'}}/></MessageContent></Message></section>}
+      function AttachmentExample(){return <section aria-label="Sent attachment"><Message from="user"><MessageContent><span>Review <MessageFileChip tone="bubble" attachment={{fileName:'review.md',originalName:${JSON.stringify(pastedName)},mimeType:'text/markdown',size:99,uploadedAt:'2026-10-27T15:01:25Z'}}/> please.</span></MessageContent></Message></section>}
       function ComposerExample(){const editor=useRef(null);const submitted=useRef(0);useEffect(()=>{window.draftComposer={output:()=>editor.current.getMarkerOutput(),snapshot:()=>editor.current.snapshot(),restore:snapshot=>editor.current.restore(snapshot),focusEnd:()=>editor.current.focus({end:true}),submitted:()=>submitted.current}},[]);return <section aria-label="Draft attachments" className="rounded-md border"><ChatInputEditor ref={editor} ariaLabel="Draft message" onSubmit={()=>submitted.current++}/></section>}
       function Chat(){const [shown,setShown]=useState(false);const file=useBesidePreview('fixture');useBesideRegion('fixture',{available:true,side:'right',showing:shown&&!!file,show:()=>setShown(true)});
       return <main className="flex h-screen"><section role="log" aria-label="Chat" {...{[PREVIEW_HOST_ATTRIBUTE]:'fixture'}} className="min-w-0 w-1/2 space-y-3 overflow-auto p-6">{location.search.includes('composer')&&<ComposerExample/>}<AttachmentExample/><AgentResponse sessionId="fixture" text={${JSON.stringify(names.map(name => `[${name}](${name === 'output.bin' ? outputPath : `/fixture/${name}`})`).join('\n\n'))}}/><DetectionExamples/></section><aside className="min-w-0 w-1/2 border-l">{file&&<BesideFileView host="fixture"/>}</aside></main>}
@@ -331,6 +331,25 @@ it.skipIf(!enabled)('keeps uploaded text as a readable chip in both themes and o
       expect(contrast.radius).toBeGreaterThan(100);
       expect(await chip.innerText()).toContain('99 B');
       if (process.env.RI_ARTIFACT_SCREENSHOTS) await chip.screenshot({ path: path.join(process.env.RI_ARTIFACT_SCREENSHOTS, `attachment-chip-${dark ? 'dark' : 'light'}.png`) });
+      for (const width of [1200, 640, 390]) {
+        await p.setViewportSize({ width, height: 900 });
+        const layout = await chip.evaluate(element => {
+          const [icon, name, size] = Array.from(element.children).map(child => child.getBoundingClientRect());
+          return {
+            iconEnd: icon.right, nameStart: name.left, nameEnd: name.right, sizeStart: size.left,
+            sameLine: Math.max(icon.top, name.top, size.top) < Math.min(icon.bottom, name.bottom, size.bottom),
+            height: element.getBoundingClientRect().height,
+            clipped: element.scrollWidth > element.clientWidth,
+          };
+        });
+        expect(layout.sameLine, JSON.stringify({ dark, width, ...layout })).toBe(true);
+        expect(layout.nameStart).toBeGreaterThanOrEqual(layout.iconEnd);
+        expect(layout.sizeStart).toBeGreaterThanOrEqual(layout.nameEnd);
+        expect(layout.height).toBeLessThan(28);
+        expect(layout.clipped).toBe(false);
+        if (process.env.RI_ARTIFACT_SCREENSHOTS) await chip.screenshot({ path: path.join(process.env.RI_ARTIFACT_SCREENSHOTS, `attachment-chip-${dark ? 'dark' : 'light'}-${width}.png`) });
+      }
+      await p.setViewportSize({ width: 1200, height: 900 });
     }
     await chip.click();
     const view = p.getByRole('region', { name: `${pastedName}, beside the chat`, exact: true });

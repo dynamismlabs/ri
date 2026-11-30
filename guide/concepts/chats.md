@@ -80,6 +80,8 @@ Messages from your main chat or another agent arrive labeled with who sent them.
 
 Drop or paste any file into a message, up to 50 MiB. Put it between your words when its place matters, like "these too?" right after a second screenshot. Once you send, its name stays where you put it, and pictures and PDFs show as thumbnails along the bottom of the message, so a screenshot never breaks up a sentence. Click either one to open it. The agent opens the file with its own tools.
 
+Text files, including long text you paste, stay in a compact chip with their name and size. Click the chip to read the file.
+
 Type `@` to mention a task, note, agent, app, Connector or file, so the chat gets the real thing instead of your description of it. Type `@#` to pick a GitHub issue or pull request.
 
 ## Finishing a chat
