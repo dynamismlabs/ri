@@ -29,4 +29,10 @@ The routing table sets which events go to which channel:
 
 Under **Advanced**, scheduled digests send you a summary on a schedule instead of one alert at a time.
 
+## After an interruption
+
+Ri keeps up to five of the newest unsent alerts for each destination, so coming back does not flood you with old notifications. Desktop alerts expire after 15 minutes. Browser push and Telegram alerts expire after one hour if Ri has not sent them yet.
+
+Expired and skipped alerts stay in notification history. Your chats, tasks and saved results stay in Ri.
+
 On a Mac, the desktop app's notifications need a copy of Ri signed by Apple. Preview builds can't show them.

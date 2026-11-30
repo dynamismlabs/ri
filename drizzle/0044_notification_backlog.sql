@@ -1,0 +1,1 @@
+CREATE INDEX `idx_notification_deliveries_channel_pending` ON `notification_deliveries` (`channel_id`,`status`,`created_at`,`id`);

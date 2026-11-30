@@ -479,6 +479,10 @@ retried on the next re-fire of that event, so inline processing self-heals witho
 worker. (The `nextAttemptAt`/`failed` columns are the seam a future worker uses to retry *without* a
 re-fire — deferred.)
 
+**Recovery backlog limits (2026-11-30).** Each destination keeps at most five of its newest pending alerts. Unsent desktop alerts expire after 15 minutes. Server-delivered alerts expire after one hour, including failed alerts re-fired later. Older or excess pending deliveries become `skipped`, preserving history and dedupe keys without claiming a successful send. Disabled destinations' pending alerts are skipped too. The chat, task and saved result are unaffected.
+
+Desktop alerts are claimed and acknowledged by the native app, so the server sweep never sends them. It retires obsolete pending records in pages of 50 using ids only and yields between pages. The delivery lookup reads one external destination's fresh pending alerts with an indexed range and a limit. The shared index is `(channel_id, status, created_at, id)`. Channels are loaded once per sweep, and the sweep yields between destinations. Native delivery history keeps its separate 24-hour window for restoring OS notification click handlers.
+
 **No `sending` state in v1.** Inline single-process delivery goes straight `pending → sent | failed`.
 A `sending` state only earns its keep with concurrent workers claiming rows — and then it needs real
 lease columns (`lockedAt`/`claimId`/stale-reset) or a crash strands rows in `sending` forever. So

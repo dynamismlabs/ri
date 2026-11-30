@@ -1,6 +1,7 @@
 import type { NotificationChannelRecord, NotificationDeliveryRecord, StoredRenderedNotification } from '@/db/types';
 
-export const DESKTOP_NOTIFICATION_AGE_MS = 24 * 60 * 60_000;
+export const DESKTOP_NOTIFICATION_AGE_MS = 15 * 60_000;
+export const DESKTOP_NOTIFICATION_HISTORY_MS = 24 * 60 * 60_000;
 export const DESKTOP_NOTIFICATION_BATCH = 5;
 
 export function isDesktopNotificationChannel(channel: Pick<NotificationChannelRecord, 'kind' | 'config'>) {

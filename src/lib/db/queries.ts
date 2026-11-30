@@ -74,6 +74,7 @@ import { camelizeKeys, snakeizeKeys } from '@/lib/case/keys';
 import type { StoredAttachment } from '@/lib/db/schema';
 import { messagePreview } from '@/lib/utils/message-preview';
 import { queueConversationHumanMessage, failConversationMessage } from './conversation-queries';
+import { NOTIFICATION_MAX_PENDING, NOTIFICATION_CLEANUP_BATCH, NOTIFICATION_EXPIRED_REASON } from '@/lib/notifications/backlog-policy';
 export * from '@/lib/work-results/queries';
 export * from '@/lib/work-results/completion-queries';
 export * from './work-result-runtime-queries';
@@ -12778,13 +12779,54 @@ export function upsertDelivery(input: CreateNotificationDeliveryInput): boolean 
   return result.changes > 0;
 }
 
-/** Deliveries still pending since before `before`: queued, committed, and never sent. */
-export function listStrandedDeliveries(before: string): NotificationDeliveryRecord[] {
+/** One server-delivered channel's recent crash-stranded alerts, newest first.
+ * Selecting channels before reading deliveries keeps desktop payloads out of
+ * this path, and the channel/status/time index bounds every read. */
+export function listStrandedDeliveries(channelId: string, before: string, since: string, limit: number): NotificationDeliveryRecord[] {
   return getDb()
     .select()
     .from(notificationDeliveries)
-    .where(and(eq(notificationDeliveries.status, 'pending'), lt(notificationDeliveries.createdAt, before)))
+    .where(and(eq(notificationDeliveries.channelId, channelId), eq(notificationDeliveries.status, 'pending'),
+      gte(notificationDeliveries.createdAt, since), lt(notificationDeliveries.createdAt, before)))
+    .orderBy(desc(notificationDeliveries.createdAt), desc(notificationDeliveries.id))
+    .limit(limit)
     .all();
+}
+
+/** Retire a bounded page of stale or excess pending alerts without reading
+ * their event JSON. Keep history and dedupe keys, and do not count a send. */
+export function pruneNotificationBacklog(channelId: string, since: string, keep: number, limit: number): number {
+  const db = getDb();
+  const pending = and(eq(notificationDeliveries.channelId, channelId), eq(notificationDeliveries.status, 'pending'));
+  const columns = { id: notificationDeliveries.id, createdAt: notificationDeliveries.createdAt };
+  const excess = db.select(columns).from(notificationDeliveries).where(pending)
+    .orderBy(desc(notificationDeliveries.createdAt), desc(notificationDeliveries.id)).limit(limit).offset(keep).all();
+  const expired = excess.length === limit ? [] : db.select(columns).from(notificationDeliveries)
+    .where(and(pending, lt(notificationDeliveries.createdAt, since)))
+    .orderBy(desc(notificationDeliveries.createdAt), desc(notificationDeliveries.id)).limit(limit - excess.length).all();
+  const rows = new Map([...excess, ...expired].map(row => [row.id, row]));
+  const groups = new Map<string, string[]>();
+  for (const row of rows.values()) {
+    const reason = keep === 0 ? 'This notification destination was turned off.'
+      : row.createdAt < since ? NOTIFICATION_EXPIRED_REASON : 'Newer alerts replaced this notification.';
+    const ids = groups.get(reason) ?? [];
+    ids.push(row.id);
+    groups.set(reason, ids);
+  }
+  let changed = 0;
+  for (const [reason, ids] of groups) {
+    // These ids were selected as pending immediately above, with no yield.
+    // Target their primary keys alone: a status predicate makes SQLite choose
+    // the status index and walk the entire backlog again for every batch.
+    changed += db.update(notificationDeliveries).set({ status: 'skipped', updatedAt: new Date().toISOString(), lastError: reason })
+      .where(inArray(notificationDeliveries.id, ids)).run().changes;
+  }
+  return changed;
+}
+
+export function markDeliverySkipped(id: string, reason: string): void {
+  getDb().update(notificationDeliveries).set({ status: 'skipped', updatedAt: new Date().toISOString(), lastError: reason })
+    .where(eq(notificationDeliveries.id, id)).run();
 }
 
 /** All still-processable deliveries for an event across the given channels (pending OR failed → self-heals on re-fire). */
@@ -12872,10 +12914,12 @@ export function claimDesktopNotificationDelivery(channelId: string, userId: stri
     const channel = getNotificationChannel(channelId);
     if (!channel?.enabled || channel.userId !== userId || channel.kind !== 'in_app' || channel.config.surface !== 'desktop') return;
     const now = new Date().toISOString();
-    db.update(notificationDeliveries).set({ status: 'skipped', updatedAt: now, lastError: 'This desktop alert expired while the app was closed.' })
-      .where(and(eq(notificationDeliveries.channelId, channelId), eq(notificationDeliveries.userId, userId), eq(notificationDeliveries.status, 'pending'), lt(notificationDeliveries.createdAt, since))).run();
+    // The API trims the full backlog with yields before claiming. Keep this
+    // helper bounded too, including callers with an old pending destination.
+    pruneNotificationBacklog(channelId, since, NOTIFICATION_MAX_PENDING, NOTIFICATION_CLEANUP_BATCH);
     const row = db.select().from(notificationDeliveries).where(and(
       eq(notificationDeliveries.channelId, channelId), eq(notificationDeliveries.userId, userId), eq(notificationDeliveries.status, 'pending'),
+      gte(notificationDeliveries.createdAt, since),
     )).orderBy(asc(notificationDeliveries.createdAt), asc(notificationDeliveries.id)).limit(1).get();
     if (!row) return;
     return db.update(notificationDeliveries).set({

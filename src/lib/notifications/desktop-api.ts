@@ -7,7 +7,8 @@ import {
 	getNotificationChannel,
 	updateNotificationChannel,
 } from '@/lib/db/queries';
-import { DESKTOP_NOTIFICATION_AGE_MS, desktopNotificationPath } from '@/lib/notifications/desktop-contract';
+import { DESKTOP_NOTIFICATION_AGE_MS, DESKTOP_NOTIFICATION_HISTORY_MS, desktopNotificationPath, isDesktopNotificationChannel } from '@/lib/notifications/desktop-contract';
+import { trimNotificationBacklog } from '@/lib/notifications/backlog';
 import { defaultChannelEvents } from '@/lib/notifications/events';
 import { notify } from '@/lib/notifications/notify';
 import { getNotifierUserId } from '@/lib/notifications/user';
@@ -26,7 +27,8 @@ const since = () => new Date(Date.now() - DESKTOP_NOTIFICATION_AGE_MS).toISOStri
 
 export function desktopNotificationStatusResult(id: string) {
   const channel = getNotificationChannel(id);
-  return reply({ channel: channel ?? null, history: channel ? desktopNotificationHistory(id, getNotifierUserId(), since()).map(row => ({
+  const historySince = new Date(Date.now() - DESKTOP_NOTIFICATION_HISTORY_MS).toISOString();
+  return reply({ channel: channel ?? null, history: channel ? desktopNotificationHistory(id, getNotifierUserId(), historySince).map(row => ({
     id: row.id, url: desktopNotificationPath(row.rendered?.url ?? row.event.url), status: row.status, error: row.lastError,
   })) : [] }, { status: 200, headers: { 'Cache-Control': 'no-store' } });
 }
@@ -40,6 +42,8 @@ export async function desktopNotificationActionResult(input: z.input<typeof desk
     if (body.action === 'disable') return reply({ channel: updateNotificationChannel(id, { enabled: false }) }, { status: 200, headers: { 'Cache-Control': 'no-store' } });
     if (body.action === 'ack') return reply({ acknowledged: acknowledgeDesktopNotificationDelivery({ ...body, channelId: id, userId }) }, { status: 200, headers: { 'Cache-Control': 'no-store' } });
     if (body.action === 'claim') {
+      const channel = getNotificationChannel(id);
+      if (channel?.userId === userId && isDesktopNotificationChannel(channel)) await trimNotificationBacklog(channel);
       const row = claimDesktopNotificationDelivery(id, userId, since());
       return reply({ claim: row && row.providerMessageId && row.rendered ? {
         id: row.id, receipt: row.providerMessageId,

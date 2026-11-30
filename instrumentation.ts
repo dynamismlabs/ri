@@ -157,7 +157,7 @@ export async function register() {
     const drain = () =>
       perfScope('timer:notifier', () => drainPendingNotifications())
         .then((n) => {
-          if (n > 0) console.log(`[notifier] sent ${n} notification(s) left pending`);
+          if (n > 0) console.log(`[notifier] attempted ${n} pending notification(s)`);
         })
         .catch((err) => console.warn('[notifier] drain failed', err));
     void drain();
