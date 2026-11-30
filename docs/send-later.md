@@ -1,10 +1,11 @@
 # Send later
 
-Status: proposed (2026-11-27). Not built. Extends the message queue
-(`docs/message-queue.md`). Clickable mockup: `personal/send-later-mockup/index.html`
-on the AI Mac Mini, hosted at https://ri-send-later-trey.beamd.run while its
-server runs. Its eight numbered steps are moments of this one design, not
-alternatives.
+Status: building (2026-11-30), on branch `send-later`. Extends the message
+queue (`docs/message-queue.md`) and replaces PR #77 (Schedule resume after a
+rate limit), whose delivery moves onto this. Clickable mockup of the composer
+parts: `personal/send-later-mockup/index.html` on the AI Mac Mini. Its eight
+steps are moments of one design. Its step 8 (a "Continue at 3:40 PM" button)
+is replaced by the automatic limit resume below.
 
 ## Summary
 
@@ -14,15 +15,19 @@ waits in the same strip above the message box, has the same Send now, Edit
 and Delete, is kept in the same table on the Home, and goes out through the
 same send path, as the person's own message.
 
-Three ways in, no new permanent button:
+The usage-limit resume is the same thing, started by Ri: when a turn stops
+on a provider limit with a known reset, Ri queues "Continue where you left
+off." for one minute after the reset, on its own, as Claude does. The limit
+line in the transcript has a checkbox, on by default, to turn that off.
 
-1. **The send button's menu.** While the chat works, hovering send already
-   shows Queue and Send now. Send later is a third row. While the chat is
-   idle, right-click (or press and hold on a phone) opens the same menu with
-   Send and Send later.
+Ways in, with no new permanent button:
+
+1. **The send button's menu.** While the chat works (or waits out a limit),
+   hovering send shows Queue and Send now. Send later is a third row. While
+   the chat is idle, right-click (or press and hold on a phone) opens the
+   same menu with Send and Send later.
 2. **A Send later row in the + menu,** for people who never right-click.
-3. **The usage-limit line,** which offers "Continue at 3:40 PM" when a turn
-   stops on a provider limit. See [Relationship to PR #77](#relationship-to-pr-77).
+3. **The limit line,** automatic, with its checkbox.
 
 ## Why
 
@@ -42,9 +47,10 @@ Evidence from the owner's Home on 2026-11-27: of the 100 one-time schedules
 there, 84 send a message into an existing chat. Most are agents waking
 themselves (a different need, which stays on schedules). The person-driven
 ones are usage limits: the night of 2026-11-26 the owner had a chat set up
-three "resume after Claude's limit resets" schedules for 11:41 PM. Each of
-those arrived as `[from trigger …]` rather than as the owner's message, and
-setting them up took a turn.
+three "resume after Claude's limit resets" schedules. Each arrived as
+`[from trigger …]` rather than as the owner's message, and setting them up
+took a turn. The owner's history also has a Claude chat that hit its weekly
+limit and moved to Codex.
 
 ## What the person sees
 
@@ -55,20 +61,17 @@ The send arrow looks the same as today. Its menu answers one question,
 
 | Chat | How it opens | Rows |
 | --- | --- | --- |
-| Working | Hover (existing `HoverCard`), or right-click / hold | Queue ↩ · Send now ⌘↩ · **Send later ›** |
+| Working, or waiting out a limit | Hover (existing `HoverCard`), or right-click / hold | Queue ↩ · Send now ⌘↩ · **Send later ›** |
 | Idle, with text | Right-click, or press and hold on a touch screen | Send ↩ · **Send later ›** |
 | Empty box, or Stop showing | Nothing new | |
 
 - The idle send button's tooltip gains a second line, "Right-click to send
-  later", so a person who hovers learns the gesture without new chrome. It
-  uses `Tip` as today. Touch screens show no tooltip, and the hold is the
-  phone's ordinary long-press.
-- Hold is 450 ms of pointer-down on a touch pointer, with a light haptic
-  where `navigator.vibrate` exists. The release that ends a hold doesn't
-  also send. The button sets `-webkit-touch-callout: none` and
+  later". Touch screens show no tooltip, and the hold is the phone's
+  ordinary long-press.
+- Hold is 450 ms of pointer-down on a touch pointer. The release that ends a
+  hold doesn't also send. The button sets `-webkit-touch-callout: none` and
   `user-select: none` so iOS doesn't offer text selection.
-- Send later's row says "Pick a time. It waits on your Home".
-- No keyboard shortcut in v1. See [Open questions](#open-questions).
+- No keyboard shortcut in v1. No "New" tags.
 
 ### 2. The time picker
 
@@ -80,28 +83,22 @@ Presets, each showing its exact time on the right:
 
 | Preset | Shown when | Time |
 | --- | --- | --- |
-| When Claude resets (the chat's engine name) | The Usage pill is red for the chat's engine (90% or more of a window, or blocked), or a turn just stopped on its limit | The reset Ri reads for the Usage pill, or #77's computed resume time (reset plus one minute). Subtitle "Your 5-hour limit is at 92%" or "…is used up" |
+| When Claude resets (the chat's engine) | The chat is waiting out a limit with a known reset | reset + 1 minute |
 | In 1 hour | Always | now + 60 min |
 | Tomorrow morning | Always | 9:00 AM tomorrow |
 | Monday morning | When Monday isn't tomorrow | 9:00 AM next Monday |
 
-Below them, a text box: "Or type a time, like fri 2pm". It reads plain
-words with `parseTypedDate` (`src/lib/date-input.ts`, the task date picker's
-parser) extended for times of day and relative times: `4pm`,
-`tomorrow 8am`, `mon 10am`, `in 2 hours`, `in 30 min`, `tonight`,
-`dec 9 2pm`. A line under the box shows what it read ("↩ to send tomorrow
-at 8:00 AM") or "Not a time yet. Try 4pm or tomorrow 8am". Enter picks it.
-A time in the past isn't accepted. A bare hour with no am/pm means the next
-one coming up, and hours 1 to 6 mean afternoon.
+Below them, a text box: "Or type a time, like fri 2pm". It reads plain words
+with chrono, as the task date picker does (`src/lib/date-input.ts`), for times:
+`4pm`, `tomorrow 8am`, `mon 10am`, `in 2 hours`, `in 30 min`, `tonight`,
+`dec 9 2pm`. A line under the box shows what it read ("↩ to send tomorrow at
+8:00 AM") or "Not a time yet. Try 4pm or tomorrow 8am". Enter picks it. A
+time in the past isn't accepted. A bare hour with no am/pm means the next one
+coming up, and hours 1 to 6 mean afternoon.
 
-Times show in the person's local time zone. Wording everywhere:
-
-- Short, in rows and on the right of presets: `3:40 PM`, `Tomorrow 9:00 AM`,
-  `Mon 9:00 AM`, `Dec 9, 2:00 PM`. Preset rows use the day name for
-  tomorrow (`Sat 9:00 AM`) so "Tomorrow morning · Tomorrow 9:00 AM" never
-  repeats itself.
-- In a sentence: "today at 3:40 PM", "tomorrow at 9:00 AM",
-  "Monday at 9:00 AM", "Dec 9 at 2:00 PM".
+Times show in the person's time zone. Short in rows (`3:40 PM`,
+`Tomorrow 9:00 AM`, `Mon 9:00 AM`, `Dec 9, 2:00 PM`), and in a sentence
+elsewhere ("today at 3:40 PM", "tomorrow at 9:00 AM", "Monday at 9:00 AM").
 
 **Picking from the send button schedules at once,** like Slack and Gmail:
 the message is written, so the box clears, the row appears in the strip,
@@ -111,299 +108,273 @@ the row and puts the message back in the box, chips and all).
 ### 3. The + menu
 
 `ChatAddMenu` gets a **Send later** row (icon `ClockArrowUp`) directly above
-**Schedule this chat** (icon `Clock`, unchanged). Send later is this
-message, once. Schedule this chat repeats. The row shows wherever the
-queue does (`ChatCapabilities.messageQueue !== false`), so not in team chats.
+**Schedule this chat** (icon `Clock`, unchanged). Send later is this message,
+once. Schedule this chat repeats. The row shows wherever the queue does
+(`ChatCapabilities.messageQueue !== false`), so not in team chats.
 
-Here the message often isn't written yet, so **picking a time arms the
-box instead of sending:**
-
-- A band across the top of the message box, using the existing
-  `data-slot="composer-band"` pattern: clock icon, "Sends **tomorrow at
-  9:00 AM**", then **Change** (reopens the picker) and × ("Send normally
-  instead").
-- The send button shows `ClockArrowUp` in the working color, tooltip
-  "Schedule for tomorrow at 9:00 AM".
-- The placeholder reads "Write the message to send tomorrow at 9:00 AM".
-- Enter (or the button) schedules it, clears the box and the band, and
-  shows the same toast. While armed, the send menu doesn't open: the band
-  is the control.
-- The armed time is composer state, kept and lost exactly as the draft text
-  is.
+Here the message often isn't written yet, so **picking a time arms the box
+instead of sending:** a band across the top of the message box
+(`data-slot="composer-band"`) says "Sends **tomorrow at 9:00 AM**" with
+**Change** and ×, the send button shows `ClockArrowUp`, and Enter schedules
+it. The armed time is composer state, kept and lost as the draft text is.
 
 ### 4. In the queue strip
 
-A scheduled message is a row in `MessageQueueStrip`:
-
-- `ClockArrowUp` in place of `ListEnd`.
-- Its time as a small outlined capsule button before Send now. Clicking it
-  opens the picker titled "Change when it sends". A change shows a toast
-  "Moved to Monday at 9:00 AM".
-- Send now, Edit and Delete as today. Send now's tooltip: "Sends it now
-  instead of tomorrow at 9:00 AM". Edit puts the message back in the box
-  with its chips and arms the box with its time, so editing keeps the
-  schedule unless the person clears the band.
-- Order: plain queued messages first (they go after this turn), then
-  scheduled ones by time.
-- On a narrow strip (the existing `@container/queue` query, a phone or a
-  slim panel) the time moves under the message text as a small line, so the
-  text keeps its room. The three touch buttons stay.
-- The strip shows whenever it has rows, idle or working, as today.
+A scheduled message is a row in `MessageQueueStrip` with `ClockArrowUp` in
+place of `ListEnd` and its time as a small button before Send now. Clicking
+the time opens the picker titled "Change when it sends". Send now, Edit and
+Delete as today. Edit puts the message back in the box and arms the box with
+its time. Order: plain queued messages first, then scheduled ones by time.
+On a narrow strip the time moves under the message text.
 
 ### 5. When it goes
 
 At its time, once the chat is free, it goes out as the person's own message,
-with its files, chips and app context, exactly as if typed then. Under the
-bubble, a quiet line: "Sent later, at 9:00 AM". If the Home was off or
-asleep and it went late, the line says so: "Sent at 11:20 AM, set for
-9:00 AM", following the schedules' rule that late work still happens and
-says it was late (`docs/trigger-schedules.md`).
+with its files, chips and app context. Under the bubble, a quiet line:
+"Sent later, at 9:00 AM", or, if the Home was off and it went late, "Sent at
+11:20 AM, set for 9:00 AM" (late work still happens and says so, as with
+schedules). The model gets the text verbatim, with no preamble.
 
-The model gets the message text verbatim, with no preamble about being
-scheduled. The person wrote it knowing when it would arrive.
+### 6. When a usage limit stops a turn
 
-### 6. The usage-limit line
+The turn's limit message becomes a **limit line** in the transcript. For the
+chat's current limit it reads, with Claude's 5-hour window as the example:
 
-When a turn stops on a provider limit, the line offers
-**Continue at 3:40 PM**. One click schedules "Continue where you left off."
-(editable before or after) for the resume time, as a scheduled row in the
-strip. This is #77's card. How the two land is the main decision for review.
+> Claude's 5-hour limit stopped this turn. It resets at 11:40 PM.
+> [✓] Continue when it resets
+
+- **Automatic by default.** On a limit stop with a known reset, Ri queues
+  "Continue where you left off." for reset + 1 minute, as a scheduled row in
+  the strip (the clock icon, its time clickable, Send now, Edit, Delete).
+  The checkbox shows whether that row exists. Unchecking deletes the row,
+  and deleting the row unchecks the box. Turning the box off (or on) is
+  remembered as the default for the next limit (`user_state`).
+- **A limited chat is waiting, like a working chat.** Until the reset, Enter
+  queues and ⌘Enter sends now. The placeholder reads "Claude resets at
+  11:40 PM. Your message will wait." The first message the person queues
+  during the wait replaces the generic Continue and takes its time (and if
+  there is no Continue, it takes the reset time anyway). Later ones queue
+  behind it.
+- **The next attempt is the check.** Ri doesn't re-read usage before
+  sending. If the Continue hits a limit again, the new failure re-arms it at
+  its own reset. After three limit stops in a row with no finished turn, Ri
+  stops re-arming and says so on the line ("Ri stopped retrying after 3
+  limits in a row."), leaving it to the person. The box still works.
+- **A finished turn ends the wait.** When a turn finishes normally after the
+  failure (say the person sent now and the limit had in fact passed), the
+  limit is over: the generic Continue is deleted, and a message of the
+  person's that was waiting for the reset becomes an ordinary queued message,
+  which goes next.
+- **Unknown reset** (Antigravity's Gemini today): no checkbox. "Gemini didn't
+  say when it resets." with **Pick a time**, which opens the picker and
+  queues the Continue at that time (then the checkbox shows).
+- **Reset already passed** with nothing queued: "It reset at 8:00 PM." with
+  **Continue**, which sends "Continue where you left off." now.
+- **Long waits offer switching engine.** When the reset is two hours or more
+  away and another engine is signed in, the line also offers **Switch to
+  Codex** (or the other signed-in engine). It starts a new chat on that
+  engine in the same folder, as the model menu's switch does, with its box
+  prefilled: "Continue the work from the chat "<label>", which Claude's
+  limit stopped. Read its recent messages first." The person sends it or
+  edits it.
+- Earlier limit messages in the transcript (not the current limit) show as
+  the plain line without controls.
+
+Limit names: Claude's `rateLimitType` gives "5-hour limit", "weekly limit",
+"weekly Opus limit", "weekly Sonnet limit". Otherwise "usage limit". Engine
+names on the line: Claude, Codex, Gemini (Antigravity's quota is Google's).
 
 ## Rules on the Home
 
 ### When a scheduled message goes
 
 A scheduled message is **due** when `send_at <= now`. It goes when it is due
-and the chat is quiet, by the queue's existing reading (`busy()` in
-`message-queue.ts`: no turn, no background tasks, no coordination send on
-its way).
+and the chat is quiet, by the queue's existing reading (`busy()`: no turn, no
+background tasks, no coordination send on its way).
 
-- **Due while the chat works:** it waits, at the front of the line. When
-  the chat goes quiet it goes before plain queued messages, since it's past
-  its time and they never had one. It never cuts into a turn (no steering,
-  no stop), unlike Send now.
-- **Pause:** a Stop or a failed turn holds the plain queue
-  (`lastTurnFinishedNormally`). **A due scheduled message is not held.**
-  The person picked its time, so it doesn't need them again. This is also
-  required for the limit case: a turn that stops on a usage limit is a
-  failed turn, which pauses the queue, and "Continue at 3:40 PM" must still
-  go. After it is sent, the queue follows its usual rule: if that turn
-  finishes normally, the paused plain messages follow, the same as Send now
-  on a paused row today ("Send one now, and the rest follow").
-- **Restart:** the plain queue waits for the person after a restart. A
-  scheduled message doesn't: it goes on the first tick after boot if due.
-- **Refused at admission** (budget spent, a source it names is gone, the
-  chat can't take messages): it isn't retried every minute. Its `send_at`
-  is cleared, so it becomes an ordinary queued message held by the pause,
-  and the chat gets the existing one error line ("Your scheduled message
-  wasn't sent: … It's still in the queue."). The person decides.
-- **Archived chat:** nothing sends into an archived chat. A scheduled
-  message that comes due while its chat is archived has its `send_at`
-  cleared and waits in the strip as an ordinary queued message for when the
-  chat is opened again. Archiving means "done here", so a message firing on
-  reopen would surprise.
-- **Deleted chat:** the rows go with it (`ON DELETE CASCADE`, existing).
-- **Connected-device chats:** as the queue today (`apiKeyId` on the row).
-- **One at a time:** the existing per-chat `sending` set and
-  `beginDispatchPreparation` apply unchanged, so the tick and a quiet edge
-  can't send the same message twice. The row's id is the sent message's
-  `chat_events` id (existing), so a restart between saving and leaving the
-  queue can't send it twice either.
+- **Due while the chat works:** it waits, at the front of the line, and goes
+  when the chat goes quiet, before plain queued messages. It never cuts into
+  a turn.
+- **Pause:** a Stop or a failed turn holds the plain queue. A due scheduled
+  message is not held: the person (or the limit resume) picked its time.
+  This is required for the limit case, since a limit stop is a failed turn.
+  After it is sent, the queue follows its usual rule: if that turn finishes
+  normally, the paused plain messages follow.
+- **Restart:** a scheduled message goes on the first tick after boot if due.
+- **Refused at admission** (budget spent, a named source gone): it isn't
+  retried every minute. Its `send_at` (and limit binding) is cleared, so it
+  becomes an ordinary queued message held by the pause, and the chat gets one
+  error line. The person decides.
+- **Archived chat:** nothing sends into an archived chat. A scheduled message
+  that comes due there has its `send_at` cleared and waits as an ordinary
+  queued message for when the chat is opened again.
+- **One at a time, never twice:** the existing per-chat `sending` set and
+  `beginDispatchPreparation` apply, and the row's id is the sent message's
+  `chat_events` id. A row becomes a chat message only in the step that hands
+  it to the send path, so a row deleted before then leaves nothing in the
+  chat (PR #77's phantom "Continue" can't happen).
+
+### The limit, step by step
+
+When a turn ends (`turn_result` in `executor/apply.ts`):
+
+- **Failed, with a limit failure in the turn** (a `rate_limit` row with
+  `toolIsError`, written by the runner, after the turn's user message): Ri
+  records the chat's limit (`chat_sessions.limit_state`: the failure's id,
+  its reset or null, the limit's name, and how many limit stops in a row),
+  then arms:
+  - a row already waiting for the previous limit (the person's message or
+    the Continue) is re-bound to this failure with the new reset time;
+  - otherwise, if the reset is known, the remembered default is on and this
+    is fewer than three stops in a row, the Continue row is queued.
+- **Finished normally:** the limit is cleared. The generic Continue is
+  deleted, and the person's messages bound to the limit become plain queued
+  messages, which the queue sends next.
+- Stopped turns and other failures change nothing.
+
+### Where the reset comes from
+
+The provider's error, read when the limit is recorded. No usage re-read and
+no account matching: the next attempt is the check.
+
+- **Claude:** the limit arrives as an assistant row with `raw.error ===
+  'rate_limit'` and `raw.api_error_params.rate_limit_info.resetsAt` (Unix
+  seconds), with `rateLimitType`. Its text ("resets 2:40pm
+  (America/Denver)") is a fallback.
+- **Codex 0.171:** the `error` notification's `TurnError` has no reset field.
+  Its text says "…try again at 3:15 PM." (same day) or "…try again at Nov
+  28th, 2026 3:15 PM.", in the local time of the machine running Codex, or
+  "Try again later.". Ri parses the text, and for the last case uses the live
+  session's latest rate-limit snapshot (primary and secondary `resetsAt`).
+  `codexErrorInfo: rateLimitExceeded` is the short per-minute limit, not a
+  usage stop, so it never arms.
+- **Antigravity (agy 1.5.18):** agentex classifies `rate_limited` and passes
+  only the message text, so the reset is unknown ("Pick a time"). Google's
+  `quotaResetDelay` is in agy's error metadata: surfacing it on agentex's turn
+  result is a follow-up that turns Gemini into the known-reset case.
 
 ### The clock
 
-No new timer. The scheduler's tick (`src/lib/scheduler/runner.ts`, every 60 s
-under the scheduler lock, inside `perfScope('timer:scheduler')`) gets one
-more step after triggers: list chats with a due scheduled message and ask
-each one's queue to drain. Messages also drain on the existing edges (a turn
-ends, the chat goes quiet, a message is queued), so a message that came due
-mid-turn goes the moment the turn ends rather than on the next tick.
-
-So a 9:00 AM message goes between 9:00 and 9:01, the same precision as
-schedules. That's enough for every use above.
+No new timer. The scheduler's tick (`src/lib/scheduler/runner.ts`, every 60 s)
+gets one more step after triggers: list chats with a due scheduled message and
+ask each one's queue to drain. Messages also drain on the existing edges (a
+turn ends, the chat goes quiet, a message is queued). A 9:00 AM message goes
+between 9:00 and 9:01.
 
 ### Why not a trigger
 
-Triggers already have one-time chat delivery (`target_kind: "session"`,
-`kind: "at"`). A scheduled message doesn't use it because a trigger's message:
-
-- arrives labeled `[from trigger <name> (<id>)]`, not as the person's message;
-- can't carry files, chips, app context or the composer's document for Edit;
-- shows in the Schedules window instead of beside the message box, where the
-  person wrote it;
-- is skipped or coalesced when the chat is busy, rather than waiting its turn;
-- leaves a spent trigger row behind after it fires.
-
-Agents scheduling their own check-ins keep using triggers. That is a
-different thing (a wake-up, rightly labeled as one).
+A trigger's message arrives labeled `[from trigger …]`, can't carry files,
+chips or app context, shows in the Schedules window instead of beside the
+message box, is skipped or coalesced when the chat is busy, and leaves a spent
+trigger row behind. Agents scheduling their own check-ins keep using triggers.
 
 ## Data and API
 
-### Schema
+### Schema (one generated migration, `ADD COLUMN` only, no rebuilds)
 
-One nullable column on `queued_messages` (migration generated by
-drizzle-kit, `ADD COLUMN`, no table rebuild):
+- `queued_messages.send_at` text, nullable: when the Home sends it. Null for
+  a message queued behind the current turn. Indexed for the tick.
+- `queued_messages.limit_event_id` text, nullable: the limit failure this
+  message waits out. A plain id (the chat's deletion removes both).
+- `queued_messages.automatic` boolean, nullable: Ri wrote it (the limit's
+  Continue). The creator always sets it. Null on rows from before.
+- `chat_sessions.limit_state` JSON, nullable: `{ eventId, resetAt, limit,
+  stops, at }` while the chat waits out a limit.
+- `user_state.limit_auto_continue` boolean, nullable: the remembered default,
+  read `?? true`.
 
-```ts
-// When the Home sends it. Null for a message queued behind the current turn.
-sendAt: text(),
-```
+PR #77's `triggers.resume_event_id` (its migration 0044) is not shipped.
 
-Plus `index('idx_queued_messages_send_at').on(table.sendAt)` for the tick's
-due lookup. The table is small (rows exist only while waiting), so this is
-cheap either way. No default (a policy-free nullable fact). No new
-`chat_events` column: the "Sent later" line reads a small object stored with
-the message's existing JSON (the `raw` the queue already sends app context
-in), `{ sentLater: { sendAt, sentAt } }`, so the 9 GB table never changes.
+The "Sent later" line reads `sentLater: { sendAt }` stored in the sent
+message's `raw`, lifted onto the DTO. No `chat_events` column changes.
 
-### Queries (`src/lib/db/queued-message-queries.ts`)
+### Queue rules (`src/lib/sessions/message-queue.ts`, `chat-limit.ts`)
 
-- `nextQueuedMessage(chatId)` returns plain rows only (`send_at IS NULL`),
-  oldest first, as today.
-- `nextDueScheduledMessage(chatId, now)`: earliest `send_at <= now`.
-- `listChatsWithDueScheduledMessages(now)`: distinct chat ids, for the tick.
-- `setQueuedMessageSendAt(chatId, id, sendAt | null)`: reschedule, or clear
-  to make it a plain queued message.
-- `listQueuedMessages` orders plain rows by id, then scheduled rows by
-  `send_at`.
-
-### Queue rules (`src/lib/sessions/message-queue.ts`)
-
-- `queueMessage` accepts `sendAt` (ISO, must be at least 30 s in the future
-  and within a year).
-- `drainMessageQueue(chatId)` first sends a due scheduled message if the
-  chat is quiet, regardless of the pause, then falls back to today's rule
-  for plain rows.
-- A refusal of a scheduled message clears its `send_at` (see Rules).
-- `rescheduleQueued(chatId, id, sendAt)`.
-- `QueuedMessageView` gains `sendAt: string | null`, so every screen's
-  strip (the session stream's `queue` frame) shows times.
+- `queueMessage` accepts `sendAt`. While the chat waits out a limit with a
+  known reset, the first message queued takes the limit's time and binding,
+  replacing the generic Continue.
+- `drainMessageQueue` first sends a due scheduled message if the chat is
+  quiet, regardless of the pause, then plain rows by today's rule.
+- `rescheduleQueued`, `setLimitAutoContinue` (the checkbox),
+  `continueAfterLimit` (the Continue button), `pickLimitTime`.
+- `listQueue` returns `{ messages, limit }`, and the session stream's `queue`
+  frame carries both, so every screen sees the same strip, line and box.
+- `chat-limit.ts` is light (queries and the bus only), because `apply.ts`
+  must not import the send path.
 
 ### tRPC (`messageQueue` router)
 
-- `add` takes optional `sendAt`.
-- New `reschedule { chatId, id, sendAt }`.
-- `list`, `remove`, `sendNow` unchanged.
+`list` (new shape), `add` (optional `sendAt`), `remove`, `sendNow` as today,
+plus `reschedule`, `setLimitAutoContinue`, `continueAfterLimit`. No new Ri
+action: the agent surface doesn't schedule the person's messages.
 
-No new Ri action. The agent surface doesn't schedule the person's messages.
+## Kept from PR #77
+
+- `src/lib/harness/rate-limit-failure.ts` (detection), without `turn/failed`
+  (Codex 0.171's app-server has no such method) and without arming on
+  `rateLimitExceeded`.
+- `rateLimitResetFromEvent` (`src/lib/harness/rate-limit-reset.ts`), plus
+  Codex's "try again at" text. Not kept: `recoveryRateLimits`,
+  `sameRateLimitAccount` and `codexWindows` (dead for real failures, whose
+  method is `error`), and the per-failure account context.
+- The `src/lib/runner/parse.ts` changes (limit rows become `rate_limit` rows
+  with `toolIsError`, overage notices aren't throttles, Codex error text
+  fallbacks).
+- The Antigravity `rate_limit` row in `local-runner.ts`.
+- Not kept: its `mergeRateLimits` change (a regression: the first live Claude
+  update after a full usage read dropped the weekly window from the Usage
+  pill), its usage re-check before sending (it never ran for Claude or Codex:
+  agentex stamps `authContextId` only on its own copy, Claude reports no
+  account id, and sessionless reads get a fresh id each time), and "a message
+  the person sends deletes the waiting resume" (reproduced bug: while still
+  limited, that message fails, the resume is gone, and nothing continues the
+  chat).
 
 ## Client
 
 | Piece | Where |
 | --- | --- |
-| Send menu (working hover card + idle right-click / hold) | `src/components/executions/execution-composer.tsx`, menu content as a component in `src/components/chat-ui/queue/` |
-| Picker (presets, typed time, in-place page) | `src/components/chat-ui/queue/send-later-picker.tsx` |
-| Armed band + clock send button | `execution-composer.tsx`, `data-slot="composer-band"` |
-| Routing | `composerSendRoute` gains `'later'` alongside `'send' / 'queue' / 'queue-and-send-now'` |
+| Send menu, picker, armed band, limited box | `src/components/executions/execution-composer.tsx`, menu and picker in `src/components/chat-ui/queue/` |
+| Routing | `composerSendRoute` gains the limited wait |
 | Strip rows with a time | `src/components/chat-ui/queue/message-queue-strip.tsx` |
 | + menu row | `src/components/chat-ui/add-menu/chat-add-menu.tsx` |
-| "Sent later" line | the person's message in `src/components/chat-ui/messages/` |
-| Hooks | `src/hooks/use-message-queue.ts` (`sendAt` on add, `useRescheduleQueued`) |
-| Gallery | extend the `message-queue` example in `src/components/chat-ui/gallery/catalog.ts` with states: Scheduled, Picker, Armed box, Sent later |
-
-The add with `sendAt` keeps `meta: { carriesInput: true }`, like any queue
-add. Undo is a sonner toast action. Icons: `ClockArrowUp` for Send later
-and scheduled rows. No sparkle or wand icons.
-
-## Relationship to PR #77
-
-PR #77 (`codex/schedule-resume-after-rate-limit`, open, checks green, not
-reviewed) builds the usage-limit card: **Schedule resume** with an editable
-"Continue" message, a time picked from the provider's reported reset plus a
-minute, a re-check of usage windows right before sending (deferring if
-another window is still exhausted, pausing if one has no reset), Cancel, and
-"continuing manually makes the resume obsolete". Its harness detection
-(Claude quota errors, Codex terminal usage errors, Antigravity
-`rate_limited`) and timing (`rateLimitResumeTiming`,
-`rateLimitResumeBlock`, `isChatRateLimitFailure`) are exactly what this
-spec's "When Claude resets" preset and limit line need.
-
-It delivers through a one-time session trigger, adding
-`triggers.resume_event_id` in migration `0044_rate_limit_resume`. With Send
-later, that would leave two ways to "send this chat a message later", which
-show in different places (strip vs. Schedules window) and arrive
-differently (the person's message vs. `[from trigger …]`).
-
-**Recommendation: one mechanism.** Before #77 merges, move its delivery onto
-Send later and keep everything else:
-
-- "Schedule resume" creates a scheduled queue row bound to the failure
-  event, instead of a trigger. The binding is a second nullable column,
-  `queued_messages.resume_event_id`, replacing `triggers.resume_event_id`.
-- #77's pre-send check runs in the drain for bound rows: re-read usage,
-  move `send_at` later if a window is still exhausted, clear `send_at`
-  (waiting for the person) if no reset is known. Its card keeps showing the
-  time and Cancel (which deletes the row), and the row also shows in the
-  strip.
-- A message the person sends in that chat deletes a bound row that is still
-  waiting (#77's "obsolete" rule).
-- The card's message arrives as the person's own.
-
-Order: land Send later's queue column and drain first, then rebase #77 onto
-it (its migration renumbers and targets `queued_messages`). This costs #77 a
-rework of its delivery half. The alternative, merging #77 now and converging
-later, ships migration 0044 to every Home (immutable once applied, so its
-column stays or needs a forward migration to drop) and lives with two
-delivery paths in the meantime.
-
-## Schedule this chat
-
-Its dialog offers **At** (one time) among its kinds. Once Send later exists,
-At on a same-chat schedule is a second way to do the same thing, with the
-trigger's labeling. Recommendation: the in-chat dialog drops At when the
-schedule sends into this chat (kinds `every` and `cron`), and keeps it when
-"Start a new chat each time" is on, which is a different thing (a fresh chat
-at a set time). The Schedules window is unchanged.
+| Limit line | `src/components/chat-ui/activity/limit-line.tsx`, in place of the plain `rate_limit` row for the current limit |
+| "Sent later" line | the person's message bubble |
+| Hooks | `src/hooks/use-message-queue.ts` |
+| Gallery | the `message-queue` example gains Scheduled and Limit states |
 
 ## Guide
 
-`guide/concepts/chats.md`, "Talking to a running chat": a short paragraph
-after the queue's, covering Send later from the send button and the +, the
-time in the strip, that it goes even when the queue is paused, and the
-limit line. `guide/concepts/schedules-and-heartbeat.md`: one sentence
-pointing one-off messages to Send later, and the At change.
-`guide/guides/keyboard-shortcuts.md` only if a shortcut is added. Website
-voice: no dashes or semicolons.
+`guide/concepts/chats.md`: Send later after the queue's paragraph, and a
+short "When a usage limit stops a chat" part.
+`guide/concepts/schedules-and-heartbeat.md`: one sentence pointing one-off
+messages to Send later. Website voice: no dashes or semicolons.
 
 ## Tests
 
-- **Parser:** every phrase in the picker section, past times, bare hours,
-  rollovers (tonight after 9 PM, a weekday that is today).
-- **Queue rules** (`message-queue.test.ts`): due goes when quiet; not due
-  stays; due while busy waits and goes before plain rows on the quiet edge;
-  a due message goes while the queue is paused; plain rows follow only if
-  its turn finishes normally; refusal clears `send_at` and writes one error
-  line; archived clears `send_at` and doesn't send; reschedule; restart with
-  an overdue row sends on the first tick; the late caption.
-- **Tick:** `runTick` drains due chats and stays inside the lock; a slow
-  send doesn't block triggers.
-- **Strip and composer** (browser tests beside
-  `execution-composer-queue.browser.test.ts`): idle right-click menu,
-  working hover menu with three rows, picker presets and typed time,
-  schedule at once from send with Undo, + arms and Enter schedules, Edit
-  keeps the time, narrow strip puts the time under the text, touch hold.
-- **Gallery:** the new states render on desktop and phone, light and dark.
-- **Migration:** generated, applies to a populated Home copy with queued
-  rows, `foreign_key_check` clean.
+- Reset parsing: Claude's `resetsAt` and zone text, Codex's "try again at"
+  (same day and dated), "Try again later." with and without a snapshot,
+  `rateLimitExceeded` never arming (PR #77 review R5).
+- Queue rules: due goes when quiet; due while busy waits and goes before
+  plain rows; due goes while paused; refusal clears `send_at`; archived
+  clears it; reschedule; the late caption.
+- The limit: a stop arms the Continue at reset + 1 minute; the checkbox
+  default off arms nothing; a message queued during the wait replaces the
+  Continue; a message sent now during the wait that fails again re-arms
+  rather than dropping it (review R1); three stops stop re-arming; a finished
+  turn clears the limit and frees the person's message; a deleted row leaves
+  nothing in the chat (review R2).
+- Tick, router, composer routing, strip and limit line, gallery states.
 
 ## Out of scope
 
-- Repeating messages (Schedule this chat).
-- Team chats (no queue there yet, `team_chat_turns` instead).
-- Scheduling into another chat, or from the agent surface.
-- Notifications when a scheduled message goes (the chat's normal Unread and
-  status line already cover the reply).
+- Repeating messages (Schedule this chat), team chats, scheduling into
+  another chat or from the agent surface, notifications when a scheduled
+  message goes.
+- Gemini's known reset (needs the agentex change above).
 
 ## Open questions
 
-1. **#77:** rework its delivery onto Send later before it merges
-   (recommended), or merge it now and converge later?
-2. **Pause bypass after a Stop:** a due scheduled message goes even after
-   the person pressed Stop (recommended, needed for the limit case), or a
-   Stop holds scheduled messages too, except ones bound to a limit?
-3. **Shortcut:** none in v1 (recommended, it's a weekly action and the menu
-   is one right-click away), or one in `HOTKEYS` shown in the menu?
-4. **"New" tag** on the new menu rows, as in the mockup: drop it
-   (recommended, Ri doesn't use the pattern elsewhere)?
-5. **At in Schedule this chat:** drop it for same-chat schedules
-   (recommended) or keep both?
+1. **At in Schedule this chat:** once Send later exists, a one-time At on a
+   same-chat schedule is a second way to do the same thing. Drop it there
+   (recommended), keeping it for "Start a new chat each time"?
