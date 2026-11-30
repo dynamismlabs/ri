@@ -337,6 +337,11 @@ inert name. Marker-free messages take the normal send path without discovery.
 The send also carries selected names from the original input, before sources
 and attachments expand. Recovery and the worker queue preserve that list, so an
 example marker inside an attached document cannot select another skill.
+Workers advertise `skills.selection.v1`. Before a queued send leaves on a
+connection, the stream checks its negotiated support. A selected-skill send to
+an older worker is withdrawn with an update instruction and retained in the
+chat for retry. This also checks messages queued while offline. Ordinary
+messages remain compatible with older workers.
 Resolved folders remain available for prompt expansion when a harness cannot
 attach them, such as a Codex agent main chat. The worker journals the final
 submitted text before native acceptance and uses it for restart recovery, so

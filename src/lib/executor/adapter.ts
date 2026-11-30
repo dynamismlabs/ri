@@ -69,6 +69,7 @@ import {
   recycleWhenIdle,
 } from '@/lib/runner/local-runner';
 import type { EventWriter, PermissionApprovalOptions, SendRequest } from '@/lib/runner/types';
+import type { SendPayload } from '@/lib/workers/protocol';
 import type { PendingInput } from '@/lib/runner/pending';
 import { localEventWriter } from './event-writer';
 import { installHomeSink } from './home-sink';
@@ -1183,19 +1184,25 @@ export async function queuedSendRefusal(command: Pick<WorkerCommandRecord, 'kind
 
 /**
  * Recheck sends about to leave for a device (`queuedSendRefusal`). One whose
- * app context is no longer allowed is withdrawn (shown as not delivered, its
- * run finished and turn settled) and the chat says why, as a final refusal.
+ * app context is no longer allowed or whose selected skills the worker cannot
+ * resolve is withdrawn. Its run and turn finish, and its chat says why the
+ * message was not delivered, as a final refusal.
  * Returns the sends it withdrew.
  */
-export async function recheckQueuedSends(commands: readonly WorkerCommandRecord[]): Promise<WorkerCommandRecord[]> {
+export async function recheckQueuedSends(commands: readonly WorkerCommandRecord[], capabilities: readonly string[]): Promise<WorkerCommandRecord[]> {
   const withdrawn: WorkerCommandRecord[] = [];
   for (const command of commands) {
-    const reason = await queuedSendRefusal(command);
+    const payload = command.payload as SendPayload | null;
+    const selectedCount = payload?.selectedSkillNames?.length ?? parseSkillReferences(payload?.message ?? '').length;
+    const reason = command.kind === 'send' && selectedCount > 0 && !capabilities.includes('skills.selection.v1')
+      ? "This message wasn't sent. Update Ri on the connected device before using selected skills."
+      : await queuedSendRefusal(command);
     if (!reason) continue;
     const done = (await import('@/lib/workers/undelivered')).withdrawQueuedSend(command.id, reason);
     // Streamed meanwhile: it's the device's now, and its own run reports what happened.
     if (!done) continue;
-    (await import('./health')).recordSendRefused(command.chatSessionId!, command.sourceEventId!, reason);
+    if (command.chatSessionId && command.sourceEventId)
+      (await import('./health')).recordSendRefused(command.chatSessionId, command.sourceEventId, reason);
     withdrawn.push(done);
   }
   return withdrawn;

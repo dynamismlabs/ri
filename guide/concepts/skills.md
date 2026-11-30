@@ -15,6 +15,8 @@ Sent messages and copied text show a skill as `/name`. Ri keeps your selection s
 
 You can also choose **Skills** from the message box's **+** menu to add one at the start of your message. When you select several skills, Ri combines their instructions in one request. A skill that is no longer available on the device running the chat produces an error so you can choose another.
 
+If a connected device needs an update to use selected skills, Ri keeps the message in your chat and asks you to update that device before retrying.
+
 ## Make a skill
 
 Open **Apps** in the rail, then **Open your library**, and click **New skill**. You can also use **New skill** in search (⌘K or Ctrl+K), or **Import SKILL.md** from the library's menu to bring in one you already have.

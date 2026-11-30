@@ -361,6 +361,41 @@ describe('reading an event stream', () => {
 });
 
 describe('authenticated release compatibility', () => {
+  it.each([false, true])('checks queued skill selections on reconnect, worker supports skills: %s', async (supportsSkills) => {
+    const target = await enrolledTarget();
+    const q = await import('@/lib/db/queries');
+    const workspace = q.createWorkspace({ name: 'Demo', cwd: home.root, isGit: false, filesToCopy: [], collapsed: false, skipLiveConfirm: false, browserEnabled: false });
+    const { execution, session } = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null });
+    const placement = q.createPlacement({ executionId: execution.id, deviceId: laptopDeviceId, worktreePath: home.root, startReason: 'created' });
+    const queue = (message: string, selectedSkillNames: string[]) => {
+      const event = q.insertChatEvent({ sessionId: session.id, role: 'user', source: 'user', content: message })!;
+      return q.queueWorkerCommand({ deviceId: laptopDeviceId, kind: 'send', chatSessionId: session.id, executionId: execution.id, generation: placement.generation, sourceEventId: event.id, actor: { source: 'human' }, payload: { message, selectedSkillNames } });
+    };
+    const selected = queue('please [[skill:review]]', ['review']);
+    const ordinary = queue('inspect /review and the example [[skill:review]]', []);
+    expect(q.getWorkerCommand(selected.id)?.state).toBe('queued');
+
+    const current = runtimePeerRelease();
+    const peer = { ...current, compatibility: { ...current.compatibility, capabilities: current.compatibility.capabilities.filter(capability => supportsSkills || capability !== 'skills.selection.v1') } };
+    const controller = new AbortController();
+    running.push(controller);
+    try {
+      const response = await fetch(`${server.url}/api/workers/me/stream`, {
+        signal: controller.signal,
+        headers: { authorization: `Bearer ${target.workerKey}`, 'x-ri-worker-protocol': String(WORKER_PROTOCOL), 'x-ri-worker-compatibility': Buffer.from(JSON.stringify(peer)).toString('base64url') },
+      });
+      expect(response.status).toBe(200);
+      await until(() => q.getWorkerCommand(ordinary.id)?.state === 'sent', 'ordinary queued message delivery');
+      expect(q.getWorkerCommand(selected.id)).toMatchObject(supportsSkills
+        ? { state: 'sent' }
+        : { state: 'cancelled', error: expect.stringContaining('Update Ri on the connected device') });
+      expect(q.getChatEventById(selected.sourceEventId!)?.content).toBe('please [[skill:review]]');
+      if (!supportsSkills) expect(q.listRecentChatEvents(session.id, 5)).toContainEqual(expect.objectContaining({ source: 'error', raw: expect.objectContaining({ subtype: 'send_refused', messageId: selected.sourceEventId }) }));
+    } finally {
+      controller.abort();
+    }
+  });
+
   it('requires an older worker to update before it can bypass coordination admission', async () => {
     const target = await enrolledTarget();
     const response = await fetch(`${server.url}/api/workers/me/stream`, { headers: { authorization: `Bearer ${target.workerKey}`, 'x-ri-worker-protocol': '4' } });

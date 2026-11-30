@@ -12,8 +12,10 @@ import type { UserInputResponse } from '@agentex/agent';
 import type { WorkerCommandActor, WorkerCommandKind } from '@/db/types';
 import { chatPlacement, queueWorkerCommand } from '@/lib/db/queries';
 import { answerRefusal } from '@/lib/runner/pending';
+import { ExecutorError } from '@/lib/runner/errors';
+import { parseSkillReferences } from '@/lib/agent-skills/parse-invocation';
 import type { ExecutionRunner, PermissionApprovalOptions } from '@/lib/runner/types';
-import { deviceSupportsCapability, wakeDevice } from '@/lib/workers/hub';
+import { deviceSupportsCapability, isDeviceConnected, wakeDevice } from '@/lib/workers/hub';
 import type { SendPayload } from '@/lib/workers/protocol';
 import { listForSession } from './live-state';
 
@@ -52,6 +54,10 @@ export function remoteRunnerFor(deviceId: string): ExecutionRunner {
       // A device elsewhere may have no session for the chat yet, or a
       // stale one: it always gets the spec.
       if (!req.spec) return { status: 'needs_spec' };
+      const selectedCount = req.selectedSkillNames?.length ?? parseSkillReferences(req.message).length;
+      if (selectedCount > 0 && isDeviceConnected(deviceId) && !deviceSupportsCapability(deviceId, 'skills.selection.v1')) {
+        throw new ExecutorError('unsupported', 'Update Ri on the connected device before using selected skills.');
+      }
       const payload: SendPayload = {
         spec: req.spec,
         message: req.message,
