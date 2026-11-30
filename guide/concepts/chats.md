@@ -54,7 +54,7 @@ The rail and the top bar sort your chats so you can see at a glance what needs y
 
 ## Questions and permissions
 
-New chats start in **Auto**. Chats an agent starts inherit its mode. A read-only request belongs in the chat's instructions and does not require Ask mode. The mode control beside the message box lets you choose Auto, Ask or another mode your harness supports. Ask, Edits and Plan keep their labels visible on narrow screens.
+New chats start in **Auto**, the preferred mode unless you ask for another. Chats an agent starts inherit its mode, and agents are instructed to choose a different mode only when you request it. A read-only request belongs in the chat's instructions and does not require Ask mode. The mode control beside the message box lets you choose Auto, Ask or another mode your harness supports. Ask, Edits and Plan keep their labels visible on narrow screens.
 
 A permission card comes from the chat's harness, such as Claude Code or Codex. Ri shows which harness is asking and the chat's current mode. Choose **Allow once** for that tool call, **Deny** to decline, or **Turn on Auto** to allow it and future tool calls in this chat. Auto takes effect while the chat continues, and stays on for its next turns. Assigned AI reviewers keep their inspection permissions.
 
