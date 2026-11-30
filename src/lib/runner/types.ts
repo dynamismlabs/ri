@@ -208,6 +208,11 @@ export interface StopReport {
 /** `refused` says why the answer wasn't given. Without it, the prompt is no longer waiting. */
 export type AnswerResult = { ok: true; pending: PendingInput } | { ok: false; refused?: string };
 
+/** A person's permission-card choice, applied before the waiting tool resumes. */
+export interface PermissionApprovalOptions {
+  enableAutoMode?: boolean;
+}
+
 /**
  * Each call names who is acting, from their credentials (P2.6). A connected
  * device's command carries it. Absent means the system itself.
@@ -228,5 +233,6 @@ export interface ExecutionRunner {
     requestId: string,
     response: UserInputResponse,
     actor: WorkerCommandActor,
+    options?: PermissionApprovalOptions,
   ): AnswerResult;
 }

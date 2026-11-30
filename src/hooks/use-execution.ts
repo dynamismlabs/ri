@@ -1067,9 +1067,13 @@ export function usePendingInput(id: string | null) {
 }
 
 export function useResolvePendingInput(sessionId: string) {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ requestId, body }: { requestId: string; body: ResolvePendingBody }) =>
       sessionsApi.resolvePendingInput(sessionId, requestId, body),
+    onSuccess: (_data, { body }) => {
+      if (body.enableAutoMode) void qc.invalidateQueries({ queryKey: SESSION_KEY(sessionId), exact: true });
+    },
     // Both the overlay disappearance (pending_input publish from
     // resolveRequest) and the resulting transcript event (publishChatEvent
     // from the response-write path) come through the SSE stream — no

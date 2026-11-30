@@ -1,6 +1,6 @@
 import { WorkerCommandDeferredError } from './commands';
 import { workerFetch, WorkerStoppedError, WorkerNetworkError } from './client';
-import type { TitleRequest } from '@/lib/runner/types';
+import type { PermissionApprovalOptions, TitleRequest } from '@/lib/runner/types';
 /**
  * How this device's worker carries out execution commands
  * (docs/homes-build.md, P2 protocol and P2.4): send, interrupt, stop a task,
@@ -503,11 +503,11 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
   const answer: CommandKindHandler = {
     async run(command, ctx) {
       if (fenced(journal, command)) return stale(command);
-      const { requestId, response } = command.payload as { requestId: string; response: UserInputResponse };
+      const { requestId, response, options: approvalOptions } = command.payload as { requestId: string; response: UserInputResponse; options?: PermissionApprovalOptions };
       ctx.markStarted();
       // The home refuses an agent approving a permission, and so does this
       // device, on the actor the command carries.
-      const answered = runner.answerPendingInput(chatOf(command), requestId, response, command.actor);
+      const answered = runner.answerPendingInput(chatOf(command), requestId, response, command.actor, approvalOptions);
       if (answered.ok) return { state: 'delivered' };
       if (answered.refused) return { state: 'failed', error: answered.refused };
       return { state: 'stale', error: 'That prompt is no longer waiting for an answer.' };

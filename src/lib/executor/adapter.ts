@@ -68,7 +68,7 @@ import {
   recycleForModeChange as localRecycleForModeChange,
   recycleWhenIdle,
 } from '@/lib/runner/local-runner';
-import type { EventWriter, SendRequest } from '@/lib/runner/types';
+import type { EventWriter, PermissionApprovalOptions, SendRequest } from '@/lib/runner/types';
 import type { PendingInput } from '@/lib/runner/pending';
 import { localEventWriter } from './event-writer';
 import { installHomeSink } from './home-sink';
@@ -945,8 +945,9 @@ export function answerPendingInput(
   requestId: string,
   response: UserInputResponse,
   actor: WorkerCommandActor,
+  options?: PermissionApprovalOptions,
 ): { ok: true; pending: PendingInput } | { ok: false; refused?: string } {
-  return runnerFor(chatSessionId).answerPendingInput(chatSessionId, requestId, response, actor);
+  return runnerFor(chatSessionId).answerPendingInput(chatSessionId, requestId, response, actor, options);
 }
 
 /**

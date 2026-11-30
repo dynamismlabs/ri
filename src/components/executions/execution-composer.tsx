@@ -1142,7 +1142,7 @@ function ModePicker({ iconOnly, size = "compact", harness, open, onOpenChange, c
             tone="mode"
             mode={current}
             label={meta.shortTitle}
-            iconOnly={iconOnly}
+            iconOnly={iconOnly && current === 'auto_all'}
             data-composer-mode
           >
             <Icon size={11} />
