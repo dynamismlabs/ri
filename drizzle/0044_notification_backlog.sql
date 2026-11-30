@@ -1,0 +1,2 @@
+CREATE INDEX `idx_notification_deliveries_channel_pending` ON `notification_deliveries` (`channel_id`,`status`,`created_at`,`id`);--> statement-breakpoint
+CREATE INDEX `idx_notification_deliveries_channel_history` ON `notification_deliveries` (`channel_id`,`created_at`);

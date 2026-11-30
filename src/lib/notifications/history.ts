@@ -2,6 +2,7 @@ import { INTEGRATION_LABELS } from '@/constants/integrations';
 import type { NotificationChannelRecord, NotificationDeliveryRecord, NotificationDeliveryStatus, StoredRenderedNotification } from '@/db/types';
 import { isDesktopNotificationChannel } from './desktop-contract';
 import { eventCatalogEntry } from './events';
+import { NOTIFICATION_EXPIRED_REASON } from './backlog-policy';
 
 export const NOTIFICATION_HISTORY_LIMIT = 100;
 export type NotificationHistoryStatus = Exclude<NotificationDeliveryStatus, 'pending'> | 'queued' | 'uncertain' | 'expired';
@@ -36,6 +37,7 @@ function channelType(channel?: NotificationChannelRecord): NotificationHistoryCh
 
 function historyStatus(row: NotificationDeliveryRecord, type: NotificationHistoryChannelType): NotificationHistoryStatus {
   if (row.status === 'pending') return 'queued';
+  if (row.status === 'skipped' && row.lastError === NOTIFICATION_EXPIRED_REASON) return 'expired';
   if (row.status === 'skipped' && type === 'desktop') {
     if (row.lastError === 'This desktop alert expired while the app was closed.' && row.attempts === 0 && !row.providerMessageId) return 'expired';
     if (/^(?:ack:)?desktop:/.test(row.providerMessageId ?? '')) return 'uncertain';
@@ -69,7 +71,7 @@ export function notificationHistoryItem(row: NotificationDeliveryRecord, channel
           : 'The destination accepted this alert. This does not confirm it was shown or read.';
   } else if (status === 'failed') detail = failureDetail(row, type);
   else if (status === 'uncertain') detail = 'Desktop presentation was not confirmed. This alert will not be repeated automatically.';
-  else if (status === 'expired') detail = 'This desktop alert aged out before presentation while the app was closed.';
+  else if (status === 'expired') detail = 'This alert aged out before delivery. Check Ri for the current work.';
   else if (status === 'skipped') detail = 'This delivery was skipped. No confirmed presentation was recorded.';
   else detail = type === 'desktop' ? 'Waiting for the desktop app to present this alert. Older queued alerts may expire.'
     : 'Delivery is queued. No provider acceptance has been recorded.';

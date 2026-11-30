@@ -12,6 +12,7 @@
  * at least once: a crash after the provider accepted a message and before the row is marked
  * sent sends it again.
  */
+import { setImmediate } from 'node:timers/promises';
 import {
   listNotificationChannels,
   getNotificationChannel,
@@ -19,12 +20,15 @@ import {
   listProcessableDeliveries,
   markDeliverySent,
   markDeliveryFailed,
+  markDeliverySkipped,
   listStrandedDeliveries,
 } from '@/lib/db/queries';
 import type { NotificationChannelRecord, NotificationDeliveryRecord } from '@/db/types';
 import { render } from './render';
 import { resolveAdapter as defaultResolveAdapter } from './adapters/registry';
 import type { NotificationChannelAdapter, NotificationEvent } from './types';
+import { trimNotificationBacklog } from './backlog';
+import { notificationBacklogSince, NOTIFICATION_MAX_PENDING, NOTIFICATION_EXPIRED_REASON } from './backlog-policy';
 
 export interface NotifyOptions {
   /**
@@ -71,6 +75,10 @@ async function deliverRow(
   resolveAdapter: (channel: NotificationChannelRecord) => NotificationChannelAdapter | undefined,
 ): Promise<void> {
   try {
+    if (delivery.createdAt < notificationBacklogSince(channel)) {
+      markDeliverySkipped(delivery.id, NOTIFICATION_EXPIRED_REASON);
+      return;
+    }
     const adapter = resolveAdapter(channel);
     if (!adapter) {
       markDeliveryFailed(delivery.id, `no adapter for kind=${channel.kind} provider=${channel.providerId ?? '-'}`);
@@ -98,10 +106,18 @@ async function deliverRow(
 export async function deliverNotification(queued: QueuedNotification, deps: NotifyDeps = {}): Promise<void> {
   const resolveAdapter = deps.resolveAdapter ?? defaultResolveAdapter;
   try {
+    const channels = new Map<string, NotificationChannelRecord>();
+    for (const id of queued.channelIds) {
+      const channel = getNotificationChannel(id);
+      if (channel) {
+        channels.set(id, channel);
+        await trimNotificationBacklog(channel);
+      }
+    }
     const deliveries = listProcessableDeliveries(queued.dedupeKey, queued.channelIds);
     await Promise.all(
       deliveries.map(async (delivery) => {
-        const channel = getNotificationChannel(delivery.channelId);
+        const channel = channels.get(delivery.channelId);
         if (!channel || !channel.enabled) return; // removed or turned off between queueing and sending
         await deliverRow(delivery, channel, resolveAdapter);
       }),
@@ -127,25 +143,26 @@ export const STRANDED_AFTER_MS = 60_000;
 /**
  * Send deliveries a crash left pending: queued in a transaction that committed, never sent.
  * Rows younger than `olderThanMs` are left to the sender that queued them. Returns how many
- * it tried.
+ * it tried. Desktop alerts are claimed by the app and never sent by this sweep.
+ * Each destination keeps only a handful of fresh alerts. Cleanup writes only
+ * a bounded page at a time, yielding to requests between pages/destinations.
  */
 export async function drainPendingNotifications(
   opts: { olderThanMs?: number; deps?: NotifyDeps } = {},
 ): Promise<number> {
   const resolveAdapter = opts.deps?.resolveAdapter ?? defaultResolveAdapter;
   const cutoff = new Date(Date.now() - (opts.olderThanMs ?? STRANDED_AFTER_MS)).toISOString();
-  const stranded = listStrandedDeliveries(cutoff);
-  await Promise.all(
-    stranded.map(async (delivery) => {
-      const channel = getNotificationChannel(delivery.channelId);
-      if (!channel || !channel.enabled) {
-        markDeliveryFailed(delivery.id, 'channel removed or disabled before sending');
-        return;
-      }
-      await deliverRow(delivery, channel, resolveAdapter);
-    }),
-  );
-  return stranded.length;
+  let attempted = 0;
+  for (const channel of listNotificationChannels()) {
+    await trimNotificationBacklog(channel);
+    if (channel.enabled && channel.kind !== 'in_app') {
+      const stranded = listStrandedDeliveries(channel.id, cutoff, notificationBacklogSince(channel), NOTIFICATION_MAX_PENDING);
+      await Promise.all(stranded.map(delivery => deliverRow(delivery, channel, resolveAdapter)));
+      attempted += stranded.length;
+    }
+    await setImmediate();
+  }
+  return attempted;
 }
 
 /** Matrix routing (default) or binding routing (opts.deliverTo) → the enabled target channels. */

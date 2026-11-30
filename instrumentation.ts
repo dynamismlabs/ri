@@ -157,7 +157,7 @@ export async function register() {
     const drain = () =>
       perfScope('timer:notifier', () => drainPendingNotifications())
         .then((n) => {
-          if (n > 0) console.log(`[notifier] sent ${n} notification(s) left pending`);
+          if (n > 0) console.log(`[notifier] attempted ${n} pending notification(s)`);
         })
         .catch((err) => console.warn('[notifier] drain failed', err));
     void drain();
@@ -288,8 +288,9 @@ export async function register() {
 
   // Channels made before their newest events existed.
   try {
-    const { backfillNewEvents } = await import('@/lib/notifications/backfill');
+    const { backfillNewEvents, disableRemovedDeviceChannels } = await import('@/lib/notifications/backfill');
     backfillNewEvents();
+    disableRemovedDeviceChannels();
   } catch (err) {
     console.warn('[notifications] event backfill failed', err);
   }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NotificationChannelRecord, NotificationDeliveryRecord } from '@/db/types';
 import { notificationHistoryItem } from './history';
+import { NOTIFICATION_EXPIRED_REASON } from './backlog-policy';
 
 const channel = (patch: Partial<NotificationChannelRecord> = {}): NotificationChannelRecord => ({
   id: 'channel', userId: 'owner', createdAt: '2026-09-26T01:00:00Z', updatedAt: '2026-09-26T01:00:00Z', kind: 'in_app',
@@ -33,6 +34,12 @@ describe('notification history states', () => {
     expect(push.detail).toContain('At least one browser push service'); expect(push.detail).toContain('does not confirm every device');
     expect(notificationHistoryItem(sent, channel({ kind: 'integration', providerId: 'telegram', config: {} })).detail).toContain('Telegram accepted');
     expect(push.detail).not.toContain('old failed');
+  });
+  it.each(['in_app', 'web_push', 'integration'] as const)('reports backlog expiration for %s without claiming a send', kind => {
+    const item = notificationHistoryItem(row({ status: 'skipped', lastError: NOTIFICATION_EXPIRED_REASON }), channel({ kind }));
+    expect(item.status).toBe('expired');
+    expect(item.attempts).toBe(0);
+    expect(item.detail).toContain('aged out before delivery');
   });
   it.each([
     ['no web push subscriptions for this user', 'No reachable browser subscriptions'],
