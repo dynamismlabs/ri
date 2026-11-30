@@ -116,6 +116,32 @@ describe('notification recovery backlog', () => {
     }
   });
 
+  it('reads desktop click history through a bounded channel/time range without sorting the lifetime history', () => {
+    const desktop = channel('in_app');
+    const other = channel('in_app');
+    for (let i = 0; i < 65; i++) {
+      pending(desktop, `history-${i}`, 3_600_000 + (65 - i) * 1000);
+      const row = q.getDelivery(`history-${i}`, desktop.id)!;
+      q.markDeliverySent(row.id, { providerMessageId: `ack:${i}` });
+    }
+    pending(desktop, 'still-pending');
+    pending(other, 'other-computer');
+    pending(desktop, 'history-too-old', 2 * 86_400_000);
+    const old = q.getDelivery('history-too-old', desktop.id)!;
+    q.markDeliverySent(old.id, { providerMessageId: 'ack:old' });
+    const prepare = vi.spyOn(raw, 'prepare');
+    const rows = q.desktopNotificationHistory(desktop.id, 'local', ago(86_400_000));
+    const sql = prepare.mock.calls.map(([statement]) => statement).find(statement => /^select .*from "notification_deliveries"/.test(statement))!;
+    prepare.mockRestore();
+    expect(rows).toHaveLength(50);
+    expect(rows[0]?.dedupeKey).toBe('history-64');
+    expect(rows.at(-1)?.dedupeKey).toBe('history-15');
+    const bindings = Array.from({ length: (sql.match(/\?/g) ?? []).length }, () => null);
+    const plan = (raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...bindings) as Array<{ detail: string }>).map(row => row.detail);
+    expect(plan).toContain('SEARCH notification_deliveries USING INDEX idx_notification_deliveries_channel_history (channel_id=? AND created_at>?)');
+    expect(plan.some(detail => /\bSCAN\b|USE TEMP B-TREE/.test(detail))).toBe(false);
+  });
+
   it('expires a failed alert before a later re-fire can send it', async () => {
     const destination = channel('integration');
     pending(destination, 'old-failure', 2 * 3_600_000);

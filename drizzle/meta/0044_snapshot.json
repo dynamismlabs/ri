@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f05695ac-1238-44b1-a31d-1e83bc35d24f",
+  "id": "5917309c-df01-4172-9b8c-2962eb1e7923",
   "prevId": "89b3b3bd-c768-4b0b-8652-0258c54be846",
   "tables": {
     "agent_coordination_deliveries": {
@@ -6228,6 +6228,14 @@
             "status",
             "created_at",
             "id"
+          ],
+          "isUnique": false
+        },
+        "idx_notification_deliveries_channel_history": {
+          "name": "idx_notification_deliveries_channel_history",
+          "columns": [
+            "channel_id",
+            "created_at"
           ],
           "isUnique": false
         }

@@ -288,8 +288,9 @@ export async function register() {
 
   // Channels made before their newest events existed.
   try {
-    const { backfillNewEvents } = await import('@/lib/notifications/backfill');
+    const { backfillNewEvents, disableRemovedDeviceChannels } = await import('@/lib/notifications/backfill');
     backfillNewEvents();
+    disableRemovedDeviceChannels();
   } catch (err) {
     console.warn('[notifications] event backfill failed', err);
   }

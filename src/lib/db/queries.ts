@@ -75,6 +75,7 @@ import type { StoredAttachment } from '@/lib/db/schema';
 import { messagePreview } from '@/lib/utils/message-preview';
 import { queueConversationHumanMessage, failConversationMessage } from './conversation-queries';
 import { NOTIFICATION_MAX_PENDING, NOTIFICATION_CLEANUP_BATCH, NOTIFICATION_EXPIRED_REASON } from '@/lib/notifications/backlog-policy';
+import { deviceDesktopNotificationChannelId } from '@/lib/notifications/desktop-contract';
 export * from '@/lib/work-results/queries';
 export * from '@/lib/work-results/completion-queries';
 export * from './work-result-runtime-queries';
@@ -4982,6 +4983,8 @@ export function removeDevice(id: string, reason: string): { device: DeviceRecord
       .set({ revokedAt: now, revokedReason: reason, updatedAt: now })
       .where(and(eq(apiKeys.deviceId, id), isNull(apiKeys.revokedAt)))
       .run();
+    tx.update(notificationChannels).set({ enabled: false, updatedAt: now })
+      .where(eq(notificationChannels.id, deviceDesktopNotificationChannelId(id))).run();
     const row = tx
       .update(devices)
       .set({ status: 'revoked', revokedAt: now, updatedAt: now })

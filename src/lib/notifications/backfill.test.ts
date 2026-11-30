@@ -1,12 +1,13 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import * as q from '@/lib/db/queries';
-import { backfillNewEvents } from './backfill';
+import { backfillNewEvents, disableRemovedDeviceChannels } from './backfill';
 import { defaultChannelEvents } from './events';
+import { deviceDesktopNotificationChannelId } from './desktop-contract';
 
 let home: TestHome;
 beforeEach(async () => { home = await createTestHome(); });
-afterEach(async () => { await home.cleanup(); });
+afterEach(async () => { vi.restoreAllMocks(); await home.cleanup(); });
 
 const OLD_EVENTS = ['execution.needs_input', 'execution.finished'] as const;
 const OLD = '2026-07-09T17:09:29.006Z';
@@ -47,4 +48,29 @@ it('new channels get the events by default', () => {
 it('does nothing with no channels', () => {
   expect(() => backfillNewEvents()).not.toThrow();
   expect(q.listNotificationChannels()).toEqual([]);
+});
+
+it('repairs removed and missing device destinations once, keeping active, local and non-desktop channels', () => {
+  const active = q.pairDevice({ name: 'Active computer', kind: 'computer' });
+  const removed = q.pairDevice({ name: 'Removed computer', kind: 'computer' });
+  q.removeDevice(removed.device.id, 'Removed before the repair existed');
+  const desktop = (id: string) => q.enableDesktopNotificationChannel(id, 'local', ['execution.finished']);
+  const activeChannel = desktop(deviceDesktopNotificationChannelId(active.device.id));
+  const removedChannel = desktop(deviceDesktopNotificationChannelId(removed.device.id));
+  const missingChannel = desktop(deviceDesktopNotificationChannelId('missing-device'));
+  const localChannel = desktop('desktop:local-installation');
+  const otherKind = q.createNotificationChannel({ id: deviceDesktopNotificationChannelId('other-kind'), kind: 'web_push', enabled: true });
+  const alreadyOff = desktop(deviceDesktopNotificationChannelId('already-off'));
+  q.updateNotificationChannel(alreadyOff.id, { enabled: false });
+  const update = vi.spyOn(q, 'updateNotificationChannel');
+
+  disableRemovedDeviceChannels();
+  expect(q.getNotificationChannel(removedChannel.id)?.enabled).toBe(false);
+  expect(q.getNotificationChannel(missingChannel.id)?.enabled).toBe(false);
+  for (const ch of [activeChannel, localChannel, otherKind]) expect(q.getNotificationChannel(ch.id)?.enabled).toBe(true);
+  expect(q.getNotificationChannel(alreadyOff.id)?.enabled).toBe(false);
+  expect(update).toHaveBeenCalledTimes(2);
+  update.mockClear();
+  disableRemovedDeviceChannels();
+  expect(update).not.toHaveBeenCalled();
 });

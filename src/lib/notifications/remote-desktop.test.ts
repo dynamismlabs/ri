@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { deviceDesktopNotificationChannelId } from './desktop-contract';
 const host = vi.hoisted(() => ({ hash: '' }));
 vi.mock('@/lib/auth/host-key', () => ({ isHostKeyHash: (hash: string) => hash === host.hash }));
 let root: string;
@@ -69,6 +70,26 @@ it('rejects a retired device even when its sign-in key itself remains unrevoked'
   q.removeDevice(paired.device.id, 'Removed');
   const key = q.createApiKey({ name: 'stale sign in', deviceId: paired.device.id, role: 'sign_in' });
   expect((await route.GET(req(undefined, { token: key.token.plaintext, keyId: key.key.id }))).status).toBe(403);
+});
+
+it('turns off a removed computer destination without deleting history or routing more alerts to it', async () => {
+  await route.POST(req({ action: 'enable' }));
+  await route.POST(req({ action: 'test' }));
+  const id = deviceDesktopNotificationChannelId(paired.device.id);
+  const before = q.listNotificationDeliveries('local').filter(row => row.channelId === id);
+  expect(before).toHaveLength(1);
+  q.removeDevice(paired.device.id, 'Removed by owner');
+  expect(q.getNotificationChannel(id)?.enabled).toBe(false);
+  const { notify, drainPendingNotifications } = await import('./notify');
+  for (let i = 0; i < 20; i++) await notify({ type: 'execution.finished', userId: 'local', dedupeKey: `after-removal-${i}`,
+    title: 'Finished', body: 'Ready to review', url: '/' });
+  expect(q.listNotificationDeliveries('local').filter(row => row.channelId === id)).toHaveLength(1);
+  const resolveAdapter = vi.fn();
+  expect(await drainPendingNotifications({ deps: { resolveAdapter } })).toBe(0);
+  expect(resolveAdapter).not.toHaveBeenCalled();
+  expect(q.getDelivery(before[0]!.dedupeKey, id)).toMatchObject({ status: 'skipped', attempts: 0,
+    lastError: 'This notification destination was turned off.' });
+  expect((await route.GET(req())).status).toBe(403);
 });
 
 it('rejects the Home host credential even with forged remote caller context', async () => {
