@@ -103,8 +103,8 @@ export interface SendRequest {
   currentStandingInstructions?: () => string;
   /** Local-only admission callback, rechecked after runtime and spawn awaits. */
   admission?: () => boolean | Promise<boolean>;
-  /** Journal immediately before the native send, after every admission await. */
-  beforeSend?: () => void;
+  /** Journal the final submitted text immediately before the native send, after every admission await. */
+  beforeSend?: (message: string) => void;
   /** Result operations require a failed outcome on Stop. Ordinary turns retain Stop's completion semantics. */
   stopIsFailure?: boolean;
   /** Names this turn in `turn_result`. */

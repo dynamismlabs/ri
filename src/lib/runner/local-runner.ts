@@ -609,9 +609,9 @@ async function sendPrepared(req: SendRequest): Promise<SendResult> {
     assertNotInterrupted();
     if (req.signal?.aborted) throw new ExecutorError('invalid_state', 'It was given up before it was sent.');
     if (req.admission && !await req.admission()) throw new ExecutorError('unsupported', 'This request ended while its selected skills were loading.');
-    req.beforeSend?.();
     const wrapped = withAppSessionInstructions(withFirstTurnPreamble(selected.message, takeFirstTurnPreamble(handle)), instructions);
     const message = selected.nativeCommand ? `${selected.nativeCommand}${wrapped ? ` ${wrapped}` : ''}` : wrapped;
+    req.beforeSend?.(message);
     const provisional = `turn:${req.turnId}`;
     recordSend(chatSessionId, provisional, req.runId);
     report(chatSessionId, { type: 'producing_run', runId: producingRun(chatSessionId) });
@@ -883,7 +883,7 @@ async function startSession(spec: SessionSpec, admission?: () => boolean | Promi
     pendingOwner,
     harness: spec.harness,
     cwd: spec.cwd,
-    skillDirs: config.skillDirs,
+    skillDirs,
     permissionMode: spec.permissionMode,
     prePlanMode: spec.prePlanMode,
     nativeSessionId: spec.nativeSessionId,

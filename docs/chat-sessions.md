@@ -337,6 +337,10 @@ inert name. Marker-free messages take the normal send path without discovery.
 The send also carries selected names from the original input, before sources
 and attachments expand. Recovery and the worker queue preserve that list, so an
 example marker inside an attached document cannot select another skill.
+Resolved folders remain available for prompt expansion when a harness cannot
+attach them, such as a Codex agent main chat. The worker journals the final
+submitted text before native acceptance and uses it for restart recovery, so
+transformed skill selections can still be recognized as already delivered.
 The + menu's Skills row opens at the start of the message. Reopening it replaces
 the leading command and leaves the caret after its separator, ready to edit the
 existing arguments.

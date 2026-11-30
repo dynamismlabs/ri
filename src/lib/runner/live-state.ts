@@ -28,7 +28,7 @@ export interface LiveSessionInfo {
   pendingOwner?: object;
   harness: HarnessId;
   cwd: string;
-  /** The skill folders actually attached when this harness started. */
+  /** Resolved skill folders, also usable for expansion without attaching them to the harness. */
   skillDirs?: string[];
   permissionMode: PermissionMode;
   prePlanMode: PermissionMode | null;
