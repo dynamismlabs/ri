@@ -390,6 +390,83 @@ describe('who may answer a prompt (P2.6)', () => {
     return POST(request, { params: Promise.resolve({ id: chatId, requestId }) });
   }
 
+  it('turns on Auto during a turn, clears waiting tools, keeps questions and resumes in Auto', async () => {
+    const session = await chat({ permissionMode: 'ask' });
+    const { dispatch } = await import('./adapter');
+    const pending = await import('./pending-input');
+    const q = await import('@/lib/db/queries');
+    const answers: UserInputResponse[] = [];
+    fake!.onTurn(async (turn) => {
+      answers.push(...await Promise.all([
+        turn.ask({ toolName: 'Bash', input: { command: 'first' } }),
+        turn.ask({ toolName: 'Bash', input: { command: 'second' } }),
+        turn.ask({ toolName: 'AskUserQuestion', input: { questions: [{ question: 'Which?', header: 'Pick', options: [] }] } }),
+      ]));
+      answers.push(await turn.ask({ toolName: 'Bash', input: { command: 'third' } }));
+    });
+    const turn = dispatch(session.id, 'inspect files');
+    await until(() => pending.listForSession(session.id).length === 3, 'two permissions and a question');
+    const first = pending.listForSession(session.id).find(p => p.kind === 'permission')!;
+    const response = await answerRoute(session.id, first.requestId, { allow: true, enableAutoMode: true });
+    expect(response.status).toBe(200);
+    expect(q.getChatSession(session.id)).toMatchObject({ permissionMode: 'auto_all', prePlanMode: null });
+    expect(pending.listForSession(session.id)).toMatchObject([{ kind: 'question' }]);
+    await answerRoute(session.id, pending.listForSession(session.id)[0]!.requestId, { allow: true, answers: { 'Which?': 'One' } });
+    await turn;
+    expect(answers).toMatchObject([
+      { allow: true, updatedInput: { command: 'first' } },
+      { allow: true, updatedInput: { command: 'second' } },
+      { allow: true, updatedInput: { answers: { 'Which?': 'One' } } },
+      { allow: true, updatedInput: { command: 'third' } },
+    ]);
+    expect(q.listChatEvents(session.id).filter(e => e.source === 'permission_request')).toHaveLength(2);
+    await until(() => fake!.latest().state === 'closed', 'the old permission flags to retire');
+    fake!.onTurn(async next => { expect((await next.ask({ toolName: 'Bash', input: { command: 'next turn' } })).allow).toBe(true); });
+    await dispatch(session.id, 'continue');
+    expect(fake!.sessions).toHaveLength(2);
+    expect(fake!.latest().ctx.config?.skipPermissions).toBe(true);
+    expect(pending.listForSession(session.id)).toEqual([]);
+  });
+
+  it('refuses an agent enabling Auto and refuses enabling it while denying', async () => {
+    const session = await chat({ permissionMode: 'ask' });
+    const agent = await coordinator();
+    const { dispatch } = await import('./adapter');
+    const pending = await import('./pending-input');
+    const q = await import('@/lib/db/queries');
+    const { sessionCredential } = await import('@/lib/actions/session-credential');
+    fake!.onTurn(async turn => { await turn.ask({ toolName: 'Bash', input: { command: 'ls' } }); });
+    const turn = dispatch(session.id, 'inspect');
+    await until(() => pending.listForSession(session.id).length === 1, 'permission');
+    const { requestId } = pending.listForSession(session.id)[0]!;
+    expect((await answerRoute(session.id, requestId, { allow: true, enableAutoMode: true }, sessionCredential(agent.id)!)).status).toBe(403);
+    expect((await answerRoute(session.id, requestId, { allow: false, enableAutoMode: true })).status).toBe(400);
+    expect(q.getChatSession(session.id)?.permissionMode).toBe('ask');
+    expect(pending.listForSession(session.id)).toHaveLength(1);
+    await answerRoute(session.id, requestId, { allow: false });
+    await turn;
+  });
+
+  it('keeps assigned reviewers in their inspection mode', async () => {
+    const session = await chat({ permissionMode: 'ask' });
+    const { dispatch, answerPendingInput } = await import('./adapter');
+    const pending = await import('./pending-input');
+    const q = await import('@/lib/db/queries');
+    const { runnerState } = await import('@/lib/runner/live-state');
+    fake!.onTurn(async turn => { await turn.ask({ toolName: 'Bash', input: { command: 'ls' } }); });
+    const turn = dispatch(session.id, 'inspect');
+    await until(() => pending.listForSession(session.id).length === 1, 'permission');
+    const { requestId } = pending.listForSession(session.id)[0]!;
+    q.updateChatSession(session.id, { surfaceKind: 'result_review' });
+    runnerState.sessionInfo.get(session.id)!.readOnlyReview = { runId: 'review', message: 'inspect' };
+    expect((await answerRoute(session.id, requestId, { allow: true, enableAutoMode: true })).status).toBe(409);
+    expect(answerPendingInput(session.id, requestId, { allow: true }, PERSON, { enableAutoMode: true })).toMatchObject({ ok: false });
+    expect(q.getChatSession(session.id)?.permissionMode).toBe('ask');
+    expect(pending.listForSession(session.id)).toHaveLength(1);
+    await answerRoute(session.id, requestId, { allow: false });
+    await turn;
+  });
+
   it('only a person approves a permission, and an agent may deny one', async () => {
     const session = await chat({ permissionMode: 'ask' });
     const agent = await coordinator();

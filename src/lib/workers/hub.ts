@@ -100,6 +100,11 @@ export function isDeviceConnected(deviceId: string): boolean {
   return (hub.connections.get(deviceId)?.length ?? 0) > 0;
 }
 
+/** Optional commands must never be silently ignored by an older worker. */
+export function deviceSupportsCapability(deviceId: string, capability: string): boolean {
+  return newest(deviceId)?.capabilities?.includes(capability) ?? false;
+}
+
 function newest(deviceId: string): WorkerConnection | null {
   const list = hub.connections.get(deviceId);
   if (!list || list.length === 0) return null;

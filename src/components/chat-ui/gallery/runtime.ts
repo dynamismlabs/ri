@@ -20,6 +20,7 @@ export class GalleryRuntime {
   private versionRows = VERSIONS;
   private formStatus: 'open' | 'accepted' | 'declined' | 'expired' = 'open';
   private formAgain: Record<string, unknown> | null = null;
+  private autoMode = false;
   /** Chats archived in this example. Archive chat and Reopen change only this. */
   private archived = new Set<string>();
   constructor(readonly example: ChatUiExampleId, readonly state: string, readonly resource?: unknown) {
@@ -108,7 +109,8 @@ export class GalleryRuntime {
     if (path === 'sessions.runtimeStatusGet') return { running: this.pending.length > 0, backgroundTasks: false, backgroundTaskIds: [], canStop: true, activeTurnId: null };
     if (path === 'sessions.pendingInputRequestIdPost') {
       this.pending = [];
-      this.changed(body.answers ? `Example answer: ${Object.values(body.answers as object).join(' · ')}` : body.allow ? 'Example permission allowed' : 'Example permission declined');
+      if (body.enableAutoMode) this.autoMode = true;
+      this.changed(body.enableAutoMode ? 'Auto enabled for the example chat. No real permissions changed' : body.answers ? `Example answer: ${Object.values(body.answers as object).join(' · ')}` : body.allow ? 'Example permission allowed' : 'Example permission declined');
       return { ok: true };
     }
     if (path === 'sessions.get') {
@@ -117,7 +119,7 @@ export class GalleryRuntime {
       const label = id === SENDER_CHAT_ID
         ? this.state === 'long' ? 'Finish bounded full-date GEX runner and dated RUT input verification before the production handoff' : 'Prepare the runner handoff'
         : 'Review date handling';
-      return { id, type: this.example === 'chat-messages' ? 'execution' : 'coordinator', status: this.archived.has(id) ? 'archived' : 'active', harness: 'claude', execution: null, surfaceKind: null, workspaceId: ['chat-messages', 'html', 'add-menu'].includes(this.example) ? RECORD_ID : null, scratchPad: '', userId: 'local', label: this.example === 'chat-messages' ? label : this.example === 'coordination' && id === SENDER_CHAT_ID ? 'Review date handling across every market calendar before the next scheduled run and confirm all source dates against the bounded historical runner' : 'Gallery conversation', createdAt: NOW, updatedAt: NOW };
+      return { id, permissionMode: this.example === 'permissions' && !this.autoMode ? 'ask' : 'auto_all', prePlanMode: null, type: this.example === 'chat-messages' ? 'execution' : 'coordinator', status: this.archived.has(id) ? 'archived' : 'active', harness: 'claude', execution: null, surfaceKind: null, workspaceId: ['chat-messages', 'html', 'add-menu'].includes(this.example) ? RECORD_ID : null, scratchPad: '', userId: 'local', label: this.example === 'chat-messages' ? label : this.example === 'coordination' && id === SENDER_CHAT_ID ? 'Review date handling across every market calendar before the next scheduled run and confirm all source dates against the bounded historical runner' : 'Gallery conversation', createdAt: NOW, updatedAt: NOW };
     }
     if (path === 'sessions.archivePost') {
       const id = String((input.params as { id?: string })?.id);

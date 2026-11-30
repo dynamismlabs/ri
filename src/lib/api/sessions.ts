@@ -101,11 +101,7 @@ export type AutoMergeRequestBody = RouterInputs['sessions']['autoMergePost']['bo
 
 export type AutoMergeResponse = RouterOutputs['sessions']['autoMergePost'];
 
-export interface ResolvePendingBody {
-  allow: boolean;
-  message?: string;
-  answers?: Record<string, string>;
-}
+export type ResolvePendingBody = NonNullable<RouterInputs['sessions']['pendingInputRequestIdPost']['body']>;
 
 export type ReconcileResult = RouterOutputs['sessions']['reconcilePost'];
 

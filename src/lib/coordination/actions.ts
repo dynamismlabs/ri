@@ -66,7 +66,7 @@ export const coordinationActions = [
       prompt: requestShape.content,
       provider: z.enum(KNOWN_HARNESS_IDS).optional(), model: z.string().min(1).optional(), effort: z.enum(EFFORT_LEVELS).optional(),
       service_tier: z.string().regex(/^[a-z][a-z0-9_-]*$/).optional(),
-      permission_mode: z.enum(PERMISSION_MODES).optional(),
+      permission_mode: z.enum(PERMISSION_MODES).optional().describe('Usually omit this to inherit your chat’s tool permission mode. Only choose a different mode when the person explicitly asks for it. Read-only work belongs in the prompt and does not mean Ask mode.'),
       task_id: z.string().min(1).optional(),
       device_id: z.string().min(1).optional().describe('Requested device, otherwise the agent default. An unavailable device is refused, never silently replaced.'),
       label: z.string().min(1).optional(),

@@ -33,6 +33,14 @@ describe('central chat UI catalog', () => {
 });
 
 describe('isolated gallery operations', () => {
+  it('starts the permission example in Ask and remembers its simulated Auto choice', async () => {
+    const fixture = new GalleryRuntime('permissions', 'pending');
+    expect(await fixture.invoke('sessions.get', {})).toMatchObject({ harness: 'claude', permissionMode: 'ask' });
+    await fixture.invoke('sessions.pendingInputRequestIdPost', { body: { allow: true, enableAutoMode: true } });
+    expect(fixture.pending).toEqual([]);
+    expect(await fixture.invoke('sessions.get', {})).toMatchObject({ permissionMode: 'auto_all' });
+    expect(fixture.logs).toContain('Auto enabled for the example chat. No real permissions changed');
+  });
   it('binds the HTML file to an agent so the shared file hook can resolve its authorized scope', async () => {
     const html = new GalleryRuntime('html', 'interactive');
     expect(await html.invoke('sessions.get', {})).toMatchObject({ workspaceId: expect.any(String) });

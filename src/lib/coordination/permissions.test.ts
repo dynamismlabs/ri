@@ -6,6 +6,11 @@ import { agentLaunchPermission } from './permissions';
 let home: TestHome;
 beforeEach(async () => { home = await createTestHome(); });
 afterEach(async () => { await home.cleanup(); });
+it('starts ordinary chats in Auto and keeps Auto when delegating without a mode override', () => {
+  const source = q.createChatSession({ type: 'coordinator', harness: 'claude' });
+  expect(source.permissionMode).toBe('auto_all');
+  expect(agentLaunchPermission({ source: 'ai', sessionId: source.id }, undefined, 'claude')).toBe('auto_all');
+});
 it.each(['ask','plan'] as const)('caps omitted and broader requested authority to the source %s mode', mode => {
   const source=q.createChatSession({type:'coordinator',harness:'claude',permissionMode:mode});
   const actor={source:'ai' as const,sessionId:source.id};

@@ -539,6 +539,25 @@ describe('an execution on a connected device', () => {
     expect(q.listChatEvents(chatId).some((e) => e.source === 'permission_response')).toBe(true);
   }, 60_000);
 
+  it('turns on Auto from a permission card on a connected device and keeps it for the next turn', async () => {
+    const { dispatch } = await import('@/lib/executor/adapter');
+    const { answerPrompt } = await import('@/lib/executor/answer-prompt');
+    const live = await import('@/lib/executor/live-state');
+    const q = await import('@/lib/db/queries');
+    q.updateChatSession(chatId, { permissionMode: 'ask' });
+    const turn = dispatch(chatId, 'ASK before listing');
+    void turn.catch(() => {});
+    await until(() => live.listForSession(chatId).length === 1, 'the remote permission');
+    expect(answerPrompt(chatId, live.listForSession(chatId)[0]!.requestId,
+      { allow: true, enableAutoMode: true }, { source: 'human' })).toEqual({ ok: true });
+    expect(q.getChatSession(chatId)?.permissionMode).toBe('auto_all');
+    await turn;
+    await dispatch(chatId, 'ASK again');
+    expect(live.listForSession(chatId)).toHaveLength(0);
+    expect(q.listChatEvents(chatId).filter(e => e.source === 'permission_request')).toHaveLength(1);
+    expect(q.listChatEvents(chatId).filter(e => e.source === 'agent' && e.content === 'allowed')).toHaveLength(2);
+  }, 60_000);
+
   it('lets only a person approve a permission there, checked at home and again on the laptop', async () => {
     const { dispatch, answerPendingInput } = await import('@/lib/executor/adapter');
     const live = await import('@/lib/executor/live-state');

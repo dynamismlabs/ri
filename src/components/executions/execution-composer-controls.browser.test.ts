@@ -18,7 +18,7 @@ beforeAll(async () => {
     createRoot(document.getElementById('root')).render(
       <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}>
         <main className="bg-background text-foreground">
-          <ExecutionComposer sessionId="chat-a" autoFocus={false} permissionMode="auto_all" harness="claude" model={params.has('long')?'a-very-long-model-name-for-a-custom-provider':'opus'} effort="medium" onSend={()=>{}}/>
+          <ExecutionComposer sessionId="chat-a" autoFocus={false} permissionMode={params.has('ask')?'ask':'auto_all'} harness="claude" model={params.has('long')?'a-very-long-model-name-for-a-custom-provider':'opus'} effort="medium" onSend={()=>{}}/>
         </main>
       </WorkContext></TipProvider></QueryClientProvider>);
   `, [{ name: 'speech-available', setup(build) {
@@ -61,3 +61,15 @@ for (const theme of ['light', 'dark']) for (const width of [360, 390]) {
     } finally { await page.close(); }
   });
 }
+
+it('keeps Ask visible on a narrow composer', async () => {
+  const page = await fixture.browser.newPage({ viewport: { width: 360, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await page.goto(`${fixture.url}/?ask`);
+    const mode = page.getByRole('button', { name: 'Ask', exact: true });
+    await mode.waitFor();
+    await expect.poll(() => mode.locator('.ri-chip-label').isVisible()).toBe(true);
+    expect(await page.getByRole('button', { name: 'Send message', exact: true }).isVisible()).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  } finally { await page.close(); }
+});

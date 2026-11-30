@@ -594,7 +594,7 @@ Changes data. A tool in every chat.
 | `model` | string | no |   |
 | `effort` | "none" or "minimal" or "low" or "medium" or "high" or "xhigh" or "max" or "ultra" | no |   |
 | `service_tier` | string | no |   |
-| `permission_mode` | "auto_all" or "auto_edits" or "ask" or "plan" | no |   |
+| `permission_mode` | "auto_all" or "auto_edits" or "ask" or "plan" | no | Usually omit this to inherit your chat’s tool permission mode. Only choose a different mode when the person explicitly asks for it. Read-only work belongs in the prompt and does not mean Ask mode. |
 | `task_id` | string | no |   |
 | `device_id` | string | no | Requested device, otherwise the agent default. An unavailable device is refused, never silently replaced. |
 | `label` | string | no |   |
