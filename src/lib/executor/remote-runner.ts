@@ -55,6 +55,7 @@ export function remoteRunnerFor(deviceId: string): ExecutionRunner {
       const payload: SendPayload = {
         spec: req.spec,
         message: req.message,
+        selectedSkillNames: req.selectedSkillNames,
         turnId: req.turnId,
         runId: req.runId,
         attachments: req.files ?? [],

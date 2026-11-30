@@ -449,6 +449,7 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           chatSessionId: chatOf(command),
           message: placedMessage(command, ctx),
           turnId: payload.turnId,
+          selectedSkillNames: payload.selectedSkillNames,
           runId: payload.runId,
           sourceEventId: payload.sourceEventId,
           coordinationDeliveryIds: payload.coordinationDeliveryIds,

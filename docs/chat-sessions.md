@@ -315,11 +315,31 @@ while tasks, notes and connected sources load. Results appear as each search
 finishes. A selected result or focused kind stays selected while results arrive
 for the same query. Editing the query starts selection over.
 
-The `/` picker shows skeleton rows while skills load. Picking a skill or
-completing a known leading `/command` with a space creates an inline badge.
-The badge sends and copies as `/command`, including in plain text and HTML.
-Reopening Skills replaces the command and leaves the caret after its separator,
-ready to edit the existing arguments. Mid-sentence slashes stay ordinary text.
+The `/` picker opens at the start of any line or after whitespace inline and
+shows skeleton rows while skills load. Selecting a result creates a skill chip
+in place. Plain slash text, including a known name followed by a space, stays
+literal. The chip serializes to `[[skill:<name>]]` in message content and restores
+as a chip when a retained draft, queue edit or recalled message is loaded. HTML
+clipboard output preserves the chip, while plain text copies as `/name`.
+Sent messages and queue previews show `/name` as plain text, without fetching a
+skill catalog just to draw the message. Usage counts each selected skill once
+per sent message, alongside legacy leading native commands, and skips retries.
+
+The local runner resolves selections on the device where the harness runs,
+using the skill folders attached to that chat and its installed skills. One
+native slash skill uses the descriptor's command text before Ri's app context.
+Other harnesses and multiple selections use agentex's expanded skill prompts,
+including the source directory for relative resources and the original request.
+This loads the standard skill bodies together. Multiple selections do not run
+Claude's per-skill fork, hooks or other native-only frontmatter features.
+Unavailable or non-invocable selections fail visibly instead of sending an
+inert name. Marker-free messages take the normal send path without discovery.
+The send also carries selected names from the original input, before sources
+and attachments expand. Recovery and the worker queue preserve that list, so an
+example marker inside an attached document cannot select another skill.
+The + menu's Skills row opens at the start of the message. Reopening it replaces
+the leading command and leaves the caret after its separator, ready to edit the
+existing arguments.
 
 ### Attachments (multimodal content)
 

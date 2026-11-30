@@ -118,7 +118,7 @@ describe.each(engines)('Enter in a chat composer in %s', (_engine, browserType) 
       await page.keyboard.type('/rev');
       await ui.row('review').waitFor();
       await page.keyboard.press('Enter');
-      await expect.poll(() => ui.text('editor')).toBe('/review');
+      await expect.poll(() => ui.text('editor')).toBe('[[skill:review]]');
       expect(await ui.sent()).toEqual([]);
 
       // Escape closes an open menu and leaves the text as typed.

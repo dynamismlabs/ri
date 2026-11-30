@@ -28,6 +28,8 @@ export interface LiveSessionInfo {
   pendingOwner?: object;
   harness: HarnessId;
   cwd: string;
+  /** The skill folders actually attached when this harness started. */
+  skillDirs?: string[];
   permissionMode: PermissionMode;
   prePlanMode: PermissionMode | null;
   /** The native session id last reported to the sink. */

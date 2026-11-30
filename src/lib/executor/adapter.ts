@@ -73,6 +73,7 @@ import type { PendingInput } from '@/lib/runner/pending';
 import { localEventWriter } from './event-writer';
 import { installHomeSink } from './home-sink';
 import { renderStandingAgentInstructionsPrompt } from './prompts/standing-instructions';
+import { parseSkillReferences } from '@/lib/agent-skills/parse-invocation';
 import { withWorkResultSessionInstructions } from '@/lib/work-results/instructions';
 import { turnStatusInstructions } from '@/lib/sessions/turn-status-instructions';
 import { workResultOperationMetadata } from '@/lib/db/queries';
@@ -224,6 +225,8 @@ export {
  * finishes it. Manual sends create their own run.
  */
 export interface DispatchOptions {
+  /** Selected names from the person's input, before attachments and references expand. */
+  selectedSkillNames?: string[];
   /** Set by `dispatch`: lets go of its activity lease early. */
   releaseActivity?: () => void;
   /** Internal serialized team receipt, never a client-supplied authority. */
@@ -322,6 +325,7 @@ export async function dispatch(
   userMessage: string,
   options: DispatchOptions = {},
 ): Promise<void> {
+  options = { ...options, selectedSkillNames: options.selectedSkillNames ?? parseSkillReferences(userMessage).map(({ name }) => name) };
   // Only the member turn queue supplies team dispatch admission. Existing
   // callers without a serialized receipt retain the personal-only boundary.
   if (!options.teamTurnId) assertPersonalCapability('Execution without a serialized member turn');
@@ -854,6 +858,7 @@ async function sendAdmitted(
       runId,
       spec,
       sourceEventId: options.sourceEventId ?? null,
+      selectedSkillNames: options.selectedSkillNames,
       coordinationDeliveryIds: options.coordinationDeliveryIds,
       coordinationAdmission: !!agentMessageAdmission(options.sourceEventId) || !!options.coordinationDeliveryIds?.length,
       actor: options.actor,

@@ -65,6 +65,22 @@ async function until(check: () => boolean, what: string): Promise<void> {
 }
 
 describe('sending', () => {
+  it('resolves explicit skills on the runner and keeps a native command before app context', async () => {
+    const session = await chat();
+    const skillDir = path.join(home!.root, 'skills', 'runner-selection');
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: runner-selection\ndescription: Inspect a diff\n---\nInspect the current diff.');
+    const { dispatch } = await import('./adapter');
+    await dispatch(session.id, '[[skill:runner-selection]] inspect this');
+    expect(fake!.latest().received[0]).toMatch(/^\/runner-selection /);
+    expect(fake!.latest().received[0]).toContain('inspect this');
+    expect(fake!.latest().received[0]).not.toContain('[[skill:');
+    await dispatch(session.id, 'inspect /runner-selection as a folder');
+    expect(fake!.latest().messages.at(-1)).toBe('inspect /runner-selection as a folder');
+    await dispatch(session.id, 'Attached example: [[skill:missing]]', { selectedSkillNames: [] });
+    expect(fake!.latest().messages.at(-1)).toBe('Attached example: [[skill:missing]]');
+  });
+
   it('builds a spec to start a session, and none for a follow-up to a live one', async () => {
     const session = await chat();
     const { dispatch } = await import('./adapter');

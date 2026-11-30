@@ -73,6 +73,8 @@ beforeAll(async () => {
               <ChatInputEditor
                 ref={ref}
                 ariaLabel="Composer"
+                initialText={new URLSearchParams(window.location.search).get('initial') ?? undefined}
+                submitOnEnter={false}
                 slashCommands={commands}
                 slashCommandsLoading={commandsLoading}
                 mentionFiles={[{ kind: 'file', path: 'src/index.ts', name: 'index.ts' }]}
@@ -92,7 +94,7 @@ afterAll(async () => {
   await fixture?.close();
 });
 
-it('shows loading skeletons for @ and / immediately and badges leading slash commands without allowing mid-sentence slash', async () => {
+it('shows loading skeletons for @ and / immediately and badges slash commands', async () => {
   const context = await fixture.browser.newContext({ viewport: { width: 900, height: 700 } });
   const page = await context.newPage();
   const errors: string[] = [];
@@ -134,7 +136,7 @@ it('shows loading skeletons for @ and / immediately and badges leading slash com
     await page.keyboard.press('Enter');
     const badge = editor.locator('[data-slash-command="review"]');
     await badge.waitFor();
-    expect(await page.evaluate(() => (window as unknown as { testComposer: { text(): string } }).testComposer.text())).toBe('/review');
+    expect(await page.evaluate(() => (window as unknown as { testComposer: { text(): string } }).testComposer.text())).toBe('[[skill:review]]');
 
     // Backspace deletes the badge and restores `/` with the menu open.
     await page.keyboard.press('Backspace');
@@ -142,22 +144,114 @@ it('shows loading skeletons for @ and / immediately and badges leading slash com
     expect(await badge.count()).toBe(0);
     await popup.getByRole('button', { name: /review/ }).waitFor();
 
-    // Typing `/review ` manually also promotes to the badge.
-    await page.keyboard.type('review ');
+    // Picking the skill again restores its explicit selection.
+    await page.keyboard.type('review');
+    await page.keyboard.press('Enter');
     await badge.waitFor();
 
-    // 4. Mid-sentence `/` stays plain text and does not open the slash menu or create a badge.
-    await page.keyboard.press('Escape');
-    await page.evaluate(() => (window as unknown as { testComposer: { clear(): void } }).testComposer.clear());
-    await editor.click();
-    await page.keyboard.type('please run /rev');
-    expect(await popup.count()).toBe(0);
-    expect(await editor.locator('[data-slash-command]').count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
   }
 }, 60_000);
+
+it.each([
+  { label: 'inline', prefix: 'please use ', lineBreak: null, output: 'please use ' },
+  { label: 'after a soft line break', prefix: 'please use', lineBreak: 'Shift+Enter', output: 'please use\n' },
+  { label: 'in a later paragraph', prefix: 'please use', lineBreak: 'Enter', output: 'please use\n' },
+  { label: 'on an indented line', prefix: 'please use\n  ', lineBreak: null, output: 'please use\n  ' },
+])('inserts and edits a skill $label without moving the request', async ({ prefix, lineBreak, output }) => {
+  const context = await fixture.browser.newContext();
+  const page = await context.newPage();
+  testTimeouts(page, 5_000);
+  try {
+    await page.goto(fixture.url);
+    const editor = page.locator('.ProseMirror[contenteditable="true"]');
+    const popup = page.locator('.slash-command-popup');
+    await editor.click();
+    await page.evaluate(() => window.testComposer.finishCommands());
+    await page.keyboard.type(prefix);
+    if (lineBreak) await page.keyboard.press(lineBreak);
+    await page.keyboard.type('/rev');
+    await popup.getByRole('button', { name: /review/ }).waitFor();
+    await page.keyboard.press('Enter');
+    await editor.locator('[data-slash-command="review"]').waitFor();
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await popup.getByRole('button', { name: /review/ }).waitFor();
+    await page.keyboard.type('review');
+    await page.keyboard.press('Enter');
+    await editor.locator('[data-slash-command="review"]').waitFor();
+    await page.keyboard.type('the login flow');
+    const expected = `${output}[[skill:review]] the login flow`;
+    expect(await page.evaluate(() => window.testComposer.text())).toBe(expected);
+    expect(await page.evaluate(() => window.testComposer.parts())).toEqual({ parts: [{ type: 'text', text: expected }] });
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
+it('preserves the text after an inline skill and can add another skill', async () => {
+  const context = await fixture.browser.newContext();
+  const page = await context.newPage();
+  testTimeouts(page, 5_000);
+  try {
+    await page.goto(fixture.url);
+    const editor = page.locator('.ProseMirror[contenteditable="true"]');
+    await editor.click();
+    await page.evaluate(() => window.testComposer.finishCommands());
+    await page.keyboard.type('please use  for login');
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 'please use '.length; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.type('/rev');
+    await page.locator('.slash-command-popup').getByRole('button', { name: /review/ }).click();
+    await page.keyboard.type('carefully ');
+    expect(await page.evaluate(() => window.testComposer.text())).toBe('please use [[skill:review]] carefully for login');
+    for (let i = 0; i < 'for login'.length; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.type(' then /ship');
+    await page.keyboard.press('Enter');
+    await editor.locator('[data-slash-command="ship"]').waitFor();
+    expect(await editor.locator('[data-slash-command]').count()).toBe(2);
+    expect(await page.evaluate(() => window.testComposer.text())).toBe('please use [[skill:review]] carefully for login then [[skill:ship]]');
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
+it('restores selected skills from retained message text without selecting ordinary paths', async () => {
+  const context = await fixture.browser.newContext();
+  const page = await context.newPage();
+  testTimeouts(page, 5_000);
+  try {
+    const text = 'please [[skill:review]] inspect /review\nthen [[skill:ship]]';
+    await page.goto(`${fixture.url}?initial=${encodeURIComponent(text)}`);
+    const editor = page.locator('.ProseMirror[contenteditable="true"]');
+    await editor.locator('[data-slash-command="review"]').waitFor();
+    await editor.locator('[data-slash-command="ship"]').waitFor();
+    expect(await editor.locator('[data-slash-command]').count()).toBe(2);
+    expect(await page.evaluate(() => window.testComposer.text())).toBe(text);
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
+it.each(['src/review', 'https://example.com/review', '/tmp/review', '/review ', '/unknown '])('keeps %s as ordinary text', async (text) => {
+  const context = await fixture.browser.newContext();
+  const page = await context.newPage();
+  testTimeouts(page, 5_000);
+  try {
+    await page.goto(fixture.url);
+    const editor = page.locator('.ProseMirror[contenteditable="true"]');
+    await editor.click();
+    await page.evaluate(() => window.testComposer.finishCommands());
+    await page.keyboard.type(`please use ${text}`);
+    expect(await page.locator('.slash-command-popup').count()).toBe(0);
+    expect(await editor.locator('[data-slash-command]').count()).toBe(0);
+    expect(await page.evaluate(() => window.testComposer.text())).toBe(`please use ${text}`.trimEnd());
+  } finally {
+    await context.close();
+  }
+}, 30_000);
 
 it('keeps the caret after the separator when replacing a command before existing arguments', async () => {
   const context = await fixture.browser.newContext();
@@ -170,7 +264,7 @@ it('keeps the caret after the separator when replacing a command before existing
     await page.evaluate(() => window.testComposer.finishCommands());
     await page.keyboard.type('/review');
     await page.locator('.slash-command-popup').getByRole('button', { name: /review/ }).waitFor();
-    await page.keyboard.type(' ');
+    await page.keyboard.press('Enter');
     await editor.locator('[data-slash-command="review"]').waitFor();
     await page.keyboard.type('existing args');
 
@@ -179,9 +273,9 @@ it('keeps the caret after the separator when replacing a command before existing
     await editor.locator('[data-slash-command="ship"]').waitFor();
     await page.keyboard.type('new ');
 
-    expect(await page.evaluate(() => window.testComposer.text())).toBe('/ship new existing args');
+    expect(await page.evaluate(() => window.testComposer.text())).toBe('[[skill:ship]] new existing args');
     expect(await page.evaluate(() => window.testComposer.parts())).toEqual({
-      parts: [{ type: 'text', text: '/ship new existing args' }],
+      parts: [{ type: 'text', text: '[[skill:ship]] new existing args' }],
     });
   } finally {
     await context.close();
@@ -262,9 +356,9 @@ it('copies a slash badge with its command in plain text and HTML and pastes it i
     const editor = page.locator('.ProseMirror[contenteditable="true"]');
     await editor.click();
     await page.evaluate(() => window.testComposer.finishCommands());
-    await page.keyboard.type('/review');
+    await page.keyboard.type('please use /review');
     await page.locator('.slash-command-popup').getByRole('button', { name: /review/ }).waitFor();
-    await page.keyboard.type(' ');
+    await page.keyboard.press('Enter');
     await editor.locator('[data-slash-command="review"]').waitFor();
     await page.keyboard.type('existing args');
     await page.keyboard.press('ControlOrMeta+A');
@@ -273,11 +367,11 @@ it('copies a slash badge with its command in plain text and HTML and pastes it i
       el.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: data }));
       return { text: data.getData('text/plain'), html: data.getData('text/html') };
     });
-    expect(copied.text).toBe('/review existing args');
+    expect(copied.text).toBe('please use /review existing args');
     expect(await page.evaluate((html) => {
       const doc = new DOMParser().parseFromString(html, 'text/html');
       return { text: doc.body.textContent, badge: doc.querySelector('[data-slash-chip]')?.textContent };
-    }, copied.html)).toEqual({ text: '/review existing args', badge: '/review' });
+    }, copied.html)).toEqual({ text: 'please use /review existing args', badge: '/review' });
 
     await page.evaluate(() => window.testComposer.clear());
     await editor.click();
@@ -288,7 +382,7 @@ it('copies a slash badge with its command in plain text and HTML and pastes it i
       el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
     }, copied);
     await editor.locator('[data-slash-command="review"]').waitFor();
-    expect(await page.evaluate(() => window.testComposer.text())).toBe('/review existing args');
+    expect(await page.evaluate(() => window.testComposer.text())).toBe('please use [[skill:review]] existing args');
   } finally {
     await context.close();
   }

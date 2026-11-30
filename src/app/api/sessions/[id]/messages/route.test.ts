@@ -29,13 +29,14 @@ const getChatSessionWithExecution = vi.fn();
 const getExecution = vi.fn();
 const insertChatEvent = vi.fn();
 const materializeEventRefs = vi.fn();
+const recordSkillUse = vi.fn();
 /** A chat tied to a Slack or Buzz conversation mirrors what the person types there, and says there why a message was refused. */
 const queueConversationHumanMessage = vi.fn();
 const failConversationMessage = vi.fn();
 const budgetGate = vi.fn(() => 'ok');
 const dispatch = vi.fn(async () => {});
 /** The options the route passed to the last dispatch (`onTaken`, `onQueued`, …). */
-let dispatchOptions: { onTaken?: () => void } = {};
+let dispatchOptions: { onTaken?: () => void; selectedSkillNames?: string[] } = {};
 const PREPARATION_REF = { generation: 1, kind: 'preparation' as const };
 const beginDispatchPreparation = vi.fn((id: string) => {
   void id;
@@ -73,6 +74,7 @@ vi.mock('@/lib/db/queries', () => ({
     (insertChatEvent as unknown as (input: unknown) => unknown)(input),
   materializeEventRefs: (a: string, b: string, c: string) =>
     (materializeEventRefs as unknown as (...args: unknown[]) => unknown)(a, b, c),
+  recordSkillUse: (name: string) => recordSkillUse(name),
   getExecution: (id: string) => (getExecution as unknown as (id: string) => unknown)(id),
   getWorkspace: (id: string) => (getWorkspace as unknown as (id: string) => unknown)(id),
   getChatSession: (id: string) => (getChatSessionWithExecution as unknown as (id: string) => unknown)(id),
@@ -99,7 +101,7 @@ vi.mock('@/lib/runs/dispatch', () => ({
 vi.mock('@/lib/executor/adapter', () => ({
   beginDispatchPreparation: (id: string) => beginDispatchPreparation(id),
   beginMessagePreparation: (eventId: string) => beginMessagePreparation(eventId),
-  dispatch: async (id: string, content: string, options: { onTaken?: () => void } = {}) => {
+  dispatch: async (id: string, content: string, options: { onTaken?: () => void; selectedSkillNames?: string[] } = {}) => {
     dispatchOptions = options;
     return (dispatch as unknown as (id: string, content: string) => Promise<void>)(id, content);
   },
@@ -158,6 +160,7 @@ beforeEach(() => {
   skipOnboardingStepOnScreen.mockReset().mockReturnValue(false);
   insertChatEvent.mockReset();
   materializeEventRefs.mockReset();
+  recordSkillUse.mockReset();
   queueConversationHumanMessage.mockReset();
   failConversationMessage.mockReset();
   getExecution.mockReset().mockReturnValue({ id: EXECUTION_ID, workspaceId: 'ws-1', worktreePath: null });
@@ -184,6 +187,35 @@ beforeEach(() => {
 });
 
 describe('POST /api/sessions/[id]/messages — pre-flight behavior', () => {
+  it('takes skill selections from the original input before attached content expands', async () => {
+    const content = 'please [[skill:review]] inspect this';
+    getChatEventById.mockReturnValue(undefined);
+    insertChatEvent.mockReturnValue({ id: CLIENT_ID, sessionId: SESSION_ID, role: 'user', source: 'user', content });
+    expandMarkers.mockResolvedValue(`${content}\nAttached example: [[skill:ship]]`);
+    const res = await POST(makeRequest({ content, id: CLIENT_ID }), makeParams());
+    expect(res.status).toBe(201);
+    await vi.waitFor(() => expect(dispatch).toHaveBeenCalled());
+    expect(dispatchOptions.selectedSkillNames).toEqual(['review']);
+  });
+
+  it('sends inline skills in place and counts each skill once without counting a retry', async () => {
+    const content = 'please use [[skill:review]] then\n[[skill:ship]] and [[skill:Review]] on /tmp/review';
+    const saved = { id: CLIENT_ID, sessionId: SESSION_ID, role: 'user', source: 'user', content };
+    getChatEventById.mockReturnValue(undefined);
+    insertChatEvent.mockReturnValue(saved);
+
+    const res = await POST(makeRequest({ content, id: CLIENT_ID }), makeParams());
+    expect(res.status).toBe(201);
+    await vi.waitFor(() => expect(dispatch).toHaveBeenCalledWith(SESSION_ID, content));
+    expect(recordSkillUse.mock.calls).toEqual([['review'], ['ship']]);
+
+    getChatEventById.mockReturnValue(saved);
+    insertChatEvent.mockReturnValue(null);
+    const retry = await POST(makeRequest({ content, id: CLIENT_ID }), makeParams());
+    expect(retry.status).toBe(201);
+    expect(recordSkillUse.mock.calls).toEqual([['review'], ['ship']]);
+  });
+
   it('fresh send while a run is in flight → 201 (concurrent send allowed)', async () => {
     // No prior chat_event for this body.id. A previous turn for this
     // chat is still running — the user's own in-flight `manual` run.

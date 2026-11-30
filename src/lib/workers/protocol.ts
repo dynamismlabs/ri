@@ -228,6 +228,7 @@ export interface WorkerCommand {
  * A home disk path is never sent.
  */
 export interface SendPayload {
+  selectedSkillNames?: string[];
   /** Recheck live coordination authorization immediately before native acceptance. */
   coordinationAdmission?: boolean;
   coordinationDeliveryIds?: string[];

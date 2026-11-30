@@ -95,6 +95,8 @@ export interface SendRequest {
   chatSessionId: string;
   /** The text as the harness should receive it, labels already applied. */
   message: string;
+  /** Explicit selections from the original input, before any quoted source expansion. */
+  selectedSkillNames?: string[];
   /** Live home-resolved snapshot for a cached local handle. Remote sends use their spec. */
   standingInstructions?: string;
   /** Local-only live preference read after startup awaits. */

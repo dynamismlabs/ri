@@ -1,13 +1,12 @@
 import { IconButton } from '@/components/system/icon-button';
 /**
  * Inline slash-command badge — a Tiptap atom node rendered as a compact
- * pill (`/name`) at the start of the composer. Inserted by the `/`
- * suggestion (`slash-menu/extension.ts`) or when a known leading
- * `/command` is completed with a space.
+ * pill (`/name`) anywhere in the composer. Inserted by the `/`
+ * suggestion (`slash-menu/extension.ts`). Plain slash text stays literal.
  *
- * Serializes back to `/<name>` in `buildMarkerOutput` and
- * `buildUiMessageParts`, preserving native slash-command syntax for
- * every harness while making the recognized command visually distinct.
+ * Serializes as `[[skill:<name>]]` for storage and delivery. Display and plain
+ * clipboard text use `/<name>`. The runner resolves the explicit selection
+ * on the device where the chat runs.
  *
  * Backspace adjacent to (or on) the badge removes it and restores `/`
  * so the slash menu reopens immediately.

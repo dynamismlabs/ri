@@ -17,6 +17,7 @@ import { parseSourceMarkers } from '@/lib/chat-sources/reference';
  */
 
 import { parseEntitySegments } from '@/lib/entity-refs/parse-markers';
+import { parseSkillReferences } from '@/lib/agent-skills/parse-invocation';
 
 /**
  * Cap on how many recent sent messages the ring holds. The transcript
@@ -133,7 +134,7 @@ export function recallStep(
   return { nextIndex: currentIndex + 1, captureStash: false };
 }
 
-type DocInlineNode = { type: 'text'; text: string } | { type: 'hardBreak' } | { type: 'sourceChip'; attrs: { sourceRef: string } };
+type DocInlineNode = { type: 'text'; text: string } | { type: 'hardBreak' } | { type: 'sourceChip'; attrs: { sourceRef: string } } | { type: 'slashChip'; attrs: { name: string } };
 
 export interface RecalledDocJSON {
   type: 'doc';
@@ -152,8 +153,17 @@ export function textToDocJSON(text: string): RecalledDocJSON {
   lines.forEach((line, i) => {
     if (i > 0) inline.push({ type: 'hardBreak' });
     for (const part of parseSourceMarkers(line)) {
-      if (part.type === 'text') inline.push({ type: 'text', text: part.text });
-      else inline.push({ type: 'sourceChip', attrs: { sourceRef: part.encoded } });
+      if (part.type !== 'text') {
+        inline.push({ type: 'sourceChip', attrs: { sourceRef: part.encoded } });
+        continue;
+      }
+      let cursor = 0;
+      for (const ref of parseSkillReferences(part.text)) {
+        if (ref.from > cursor) inline.push({ type: 'text', text: part.text.slice(cursor, ref.from) });
+        inline.push({ type: 'slashChip', attrs: { name: ref.name } });
+        cursor = ref.to;
+      }
+      if (cursor < part.text.length) inline.push({ type: 'text', text: part.text.slice(cursor) });
     }
   });
   return {

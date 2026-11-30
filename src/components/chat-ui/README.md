@@ -42,8 +42,12 @@ to take a photo, pick one or browse files, so Ri never asks that first. Tasks,
 Notes, Agents and Connectors open the `@` menu narrowed to that kind, by typing
 its prefix (`@task:`) for you, so there is no second picker. Connectors stay one
 row rather than one per account, since a Home can hold dozens of accounts.
-Skills opens the `/` menu. A skill has to open the message, so it works at the
-start of the first line and what is already written becomes the skill's input.
+Skills opens the `/` menu at the start of the message and keeps what is already
+written as the skill's input. Typing `/` opens the same picker at the start of
+any line or after whitespace inline, inserting the selected skill where it was
+typed. Selections use `[[skill:<name>]]` markers through drafts and the queue.
+The runner loads them for the harness on its own device. Sent messages display
+their slash names as plain text. Plain slash text does not become a selection.
 
 New chat uses the same `ComposerMentionRows` as an existing chat. Task and note
 searches use the shared reference picker, with the selected agent's work first,
