@@ -54,7 +54,11 @@ The rail and the top bar sort your chats so you can see at a glance what needs y
 
 ## Questions and permissions
 
-A chat may stop to ask you something or to ask permission, like running a command. You answer on the card in the chat: pick an answer, or **Allow** or **Deny**. Until you do, that chat waits, and it shows under **Needs approval** and in your notifications. Your main chat can answer a question for you when your intent is clear, but only you can approve a permission.
+New chats start in **Auto**, the preferred mode unless you ask for another. Chats an agent starts inherit its mode, and agents are instructed to choose a different mode only when you request it. A read-only request belongs in the chat's instructions and does not require Ask mode. The mode control beside the message box lets you choose Auto, Ask or another mode your harness supports. Ask, Edits and Plan keep their labels visible on narrow screens.
+
+A permission card comes from the chat's harness, such as Claude Code or Codex. Ri shows which harness is asking and the chat's current mode. Choose **Allow once** for that tool call, **Deny** to decline, or **Turn on Auto** to allow it and future tool calls in this chat. Auto takes effect while the chat continues, and stays on for its next turns. Assigned AI reviewers keep their inspection permissions.
+
+A chat may also stop to ask you a question. Answer on its card. Until a question or permission is answered, that chat waits, and it shows under **Needs approval** and in your notifications. Your main chat can answer a question for you when your intent is clear, but only you can approve a permission or turn on Auto.
 
 ## Talking to a running chat
 

@@ -58,7 +58,7 @@ export const coordinationActions = [
   defineAction({
     name: 'delegate_work',
     strictParams: true,
-    description: 'Assign work to a new chat in an agent. Pass execution_id to share an existing execution and its worktree, branch and device. Omit it to start a new execution. Use message_agent to contact an existing chat. Records the requesting chat and returns a durable request. Completion, failure, and blocked-state updates return to your chat automatically. Returns an acceptance receipt, not completed work. Finish your turn if waiting. Code work stays visible in a chat and uses the existing worktree/device/model rules. Use a stable request_id on retry.',
+    description: 'Assign work to a new chat in an agent. Tool permission mode is optional. Auto is the default and preferred mode. Usually omit permission_mode to inherit your chat’s mode, and only choose another mode when the person explicitly requests it. Read-only work belongs in the prompt and does not require Ask mode. Pass execution_id to share an existing execution and its worktree, branch and device. Omit it to start a new execution. Use message_agent to contact an existing chat. Records the requesting chat and returns a durable request. Completion, failure, and blocked-state updates return to your chat automatically. Returns an acceptance receipt, not completed work. Finish your turn if waiting. Code work stays visible in a chat and uses the existing worktree/device/model rules. Use a stable request_id on retry.',
     params: {
       request_id: requestShape.request_id,
       workspace_id: z.string().min(1),
@@ -66,7 +66,7 @@ export const coordinationActions = [
       prompt: requestShape.content,
       provider: z.enum(KNOWN_HARNESS_IDS).optional(), model: z.string().min(1).optional(), effort: z.enum(EFFORT_LEVELS).optional(),
       service_tier: z.string().regex(/^[a-z][a-z0-9_-]*$/).optional(),
-      permission_mode: z.enum(PERMISSION_MODES).optional(),
+      permission_mode: z.enum(PERMISSION_MODES).optional().describe('Optional. Auto (auto_all) is the default and preferred mode. Omit this to inherit your chat’s mode. Only choose another mode when the person explicitly requests it. Your chat’s stricter permissions still apply. Read-only work belongs in the prompt and does not require Ask mode.'),
       task_id: z.string().min(1).optional(),
       device_id: z.string().min(1).optional().describe('Requested device, otherwise the agent default. An unavailable device is refused, never silently replaced.'),
       label: z.string().min(1).optional(),

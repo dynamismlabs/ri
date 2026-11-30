@@ -10,7 +10,7 @@ import type { WorkerCommandActor } from '@/db/types';
 import { describeSender } from '@/lib/sessions/sender';
 import { answerPendingInput } from './adapter';
 import { getPending } from './live-state';
-import { getHome, runningTeamChatTurn } from '@/lib/db/queries';
+import { getChatSession, getHome, runningTeamChatTurn, updateChatSession } from '@/lib/db/queries';
 import { authorizeTeamActorExecution } from '@/lib/home/execution-authority';
 
 export interface PromptAnswer {
@@ -20,11 +20,13 @@ export interface PromptAnswer {
   message?: string;
   /** A question's answers, keyed by question text. Ignored for a permission. */
   answers?: Record<string, string>;
+  /** Approve this tool and keep this chat in Auto mode. Human only. */
+  enableAutoMode?: boolean;
 }
 
 export type PromptOutcome =
   | { ok: true }
-  | { ok: false; error: 'gone' | 'mismatch' | 'human_only'; message: string };
+  | { ok: false; error: 'gone' | 'mismatch' | 'human_only' | 'mode_locked'; message: string };
 
 const GONE = { ok: false, error: 'gone', message: 'Request is no longer pending.' } as const;
 
@@ -42,6 +44,18 @@ export function answerPrompt(
     return { ok: false, error: 'mismatch', message: 'Request does not belong to this session.' };
   }
   if (shared) authorizeTeamActorExecution(actor, { chatId: chatSessionId, operation: pending.kind === 'question' ? 'answer' : 'approve', turnId: runningTeamChatTurn(chatSessionId)?.id });
+  if (answer.enableAutoMode) {
+    if (actor.source !== 'human') {
+      return { ok: false, error: 'human_only', message: 'Only a person can turn on Auto mode.' };
+    }
+    if (!answer.allow || pending.kind !== 'permission') {
+      return { ok: false, error: 'mismatch', message: 'Turn on Auto mode while allowing a tool permission.' };
+    }
+    const session = getChatSession(chatSessionId);
+    if (!session || session.surfaceKind === 'result_review') {
+      return { ok: false, error: 'mode_locked', message: 'An assigned reviewer keeps its inspection permissions.' };
+    }
+  }
 
   // Claude's PermissionAllowResultSchema requires `updatedInput` (`record`)
   // on every allow, and PermissionDenyResultSchema requires a non-empty
@@ -63,8 +77,12 @@ export function answerPrompt(
       ? { allow: true, updatedInput: { ...pending.originalInput, answers: answer.answers ?? {} } }
       : { allow: true, updatedInput: pending.input };
 
-  const result = answerPendingInput(chatSessionId, requestId, response, actor);
-  if (result.ok) return { ok: true };
-  if (result.refused) return { ok: false, error: 'human_only', message: result.refused };
+  const result = answerPendingInput(chatSessionId, requestId, response, actor,
+    answer.enableAutoMode ? { enableAutoMode: true } : undefined);
+  if (result.ok) {
+    if (answer.enableAutoMode) updateChatSession(chatSessionId, { permissionMode: 'auto_all', prePlanMode: null });
+    return { ok: true };
+  }
+  if (result.refused) return { ok: false, error: answer.enableAutoMode ? 'mode_locked' : 'human_only', message: result.refused };
   return GONE;
 }

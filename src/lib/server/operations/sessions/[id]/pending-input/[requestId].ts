@@ -7,7 +7,8 @@ import { executionOperationFailure } from '@/lib/workspaces/access';
 /**
  * Resolve a pending permission/question request.
  *
- * For permission requests, the body is `{ allow: boolean, message? }`.
+ * For permission requests, the body is `{ allow: boolean, message?, enableAutoMode? }`.
+ * A person's Auto choice applies to the waiting turn and future turns.
  * For AskUserQuestion, the body is `{ allow, answers }`. `answerPrompt`
  * shapes either for the harness.
  *
@@ -20,7 +21,7 @@ import { executionOperationFailure } from '@/lib/workspaces/access';
  * session credential) can deny a permission or answer a question, but
  * approving a permission is 403: only a person can (P2.6).
  */
-const STATUS = { gone: 410, mismatch: 400, human_only: 403 } as const;
+const STATUS = { gone: 410, mismatch: 400, human_only: 403, mode_locked: 409 } as const;
 
 export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: OperationContext) {
   try {
@@ -29,7 +30,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
     const outcome = answerPrompt(
       id,
       requestId,
-      { allow: body.allow ?? false, message: body.message, answers: body.answers },
+      { allow: body.allow ?? false, message: body.message, answers: body.answers, enableAutoMode: body.enableAutoMode },
       actorFromRequest(request.headers),
     );
     if (outcome.ok) return reply({ ok: true });
@@ -42,4 +43,4 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
   }
 }
 
-export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1), "requestId": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "allow": rpcZ.boolean().optional(), "message": rpcZ.string().optional(), "answers": rpcZ.record(rpcZ.string(), rpcZ.string()).optional() }).strict().default({}) }).strict();
+export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1), "requestId": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "allow": rpcZ.boolean().optional(), "message": rpcZ.string().optional(), "answers": rpcZ.record(rpcZ.string(), rpcZ.string()).optional(), "enableAutoMode": rpcZ.boolean().optional() }).strict().default({}) }).strict();

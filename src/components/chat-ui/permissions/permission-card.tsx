@@ -6,8 +6,11 @@ import { TextArea } from '@/components/system/text-area';
 import { Button } from '@/components/system/button';
 import { useState } from 'react';
 import { ShieldCheck, Wrench, Loader2 } from 'lucide-react';
-import { useResolvePendingInput } from '@/hooks/use-execution';
+import { useResolvePendingInput, useSession } from '@/hooks/use-execution';
 import { toolDisplayName } from '@/lib/executions/tool-display';
+import { harnessDefinition } from '@/lib/harness/registry';
+import { PERMISSION_MODE_META } from '@/lib/permission-modes';
+import { apiErrorText } from '@/lib/api/client';
 import type { PendingPermission } from '@/lib/api/sessions';
 
 export function PermissionCard({
@@ -18,11 +21,13 @@ export function PermissionCard({
   sessionId: string;
 }) {
   const resolve = useResolvePendingInput(sessionId);
+  const { data: session } = useSession(sessionId);
   const [denyReason, setDenyReason] = useState('');
   const [showDenyInput, setShowDenyInput] = useState(false);
 
-  const allow = () =>
-    resolve.mutate({ requestId: pending.requestId, body: { allow: true } });
+  const allow = (enableAutoMode = false) =>
+    resolve.mutate({ requestId: pending.requestId, body: { allow: true, ...(enableAutoMode ? { enableAutoMode: true } : {}) } });
+  const canEnableAuto = session && session.surfaceKind !== 'result_review' && session.permissionMode !== 'auto_all';
 
   const deny = () =>
     resolve.mutate({
@@ -36,7 +41,7 @@ export function PermissionCard({
         <ShieldCheck size={12} className="text-blue-500 shrink-0" />
         <div className="flex-1 min-w-0 flex items-baseline gap-2">
           <span className="text-[11.5px] font-semibold text-foreground">
-            Permission requested
+            {session ? `${harnessDefinition(session.harness).name} requests permission` : 'Permission requested'}
           </span>
           <span className="text-[10.5px] text-muted-foreground/70 font-mono truncate">
             {toolDisplayName(pending.toolName)}
@@ -45,6 +50,11 @@ export function PermissionCard({
       </div>
 
       <div className="px-4 py-3">
+        {session && (
+          <p className="text-[11.5px] text-muted-foreground mb-2">
+            Current mode: {PERMISSION_MODE_META[session.permissionMode].shortTitle}
+          </p>
+        )}
         {pending.title && (
           <div className="text-[12.5px] font-medium text-foreground mb-1.5 leading-snug">
             {pending.title}
@@ -57,6 +67,10 @@ export function PermissionCard({
         )}
         <ToolInputPreview input={pending.input} />
       </div>
+
+      {resolve.isError && (
+        <p role="alert" className="px-4 pb-2 text-[11.5px] text-destructive">{apiErrorText(resolve.error)}</p>
+      )}
 
       {showDenyInput && (
         <div className="px-4 pb-2">
@@ -72,38 +86,51 @@ export function PermissionCard({
         </div>
       )}
 
-      <div className="flex items-center gap-2 px-4 py-2.5 border-t border-border bg-muted/20">
-        <Button
-          type="button"
-          disabled={resolve.isPending}
-          onClick={() => (showDenyInput ? deny() : setShowDenyInput(true))}
-          variant="secondary"
-          size="xs"
-          tone="danger"
-          className="flex-1"
-        >
-          {resolve.isPending && !showDenyInput
-            ? 'Denying…'
-            : showDenyInput
-              ? denyReason.trim() ? 'Send deny' : 'Deny'
-              : 'Deny'}
-        </Button>
-        <Button
-          type="button"
-          disabled={resolve.isPending}
-          onClick={allow}
-          variant="primary"
-          size="xs"
-          className="flex-1"
-        >
-          {resolve.isPending && !showDenyInput ? (
-            <span className="inline-flex items-center gap-1.5">
-              <Loader2 size={10} className="animate-spin" /> Allowing
-            </span>
-          ) : (
-            'Allow'
-          )}
-        </Button>
+      <div className="px-4 py-2.5 border-t border-border bg-muted/20">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            disabled={resolve.isPending}
+            onClick={() => (showDenyInput ? deny() : setShowDenyInput(true))}
+            variant="secondary"
+            size="xs"
+            tone="danger"
+            className="flex-1"
+          >
+            {resolve.isPending && !resolve.variables?.body.allow
+              ? 'Denying…'
+              : showDenyInput
+                ? denyReason.trim() ? 'Send deny' : 'Deny'
+                : 'Deny'}
+          </Button>
+          <Button
+            type="button"
+            disabled={resolve.isPending}
+            onClick={() => allow()}
+            variant="primary"
+            size="xs"
+            className="flex-1"
+          >
+            {resolve.isPending && resolve.variables?.body.allow && !resolve.variables.body.enableAutoMode ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Loader2 size={10} className="animate-spin" /> Allowing
+              </span>
+            ) : (
+              'Allow once'
+            )}
+          </Button>
+        </div>
+        {canEnableAuto && (
+          <div className="mt-2">
+            <Button type="button" size="xs" variant="secondary" disabled={resolve.isPending}
+              onClick={() => allow(true)} className="w-full">
+              {resolve.isPending && resolve.variables?.body.enableAutoMode ? 'Turning on Auto…' : 'Turn on Auto'}
+            </Button>
+            <p className="mt-1.5 text-[10.5px] leading-snug text-muted-foreground">
+              Allow this tool and future tool calls in this chat.
+            </p>
+          </div>
+        )}
       </div>
     </Card>
   );

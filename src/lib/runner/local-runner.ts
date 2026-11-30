@@ -76,6 +76,7 @@ import type {
   AnswerResult,
   EventWriter,
   ExecutionRunner,
+  PermissionApprovalOptions,
   RunnerSignal,
   SendRequest,
   SendResult,
@@ -965,11 +966,28 @@ export function answerPendingInput(
   requestId: string,
   response: UserInputResponse,
   actor: WorkerCommandActor,
+  options?: PermissionApprovalOptions,
 ): AnswerResult {
   const pending = getPending(requestId);
   if (!pending || pending.sessionId !== chatSessionId) return { ok: false };
   const refused = answerRefusal(pending, response, actor);
   if (refused) return { ok: false, refused };
+  if (options?.enableAutoMode) {
+    const info = state.sessionInfo.get(chatSessionId);
+    if (actor.source !== 'human' || pending.kind !== 'permission' || !response.allow || !info || info.readOnlyReview) {
+      return { ok: false, refused: 'Auto mode requires a person approving a tool in an ordinary live chat.' };
+    }
+    info.permissionMode = 'auto_all';
+    info.prePlanMode = null;
+    // The native process still has its original flags. Retire it after this
+    // turn, while allowing later tool callbacks in this turn without prompts.
+    state.pendingRecycles.add(chatSessionId);
+    for (const other of listForSession(chatSessionId)) {
+      if (other.requestId !== requestId && other.kind === 'permission') {
+        resolveRequest(other.requestId, { allow: true, updatedInput: other.input });
+      }
+    }
+  }
   return resolveRequest(requestId, response);
 }
 

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerCommand } from '@/lib/workers/protocol';
 import { runnerState, sessionSelectionKey } from '@/lib/runner/live-state';
-import type { SessionSpec } from '@/lib/runner/types';
+import type { AnswerResult, SessionSpec } from '@/lib/runner/types';
 import type { AgentSession } from '@agentex/agent';
 
 const runner = vi.hoisted(() => ({
@@ -18,7 +18,7 @@ const runner = vi.hoisted(() => ({
   abort: vi.fn(async () => {}),
   stopTask: vi.fn(async () => ({ stopped: true })),
   close: vi.fn(async (): Promise<{ closed: boolean; error?: string }> => ({ closed: true })),
-  answerPendingInput: vi.fn((): { ok: false; refused?: string } => ({ ok: false })),
+  answerPendingInput: vi.fn((): AnswerResult => ({ ok: false })),
 }));
 const titleRunner = vi.hoisted(() => ({ generateTitle: vi.fn(async () => {}), setTitle: vi.fn(async () => {}) }));
 vi.mock('@/lib/runner/local-runner', () => ({ ...runner, localRunner: titleRunner }));
@@ -298,7 +298,15 @@ describe('answering a prompt', () => {
       state: 'failed',
       error: 'Only a person can approve a permission request.',
     });
-    expect(runner.answerPendingInput).toHaveBeenCalledWith('chat-1', 'r1', { allow: true }, { source: 'ai', sessionId: 's' });
+    expect(runner.answerPendingInput).toHaveBeenCalledWith('chat-1', 'r1', { allow: true }, { source: 'ai', sessionId: 's' }, undefined);
+  });
+
+  it('passes the person’s Auto choice to the runner on the connected device', async () => {
+    const { handlers, ctx } = await setup();
+    runner.answerPendingInput.mockReturnValueOnce({ ok: true, pending: { kind: 'permission', requestId: 'r1', sessionId: 'chat-1', toolUseId: 'r1', toolName: 'Bash', input: {}, title: null, description: null, createdAt: '' } });
+    const c = { ...command('answer_pending_input', { requestId: 'r1', response: { allow: true }, options: { enableAutoMode: true } }), actor: { source: 'human' as const } };
+    expect(await handlers.answer_pending_input!.run(c, ctx(c))).toEqual({ state: 'delivered' });
+    expect(runner.answerPendingInput).toHaveBeenCalledWith('chat-1', 'r1', { allow: true }, { source: 'human' }, { enableAutoMode: true });
   });
 });
 
