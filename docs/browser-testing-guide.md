@@ -40,7 +40,7 @@ You can also do steps 4 to 6 by just asking the in-app agent in chat ("read this
 
 - **Good:** text comes back on step 4, refs from a snapshot resolve when you click them, `status` shows your activity, and `stop` actually closes the browser.
 - **Empty or thin snapshot** on a heavy site (canvas apps, custom widgets): the accessibility tree cannot see it. Retry with `--mode screenshot`, which returns a marked image instead.
-- **A `blocked` field in the result** (login or challenge): the profile is not signed into that site, or a CAPTCHA is in the way. Log in again with `ri browser login` and retry. The agent is meant to hand this back to you, not to log in for you.
+- **A `blocked` field in the result:** this describes the page, not an automatic stop. For `login`, working in an account includes signing in with credentials available for that site and account, including through a vault the user has given the agent access to. No separate login permission is needed. If credentials are missing or verification needs the user, sign in with `ri browser login` and let the agent continue in the same profile. Login-form tests that do not need credentials can proceed too. For `challenge`, the agent tries the normal verification controls and asks for help if it cannot complete the challenge or the site reports a hard block. It must not loop on failed attempts.
 - **A browser that will not close:** `ri browser stop` is the hard stop. If a window is stuck, it force-kills it.
 
 ## Honest limits

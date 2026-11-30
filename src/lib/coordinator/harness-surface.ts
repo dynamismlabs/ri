@@ -349,8 +349,7 @@ paywalled or login-gated page, a JS-heavy page, filling a form, posting, or
 pulling a file down. Prefer a first-party ${INTEGRATION_LABELS.singular.toLowerCase()} when one exists for the job
 (read Gmail through the Gmail ${INTEGRATION_LABELS.singular.toLowerCase()}, not the browser). The loop is read then
 act: \`browser_read\` returns a snapshot with \`[ref=..]\` ids, you act on a
-ref. If a result carries a \`blocked\` login or challenge signal, stop and hand
-back to the user, never automate a login. The \`${AGENT_BROWSER_SKILL_NAME}\`
+ref. The \`${AGENT_BROWSER_SKILL_NAME}\`
 skill has the full playbook (modes, typing into autocompletes and rich
 editors, running JS in a page, profiles, downloads, safety), load it when you
 do browser work.`;

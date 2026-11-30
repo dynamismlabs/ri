@@ -45,6 +45,10 @@ Each agent has its own main chat, which coordinates that agent's work. Talk to i
 
 Agents can read and act on web pages with the agent browser, a Chromium browser on your Home's computer. Turn it on in **Settings**, under **Browser**. **Open to sign in** opens it so you can sign in to a site once, and the session is kept for later. Ri keeps the agent browser's profile separate from your personal browser.
 
+When you ask an agent to work in an account, it can sign in as part of that work. It uses the saved session or credentials for that account that you've given it, including through a password vault it can access. It doesn't ask for separate login permission. If it lacks the credentials or needs verification only you can complete, it asks you to sign in yourself, then continues with the saved session. You don't need to share your password. It can also test login forms, including with test accounts.
+
+The agent can try CAPTCHAs and other verification steps through the page's normal controls. If it can't complete one or the site blocks the browser, it asks for your help.
+
 Your main chat can use the sites you've signed in to. An agent's chats and its main chat browse with a profile of their own instead, kept apart from your signed-in one. Turn the browser off for an agent with **Let this agent use the browser** in its Setup.
 
 ## Archiving an agent
