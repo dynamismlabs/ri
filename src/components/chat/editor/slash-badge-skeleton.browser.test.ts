@@ -191,6 +191,30 @@ it.each([
   }
 }, 30_000);
 
+it('opens skills after dismissing a mention query that still matches', async () => {
+  const context = await fixture.browser.newContext();
+  const page = await context.newPage();
+  testTimeouts(page, 5_000);
+  try {
+    await page.goto(fixture.url);
+    const editor = page.locator('.ProseMirror[contenteditable="true"]');
+    const popup = page.locator('.slash-command-popup');
+    await editor.click();
+    await page.evaluate(() => window.testComposer.finishCommands());
+    await page.keyboard.type('@task:login');
+    await popup.waitFor();
+    await page.keyboard.press('Escape');
+    await popup.waitFor({ state: 'detached' });
+    await page.keyboard.type(' /rev');
+    await popup.getByRole('button', { name: /review/ }).waitFor();
+    await page.keyboard.press('Enter');
+    await editor.locator('[data-slash-command="review"]').waitFor();
+    expect(await page.evaluate(() => window.testComposer.text())).toBe('@task:login [[skill:review]]');
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
 it('preserves the text after an inline skill and can add another skill', async () => {
   const context = await fixture.browser.newContext();
   const page = await context.newPage();

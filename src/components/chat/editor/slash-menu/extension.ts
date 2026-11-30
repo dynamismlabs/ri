@@ -79,6 +79,9 @@ export const SlashMenuExtension = Extension.create<SlashMenuOptions, SlashMenuSt
       allowSpaces: false,
       startOfLine: false,
       allowedPrefixes: [' ', '\n', '\t'],
+      // Account drill-downs in the @ picker contain a whitespace-prefixed slash.
+      // Let that menu own its query until it closes or the person dismisses it.
+      allow: ({ editor }) => !editor.storage.mentionMenu?.isOpen,
       // All ordering lives in `ranking.ts` — see the tier table there for why
       // a name match can never lose to a description match.
       items: ({ query }: { query: string }) => rankCommands(getCommands(), query),

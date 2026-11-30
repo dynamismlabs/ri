@@ -111,7 +111,7 @@ for (const width of [390, 1440]) {
               window as unknown as { builderDraft: () => string }
             ).builderDraft(),
           ),
-        ).toContain(kind === '@' ? 'index.ts' : '/review');
+        ).toContain(kind === '@' ? 'index.ts' : '[[skill:review]]');
         await page.keyboard.press('Escape');
         await dialog.waitFor({ state: 'detached' });
         expect(errors).toEqual([]);
