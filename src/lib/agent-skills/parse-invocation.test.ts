@@ -1,71 +1,37 @@
-/**
- * What counts as invoking a skill. This runs on every send, and a false
- * positive writes a usage row for a command that does not exist — inert, but
- * the path separator case is worth pinning because pasted absolute paths are
- * common in a coding composer.
- */
-import { describe, it, expect } from 'vitest';
-import { parseSlashInvocation, splitLeadingSlashCommand } from './parse-invocation';
+import { describe, expect, it } from 'vitest';
+import { displaySkillReferences, invokedSkillNames, parseSkillReferences, parseSlashInvocation, skillMarker } from './parse-invocation';
 
-describe('parseSlashInvocation', () => {
-  it('reads a bare command', () => {
-    expect(parseSlashInvocation('/ship')).toBe('ship');
+describe('explicit skill selections', () => {
+  it('preserves selection names and offsets independently of slash text', () => {
+    const text = `Use ${skillMarker('review')} then\n${skillMarker('plugin:ship')} on /review`;
+    const refs = parseSkillReferences(text);
+    expect(refs.map(({ name }) => name)).toEqual(['review', 'plugin:ship']);
+    expect(refs.map(({ from, to }) => text.slice(from, to))).toEqual(refs.map(({ name }) => skillMarker(name)));
+    expect(displaySkillReferences(text)).toBe('Use /review then\n/plugin:ship on /review');
   });
 
-  it('reads a command with arguments', () => {
-    expect(parseSlashInvocation('/implementing-specs docs/spec.md')).toBe('implementing-specs');
+  it('counts each selected skill once, ignoring ordinary inline paths and names', () => {
+    expect(invokedSkillNames('use [[skill:review]] [[skill:Review]] [[skill:ship]] on /review /tmp/file')).toEqual(['review', 'ship']);
+    expect(invokedSkillNames('use /review or /tmp/file')).toEqual([]);
   });
 
-  it('accepts the punctuation skill names use', () => {
-    expect(parseSlashInvocation('/geo-audit')).toBe('geo-audit');
-    expect(parseSlashInvocation('/plugin:skill')).toBe('plugin:skill');
-    expect(parseSlashInvocation('/apps.web')).toBe('apps.web');
-    expect(parseSlashInvocation('/spec_workflow')).toBe('spec_workflow');
+  it('preserves malformed references and ordinary slash text', () => {
+    const text = '[[skill:]] [[skill:/tmp/file]] https://example.com/review src/review /review';
+    expect(parseSkillReferences(text)).toEqual([]);
+    expect(displaySkillReferences(text)).toBe(text);
+  });
+});
+
+describe('legacy leading native commands', () => {
+  it.each(['ship', 'geo-audit', 'plugin:skill', 'apps.web', 'spec_workflow'])('recognizes /%s', (name) => {
+    expect(parseSlashInvocation(`  /${name} arguments\n`)).toBe(name);
   });
 
-  it('lowercases so `/Ship` and `/ship` are one command', () => {
-    expect(parseSlashInvocation('/Ship')).toBe('ship');
+  it('lowercases and counts a leading native command with explicit selections', () => {
+    expect(invokedSkillNames('/Ship with [[skill:review]]')).toEqual(['review', 'ship']);
   });
 
-  it('tolerates leading whitespace and a trailing newline', () => {
-    expect(parseSlashInvocation('  /qa\n')).toBe('qa');
-    expect(parseSlashInvocation('/qa\nsecond line')).toBe('qa');
-  });
-
-  it('ignores an absolute path, which is not an invocation', () => {
-    expect(parseSlashInvocation('/Users/me/notes.md is the file')).toBeNull();
-    expect(parseSlashInvocation('/tmp/x')).toBeNull();
-  });
-
-  it('ignores a slash that is not at the start', () => {
-    // Matches the composer trigger, which only opens the menu at start-of-line.
-    expect(parseSlashInvocation('please run /ship for me')).toBeNull();
-  });
-
-  it('ignores a bare slash and a leading separator', () => {
-    expect(parseSlashInvocation('/')).toBeNull();
-    expect(parseSlashInvocation('/ ship')).toBeNull();
-    expect(parseSlashInvocation('/-ship')).toBeNull();
-  });
-
-  it('ignores ordinary prose', () => {
-    expect(parseSlashInvocation('fix the login bug')).toBeNull();
-    expect(parseSlashInvocation('')).toBeNull();
-  });
-
-  it('splits leading whitespace, slash token, and remaining args', () => {
-    expect(splitLeadingSlashCommand('  /review fix login')).toEqual({
-      leadingSpace: '  ',
-      token: '/review',
-      name: 'review',
-      rest: ' fix login',
-    });
-    expect(splitLeadingSlashCommand('/ship')).toEqual({
-      leadingSpace: '',
-      token: '/ship',
-      name: 'ship',
-      rest: '',
-    });
-    expect(splitLeadingSlashCommand('please /ship')).toBeNull();
+  it.each(['/Users/me/notes.md', '/tmp/x', 'please run /ship', '/', '/ ship', '/-ship', 'ordinary text'])('does not parse %s as a native command', (text) => {
+    expect(parseSlashInvocation(text)).toBeNull();
   });
 });

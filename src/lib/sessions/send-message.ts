@@ -6,7 +6,7 @@
  * message is in every way the message it would have been if typed then.
  */
 import type { Attachment, ChatEventRecord, WorkerCommandActor } from '@/db/types';
-import { parseSlashInvocation } from '@/lib/agent-skills/parse-invocation';
+import { invokedSkillNames, parseSkillReferences } from '@/lib/agent-skills/parse-invocation';
 import { expandMarkers } from '@/lib/attachments/expand-markers';
 import { SourceError } from '@/lib/chat-sources/service';
 import {
@@ -207,10 +207,10 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
     // opening the popup should still count, and picking a skill then deleting
     // it should not. Skipped on retry so a re-POST can't double count.
     if (!isRetry) {
-      const invoked = parseSlashInvocation(content);
-      if (invoked) {
+      const invoked = invokedSkillNames(content);
+      for (const name of invoked) {
         try {
-          recordSkillUse(invoked);
+          recordSkillUse(name);
         } catch (err) {
           console.warn(`[send message] recordSkillUse failed:`, err);
         }
@@ -290,6 +290,7 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
           // stored event keeps the message as sent, and its title is
           // derived from that content without the sender label.
           await executor.dispatch(id, withSenderLabel(expanded, row.senderSessionId), {
+            selectedSkillNames: parseSkillReferences(content).map(({ name }) => name),
             sourceEventId: row.id,
             attachments,
             actor,

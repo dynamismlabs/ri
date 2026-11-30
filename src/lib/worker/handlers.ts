@@ -445,10 +445,14 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
       if (spec.nativeSessionId) journal.note(command.id, { nativeSessionId: spec.nativeSessionId });
       try {
         const sent = await runner.send({
-          beforeSend: () => ctx.markStarted(),
+          beforeSend: (submittedMessage) => {
+            journal.note(command.id, { submittedMessage });
+            ctx.markStarted();
+          },
           chatSessionId: chatOf(command),
           message: placedMessage(command, ctx),
           turnId: payload.turnId,
+          selectedSkillNames: payload.selectedSkillNames,
           runId: payload.runId,
           sourceEventId: payload.sourceEventId,
           coordinationDeliveryIds: payload.coordinationDeliveryIds,
@@ -483,7 +487,8 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
       // Received but never started: the message never went in, so send it now.
       if (stage === 'received') return send.run(command, ctx);
       if (fenced(journal, command)) return stale(command);
-      const found = await findInHistory(resumedSpec(command), placedMessage(command, ctx));
+      const submittedMessage = journal.get(command.id)?.notes.submittedMessage;
+      const found = await findInHistory(resumedSpec(command), typeof submittedMessage === 'string' ? submittedMessage : placedMessage(command, ctx));
       if (found === 'found') return { state: 'delivered', result: { reconciled: true } };
       return {
         state: 'uncertain',

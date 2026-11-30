@@ -137,6 +137,18 @@ describe('recallStep', () => {
 });
 
 describe('textToDocJSON', () => {
+  it('restores explicit skill selections while keeping ordinary slash paths as text', () => {
+    const text = cleanRecalledText('please [[skill:review]] on /review\nthen [[skill:plugin:ship]]');
+    expect(textToDocJSON(text)).toEqual({ type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'please ' },
+      { type: 'slashChip', attrs: { name: 'review' } },
+      { type: 'text', text: ' on /review' },
+      { type: 'hardBreak' },
+      { type: 'text', text: 'then ' },
+      { type: 'slashChip', attrs: { name: 'plugin:ship' } },
+    ] }] });
+  });
+
   it('wraps a single line in one paragraph', () => {
     expect(textToDocJSON('hello world')).toEqual({
       type: 'doc',

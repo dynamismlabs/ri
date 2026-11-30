@@ -7,28 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ExecutionEvent } from './execution-event';
 
-vi.mock('@/hooks/use-slash-commands', () => ({
-  useSlashCommands: (sessionId: string | null | undefined) => ({
-    data: sessionId
-      ? {
-          commands: [
-            {
-              id: 'review',
-              name: 'review',
-              description: 'Review the diff',
-              source: 'installed-user',
-              userInvocable: true,
-              available: true,
-              execution: { kind: 'provider-slash', provider: 'claude', commandText: '/review' },
-            },
-          ],
-          diagnostics: [],
-          inventorySource: 'none',
-        }
-      : undefined,
-  }),
-}));
-
 vi.mock('@/components/ui/tip', () => ({ Tip: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/components/ai-elements/message', () => ({
   Message: ({ children }: { children: ReactNode }) => createElement('div', { 'data-testid': 'message' }, children),
@@ -78,20 +56,15 @@ async function renderUserMessage(content: string) {
   });
 }
 
-describe('ExecutionEvent slash command badge', () => {
-  it('renders a badge for a recognized leading slash command', async () => {
-    await renderUserMessage('/review fix the login flow');
-    const badge = container.querySelector('[data-slash-command="review"]');
-    expect(badge).not.toBeNull();
-    expect(badge?.textContent).toBe('/review');
-    expect(container.textContent).toContain('fix the login flow');
-  });
-
-  it('does not badge unknown slash paths or mid-sentence slashes', async () => {
-    await renderUserMessage('/tmp/file.txt');
-    expect(container.querySelector('[data-slash-command]')).toBeNull();
-
-    await renderUserMessage('please run /review here');
+describe('ExecutionEvent skill references', () => {
+  it.each([
+    ['please use [[skill:review]] here', 'please use /review here'],
+    ['please use\n[[skill:review]] then [[skill:ship]]', 'please use\n/review then /ship'],
+    ['/review fix login', '/review fix login'],
+    ['please see /tmp/review and /review', 'please see /tmp/review and /review'],
+  ])('shows %s as ordinary readable text', async (content, expected) => {
+    await renderUserMessage(content);
+    expect(container.querySelector('[data-testid="message-content"]')?.textContent).toBe(expected);
     expect(container.querySelector('[data-slash-command]')).toBeNull();
   });
 });

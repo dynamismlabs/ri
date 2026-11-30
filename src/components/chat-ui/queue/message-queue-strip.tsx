@@ -11,6 +11,7 @@ import type { Attachment } from '@/db/types';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/system/icon-button';
 import { Tip } from '@/components/ui/tip';
+import { displaySkillReferences } from '@/lib/agent-skills/parse-invocation';
 import { parseEntitySegments } from '@/lib/entity-refs/parse-markers';
 import { messagePreview } from '@/lib/utils/message-preview';
 import { useTouchFirst } from '@/hooks/use-touch-first';
@@ -27,7 +28,7 @@ export interface QueueStripMessage {
  */
 export function queuedMessagePreview(content: string, attachments: readonly Attachment[] = []): string {
   const names = new Map(attachments.map((attachment) => [attachment.fileName, attachment.originalName]));
-  const flat = parseEntitySegments(content).map((segment) => {
+  const flat = parseEntitySegments(displaySkillReferences(content)).map((segment) => {
     if (segment.kind === 'text') return segment.text;
     const { marker } = segment;
     if (marker.kind === 'file') return names.get(marker.fileName) || 'a file';

@@ -119,6 +119,16 @@ interface MentionMenuOptions {
   getIssues?: () => IssueMentionItem[]
 }
 
+interface MentionMenuStorage {
+  isOpen: boolean
+}
+
+declare module '@tiptap/core' {
+  interface Storage {
+    mentionMenu: MentionMenuStorage
+  }
+}
+
 /**
  * Tiptap extension that opens an `@`-picker covering files / tasks / notes /
  * agents / scratchpad / reference folders / issues and pull requests. One
@@ -143,7 +153,7 @@ interface MentionMenuOptions {
  * names have them. The kind chips above the list and the kind suggestions
  * (`@ta` offers Tasks) only write those prefixes into the query.
  */
-export const MentionMenuExtension = Extension.create<MentionMenuOptions>({
+export const MentionMenuExtension = Extension.create<MentionMenuOptions, MentionMenuStorage>({
   name: 'mentionMenu',
 
   // Same priority as the slash menu so Enter on an open suggestion
@@ -160,6 +170,10 @@ export const MentionMenuExtension = Extension.create<MentionMenuOptions>({
       getPrs: undefined,
       getIssues: undefined,
     }
+  },
+
+  addStorage() {
+    return { isOpen: false }
   },
 
   addProseMirrorPlugins() {
@@ -179,7 +193,9 @@ export const MentionMenuExtension = Extension.create<MentionMenuOptions>({
     const getPrs = () => this.options.getPrs?.() ?? []
     const getIssues = () => this.options.getIssues?.() ?? []
     const loadReferenceTree = this.options.loadReferenceTree
-    const renderPopup = createSuggestionPopupRenderer<MentionItem>(MentionMenuList)
+    const renderPopup = createSuggestionPopupRenderer<MentionItem>(MentionMenuList, {
+      onDismiss: () => { this.storage.isOpen = false },
+    })
     let popupRenderer: ReturnType<typeof renderPopup> | null = null
 
     const isCurrent = (props: SuggestionProps<MentionItem>) => {
@@ -414,6 +430,7 @@ export const MentionMenuExtension = Extension.create<MentionMenuOptions>({
           onStart: (props: SuggestionProps<MentionItem>) => {
             if (!isCurrent(props)) return
             activeProps = props
+            this.storage.isOpen = true
             renderer.onStart({ ...props, loading: activeLoading })
           },
           onUpdate: (props: SuggestionProps<MentionItem>) => {
@@ -422,6 +439,7 @@ export const MentionMenuExtension = Extension.create<MentionMenuOptions>({
             renderer.onUpdate({ ...props, loading: activeLoading })
           },
           onExit: () => {
+            this.storage.isOpen = false
             activeProps = null
             activeLoading = false
             pending?.abort()

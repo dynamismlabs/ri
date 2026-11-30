@@ -230,7 +230,7 @@ it('loads skills before creating a chat and updates an open /f picker when disco
     expect(await page.evaluate(() => 'started' in window)).toBe(false);
     await editor(page).pressSequentially('Review this approach');
     await page.keyboard.press('Enter');
-    await expect.poll(() => page.evaluate(() => (window as unknown as { started?: { message: { content: string } } }).started?.message.content)).toBe('/first-principles-thinking Review this approach');
+    await expect.poll(() => page.evaluate(() => (window as unknown as { started?: { message: { content: string } } }).started?.message.content)).toBe('[[skill:first-principles-thinking]] Review this approach');
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 }, 60_000);

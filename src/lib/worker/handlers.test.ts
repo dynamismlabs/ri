@@ -10,11 +10,11 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerCommand } from '@/lib/workers/protocol';
 import { runnerState, sessionSelectionKey } from '@/lib/runner/live-state';
-import type { AnswerResult, SessionSpec } from '@/lib/runner/types';
+import type { AnswerResult, SendRequest, SessionSpec } from '@/lib/runner/types';
 import type { AgentSession } from '@agentex/agent';
 
 const runner = vi.hoisted(() => ({
-  send: vi.fn(async () => ({ status: 'delivered' as const })),
+  send: vi.fn(async (request: SendRequest) => { void request; return { status: 'delivered' as const }; }),
   abort: vi.fn(async () => {}),
   stopTask: vi.fn(async () => ({ stopped: true })),
   close: vi.fn(async (): Promise<{ closed: boolean; error?: string }> => ({ closed: true })),
@@ -136,6 +136,34 @@ describe('recycle', () => {
 });
 
 describe('send', () => {
+  it('journals transformed skill text and uses it to recover an accepted send after restart', async () => {
+    const submitted = '/review inspect this';
+    const { journal, handlers, ctx } = await setup();
+    const c = command('send', { spec, message: '[[skill:review]] inspect this', selectedSkillNames: ['review'], turnId: 't', runId: null });
+    journal.received(c);
+    runner.send.mockImplementationOnce(async (request) => {
+      request.beforeSend?.(submitted);
+      return { status: 'delivered' };
+    });
+    expect(await handlers.send!.run(c, ctx(c))).toMatchObject({ state: 'delivered' });
+    expect(journal.get(c.id)?.stage).toBe('started');
+
+    // The worker stopped before the acknowledgement was journaled.
+    const { CommandJournal } = await import('./command-journal');
+    const { executionHandlers } = await import('./handlers');
+    const reopened = new CommandJournal('home-1', path.join(dir, 'commands.jsonl'));
+    expect(reopened.get(c.id)?.notes.submittedMessage).toBe(submitted);
+    const findInHistory = vi.fn(async (spec: SessionSpec, message: string) => {
+      void spec;
+      return message === submitted ? 'found' as const : 'missing' as const;
+    });
+    const recovery = executionHandlers({ journal: reopened, findInHistory });
+    runner.send.mockClear();
+    expect(await recovery.send!.recover(c, 'started', ctx(c))).toMatchObject({ state: 'delivered', result: { reconciled: true } });
+    expect(findInHistory).toHaveBeenCalledWith(expect.anything(), submitted);
+    expect(runner.send).not.toHaveBeenCalled();
+  });
+
   it('uses its journaled native identity for recovery even when its queued spec had none', async () => {
     const seen: unknown[] = [];
     const { journal, handlers, ctx } = await setup(async actual => { seen.push(actual); return 'found'; });

@@ -5,6 +5,11 @@ import { MessageQueueStrip, queuedMessagePreview, sendNowHint } from './message-
 const file = { fileName: '01a2.png', originalName: 'login screen.png', mimeType: 'image/png', size: 1, uploadedAt: '2026-11-24T00:00:00.000Z' };
 
 describe('queuedMessagePreview', () => {
+  it('shows selected skills as readable slash names without exposing their markers', () => {
+    expect(queuedMessagePreview('please [[skill:review]] then [[skill:ship]] on /review'))
+      .toBe('please /review then /ship on /review');
+  });
+
   it('names files and references the way the message box showed them', () => {
     expect(queuedMessagePreview('Compare [[file:01a2.png]] with [[task:01a2-task]] and [[note:n1]]', [file]))
       .toBe('Compare login screen.png with @task and @note');

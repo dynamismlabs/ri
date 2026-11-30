@@ -25,6 +25,7 @@ describe('messagePreview', () => {
   it('keeps identifiers intact and names file markers', () => {
     expect(messagePreview('Renamed file_name to display_name')).toBe('Renamed file_name to display_name');
     expect(messagePreview('Here it is: [[file:01a0-x.png]]')).toBe('Here it is: a file');
+    expect(messagePreview('Use [[skill:review]] on /review')).toBe('Use /review on /review');
   });
 
   it('truncates long messages and returns null for nothing to show', () => {

@@ -71,6 +71,7 @@ import {
   DRAFT_SAVE_DEBOUNCE_MS,
 } from './draft-storage';
 import { recallStep, textToDocJSON, type RecallDirection } from './history-recall';
+import { skillMarker } from '@/lib/agent-skills/parse-invocation';
 import { SlashMenuExtension } from './slash-menu/extension';
 import { SlashChipNode, SLASH_CHIP_NAME, type SlashChipAttrs } from './slash-menu/slash-chip-node';
 import type { SlashCommand } from './slash-menu/types';
@@ -169,9 +170,8 @@ export interface ChatInputEditorHandle {
    */
   openMentionMenu(prefix?: string): void;
   /**
-   * Open the `/` menu. A skill has to open the message
-   * (`parseSlashInvocation`), so this works at the start of the first line,
-   * and whatever is already written becomes the skill's input.
+   * Open the `/` menu at the start of the message, keeping the existing text
+   * as input. Typing `/` also opens it at the caret anywhere after whitespace.
    */
   openSkillMenu(): void;
   /**
@@ -1352,7 +1352,7 @@ export function buildMarkerOutput(editor: Pick<Editor, 'state'> | null): { text:
     if (node.type.name === SLASH_CHIP_NAME) {
       const attrs = node.attrs as SlashChipAttrs;
       if (attrs.name) {
-        lines[lines.length - 1] = (lines[lines.length - 1] ?? '') + `/${attrs.name}`;
+        lines[lines.length - 1] = (lines[lines.length - 1] ?? '') + skillMarker(attrs.name);
       }
       return false;
     }
@@ -1455,7 +1455,7 @@ export function buildUiMessageParts(editor: Pick<Editor, 'state'> | null): {
     }
     if (node.type.name === SLASH_CHIP_NAME) {
       const attrs = node.attrs as SlashChipAttrs;
-      if (attrs.name) textBuf += `/${attrs.name}`;
+      if (attrs.name) textBuf += skillMarker(attrs.name);
       return false;
     }
     if (node.type.name === APP_SNIPPET_NAME) {

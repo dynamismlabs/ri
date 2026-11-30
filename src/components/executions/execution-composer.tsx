@@ -65,7 +65,7 @@ import {
 import { ChatAddMenu } from '@/components/chat-ui/add-menu/chat-add-menu';
 import { HOTKEYS } from '@/constants/commands';
 import { useSlashCommands, slashCommandsKey } from '@/hooks/use-slash-commands';
-import { parseSlashInvocation } from '@/lib/agent-skills/parse-invocation';
+import { invokedSkillNames } from '@/lib/agent-skills/parse-invocation';
 import { useHarnesses } from '@/hooks/use-harnesses';
 import {
   useSessionReferenceFolders,
@@ -641,7 +641,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           // floats immediately instead of after the 30s staleTime — using a
           // skill and watching the menu not notice is exactly the kind of lag
           // that makes ranking feel arbitrary.
-          if (sessionId && parseSlashInvocation(text)) {
+          if (sessionId && invokedSkillNames(text).length > 0) {
             queryClient.invalidateQueries({ queryKey: slashCommandsKey(sessionId) });
           }
         } catch (err) {

@@ -36,6 +36,7 @@ import {
   workResultOperationMetadata,
 } from '@/lib/db/queries';
 import { expandMarkers } from '@/lib/attachments/expand-markers';
+import { parseSkillReferences } from '@/lib/agent-skills/parse-invocation';
 import { getExternalSessionImportForChat } from '@/lib/db/queries';
 import { actorOfMessage } from '@/lib/auth/actor';
 import type { ChatEventRecord, ChatEventSource, Attachment } from '@/db/types';
@@ -287,6 +288,7 @@ export async function healthCheckSession(
         // final: the chat says why, and no later check sends it again.
         let taken = false;
         void dispatch(sessionId, withSenderLabel(expanded, orphan.senderSessionId), {
+          selectedSkillNames: parseSkillReferences(orphan.content ?? '').map(({ name }) => name),
           sourceEventId: orphan.id,
           attachments,
           actor: actorOfMessage(orphan.senderSessionId),

@@ -9,9 +9,11 @@
  * Lines join with a space after punctuation and a middot otherwise, so a
  * heading doesn't run into the sentence under it.
  */
+import { displaySkillReferences } from '@/lib/agent-skills/parse-invocation';
+
 export function messagePreview(content: string | null | undefined, max = 140): string | null {
   if (!content) return null;
-  const withoutCode = content.replace(/```[\s\S]*?(```|$)/g, '\n');
+  const withoutCode = displaySkillReferences(content).replace(/```[\s\S]*?(```|$)/g, '\n');
   const lines = withoutCode
     .split('\n')
     .map((l) => l.trim())

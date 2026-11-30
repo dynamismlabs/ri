@@ -1,15 +1,13 @@
 'use client'
 
 import { Extension } from '@tiptap/core'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { PluginKey } from '@tiptap/pm/state'
 import Suggestion, {
   type SuggestionOptions,
   type SuggestionProps,
 } from '@tiptap/suggestion'
-import { splitLeadingSlashCommand } from '@/lib/agent-skills/parse-invocation'
 import { createSuggestionRenderer } from './renderer'
 import { rankCommands, type CommandMatch } from './ranking'
-import { SLASH_CHIP_NAME } from './slash-chip-node'
 import type { SlashCommand } from './types'
 import type { ChatAppPrompt } from '@/lib/integrations/app-prompts'
 
@@ -47,19 +45,13 @@ declare module '@tiptap/core' {
 
 /**
  * Tiptap extension that opens a slash-command popover when the user
- * types `/` at the start of the composer. Items come from agentex's
+ * types `/` at the start of any line or after whitespace inline. Items come from agentex's
  * `discoverSkillCommands` + `reconcileSkillCommands` pipeline (via
  * `useSlashCommands` on the React side).
  *
- * Trigger semantics match Claude Code's `parseSlashCommand`: the popup
- * opens only when `/` is the first character of a text block. Mid-input
- * slashes are treated as plain text — they won't open the popup, and
- * the agent runtime won't resolve them as commands either.
- *
- * Selection inserts `/<name> ` and leaves the caret at the end. If the
- * skill takes no arguments, the user can hit Enter to submit; if it
- * does, they keep typing. Either way the submit path is the existing
- * `session.send(text)` — Claude Code handles the expansion server-side.
+ * Selection inserts a chip at the caret and stores an explicit skill marker.
+ * Plain slash text stays literal. Slashes inside paths and URLs do not open
+ * the picker.
  */
 export const SlashMenuExtension = Extension.create<SlashMenuOptions, SlashMenuStorage>({
   name: 'slashMenu',
@@ -85,13 +77,11 @@ export const SlashMenuExtension = Extension.create<SlashMenuOptions, SlashMenuSt
       pluginKey: SLASH_MENU_PLUGIN_KEY,
       char: '/',
       allowSpaces: false,
-      startOfLine: true,
-      allow: ({ editor, range }) => {
-        // Require the slash to lead the entire message (leading whitespace
-        // aside) so mid-sentence paths or line-2 paths never become commands.
-        const before = editor.state.doc.textBetween(0, range.from, '\n', '\uFFFC')
-        return before.trim() === ''
-      },
+      startOfLine: false,
+      allowedPrefixes: [' ', '\n', '\t'],
+      // Account drill-downs in the @ picker contain a whitespace-prefixed slash.
+      // Let that menu own its query until it closes or the person dismisses it.
+      allow: ({ editor }) => !editor.storage.mentionMenu?.isOpen,
       // All ordering lives in `ranking.ts` — see the tier table there for why
       // a name match can never lose to a description match.
       items: ({ query }: { query: string }) => rankCommands(getCommands(), query),
@@ -167,33 +157,7 @@ export const SlashMenuExtension = Extension.create<SlashMenuOptions, SlashMenuSt
       },
     }
 
-    // Upgrade a manually typed leading `/known-command` to a badge when the
-    // user presses space after it, matching menu selection.
-    const promoteTypedSlash = new Plugin({
-      props: {
-        handleTextInput(view, from, to, text) {
-          if (view.composing || text !== ' ' || from !== to) return false
-          const chipType = view.state.schema.nodes[SLASH_CHIP_NAME]
-          if (!chipType) return false
-          const before = view.state.doc.textBetween(0, from, '\n', '\uFFFC')
-          const parsed = splitLeadingSlashCommand(before)
-          if (!parsed || parsed.rest !== '') return false
-          const match = getCommands().find((c) => !c.appPrompt && c.name.toLowerCase() === parsed.name.toLowerCase())
-          if (!match) return false
-          const tokenFrom = from - parsed.token.length
-          const chip = chipType.create({
-            name: match.name,
-            ...(match.description ? { description: match.description } : {}),
-          })
-          const tr = view.state.tr.replaceWith(tokenFrom, from, [chip, view.state.schema.text(' ')])
-          view.dispatch(tr)
-          return true
-        },
-      },
-    })
-
     return [
-      promoteTypedSlash,
       Suggestion<CommandMatch, CommandMatch>({
         editor: this.editor,
         ...suggestion,

@@ -82,10 +82,11 @@ export async function GET(request: NextRequest) {
         settleStale: () => inTransaction((after) => {
           for (const command of staleQueuedCommands(worker.device.id)) settleUndelivered(command, after);
         }),
-        // A send carrying app context is checked again as it leaves, not only when it was queued.
+        // Recheck app access and selected-skill support on this connection,
+        // including messages queued while the device was offline.
         recheck: async () => {
           const queued = queuedSendsForDevice(worker.device.id);
-          if (queued.length) await (await import('@/lib/executor/adapter')).recheckQueuedSends(queued);
+          if (queued.length) await (await import('@/lib/executor/adapter')).recheckQueuedSends(queued, worker.agreement.capabilities);
         },
         deliver: () => {
           for (const command of takeCommandsForStream(worker.device.id, cursor)) {

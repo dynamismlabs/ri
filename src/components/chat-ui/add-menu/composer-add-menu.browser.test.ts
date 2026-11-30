@@ -141,7 +141,7 @@ describe.each(engines)('the + menu in %s', (_name, engine) => {
     await close();
   }, 30_000);
 
-  it('runs a skill on what is already written, since a skill has to open the message', async () => {
+  it('adds a skill before what is already written from the Skills row', async () => {
     const { page, errors, close } = await open(browser, computer);
     await editor(page).click();
     await page.keyboard.type('fix login');
@@ -150,7 +150,7 @@ describe.each(engines)('the + menu in %s', (_name, engine) => {
     await expect.poll(() => text(page)).toBe('/fix login');
     const review = page.locator('[data-slot="suggestion-menu"][data-density="compact"]').locator('visible=true').getByText('review').first();
     await review.click();
-    await expect.poll(() => text(page)).toBe('/review fix login');
+    await expect.poll(() => text(page)).toBe('[[skill:review]] fix login');
     expect(errors).toEqual([]);
     await close();
   }, 30_000);
@@ -163,7 +163,7 @@ describe.each(engines)('the + menu in %s', (_name, engine) => {
     await row(page, 'Skills').click();
     await expect.poll(() => text(page)).toBe('/rev');
     await page.locator('[data-slot="suggestion-menu"][data-density="compact"]').locator('visible=true').getByText('review').first().click();
-    await expect.poll(() => text(page)).toBe('/review');
+    await expect.poll(() => text(page)).toBe('[[skill:review]]');
     await close();
   }, 30_000);
 

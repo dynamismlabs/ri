@@ -7,6 +7,16 @@ Some work has a right way: how you write release notes, how you review a pull re
 
 A skill is a folder with a `SKILL.md` file, the same format Claude Code, Codex and other agents use, so a skill you make in Ri works outside it too.
 
+## Use a skill in chat
+
+Choose the skills you want without rewriting your message. Type `/` at the start of any line or after a space, then choose a result with Enter or a click. You can include more than one skill. The selection stays with your message through drafts, editing and the queue. When you send, Ri loads the chosen skills for the chat's harness.
+
+Sent messages and copied text show a skill as `/name`. Ri keeps your selection separately from ordinary slash text, so typing a folder path does not select a skill. If the picker opens while you type a path, keep typing or press Escape to close it.
+
+You can also choose **Skills** from the message box's **+** menu to add one at the start of your message. When you select several skills, Ri combines their instructions in one request. A skill that is no longer available on the device running the chat produces an error so you can choose another.
+
+If a connected device needs an update to use selected skills, Ri keeps the message in your chat and asks you to update that device before retrying.
+
 ## Make a skill
 
 Open **Apps** in the rail, then **Open your library**, and click **New skill**. You can also use **New skill** in search (⌘K or Ctrl+K), or **Import SKILL.md** from the library's menu to bring in one you already have.

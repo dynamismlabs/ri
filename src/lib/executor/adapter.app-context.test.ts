@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { CURRENT_COMPATIBILITY } from '@/lib/releases/compatibility';
 
 /**
  * Connected app context and app-sent messages at dispatch: a send waiting in
@@ -94,7 +95,7 @@ describe('connected app context at dispatch', () => {
   it('withdraws a queued send whose app context is no longer allowed, and says so in its chat as final', async () => {
     const { session, message, command } = queuedSend();
     mock.connectedTurnContext.mockRejectedValueOnce(new Error('This app context is no longer available to the chat'));
-    const withdrawn = await executor.recheckQueuedSends([command]);
+    const withdrawn = await executor.recheckQueuedSends([command], CURRENT_COMPATIBILITY.capabilities);
     expect(withdrawn.map((item) => item.id)).toEqual([command.id]);
     expect(mock.connectedTurnContext).toHaveBeenCalledWith(session.id, context);
     expect(q.getSendForEvent(message.id)).toMatchObject({ state: 'cancelled', error: "This message wasn't sent: This app context is no longer available to the chat" });
@@ -104,7 +105,7 @@ describe('connected app context at dispatch', () => {
 
   it('leaves a queued send whose context is still allowed, and one with no app context, waiting', async () => {
     const { message, command } = queuedSend();
-    expect(await executor.recheckQueuedSends([command])).toEqual([]);
+    expect(await executor.recheckQueuedSends([command], CURRENT_COMPATIBILITY.capabilities)).toEqual([]);
     expect(q.getSendForEvent(message.id)).toMatchObject({ state: 'queued' });
     expect(await executor.queuedSendRefusal({ kind: 'send', chatSessionId: null, sourceEventId: null })).toBeNull();
     expect(await executor.queuedSendRefusal({ kind: 'stop', chatSessionId: command.chatSessionId, sourceEventId: command.sourceEventId })).toBeNull();
@@ -126,7 +127,7 @@ describe('connected app context at dispatch', () => {
     expect(q.getRunForSourceEvent(message.id)).toBeNull();
     expect(mock.createSession).not.toHaveBeenCalled();
     expect(await executor.queuedSendRefusal(command)).toContain('request has ended');
-    expect((await executor.recheckQueuedSends([command])).map(row => row.id)).toEqual([command.id]);
+    expect((await executor.recheckQueuedSends([command], CURRENT_COMPATIBILITY.capabilities)).map(row => row.id)).toEqual([command.id]);
   });
 
   it.each(['input', 'continuation'])('does not send a cancelled assignment %s when harness startup finishes after abort', async (kind) => {

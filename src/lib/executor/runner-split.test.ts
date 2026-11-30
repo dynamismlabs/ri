@@ -11,7 +11,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentSession, UserInputResponse } from '@agentex/agent';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
-import { installFakeHarness, type FakeHarness } from '@/test/fixtures/fake-harness';
+import { FAKE_MODEL_ID, installFakeHarness, type FakeHarness } from '@/test/fixtures/fake-harness';
 
 const specBuilds = vi.hoisted(() => ({ count: 0 }));
 vi.mock('./session-spec', async (importOriginal) => {
@@ -65,6 +65,42 @@ async function until(check: () => boolean, what: string): Promise<void> {
 }
 
 describe('sending', () => {
+  it('expands Ri-library skills in a Codex agent main chat without attaching them', async () => {
+    home = await createTestHome({ prefix: 'ri-codex-main-skill-' });
+    fake = installFakeHarness('codex');
+    const folder = path.join(home.root, 'agent');
+    fs.mkdirSync(folder);
+    const skillDir = path.join(home.root, 'skills', 'main-selection');
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: main-selection\ndescription: Inspect the work\n---\nCODEX_LIBRARY_SKILL_PROOF');
+    const q = await import('@/lib/db/queries');
+    const workspace = q.createWorkspace({ name: 'Main skill', cwd: folder, isGit: false, filesToCopy: [], collapsed: false, skipLiveConfirm: false, browserEnabled: false });
+    const session = q.createChatSession({ type: 'coordinator', workspaceId: workspace.id, harness: 'codex', status: 'active', permissionMode: 'auto_all' });
+    q.updateChatSession(session.id, { model: FAKE_MODEL_ID });
+    const { dispatch } = await import('./adapter');
+    await dispatch(session.id, 'please [[skill:main-selection]] inspect this');
+    expect(fake.latest().ctx.config?.skillDirs).toBeUndefined();
+    expect(fake.latest().received[0]).toContain('CODEX_LIBRARY_SKILL_PROOF');
+    expect(fake.latest().received[0]).not.toContain('[[skill:');
+    expect(fs.existsSync(path.join(folder, '.agents', 'skills'))).toBe(false);
+  });
+
+  it('resolves explicit skills on the runner and keeps a native command before app context', async () => {
+    const session = await chat();
+    const skillDir = path.join(home!.root, 'skills', 'runner-selection');
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: runner-selection\ndescription: Inspect a diff\n---\nInspect the current diff.');
+    const { dispatch } = await import('./adapter');
+    await dispatch(session.id, '[[skill:runner-selection]] inspect this');
+    expect(fake!.latest().received[0]).toMatch(/^\/runner-selection /);
+    expect(fake!.latest().received[0]).toContain('inspect this');
+    expect(fake!.latest().received[0]).not.toContain('[[skill:');
+    await dispatch(session.id, 'inspect /runner-selection as a folder');
+    expect(fake!.latest().messages.at(-1)).toBe('inspect /runner-selection as a folder');
+    await dispatch(session.id, 'Attached example: [[skill:missing]]', { selectedSkillNames: [] });
+    expect(fake!.latest().messages.at(-1)).toBe('Attached example: [[skill:missing]]');
+  });
+
   it('builds a spec to start a session, and none for a follow-up to a live one', async () => {
     const session = await chat();
     const { dispatch } = await import('./adapter');

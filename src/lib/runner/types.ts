@@ -95,14 +95,16 @@ export interface SendRequest {
   chatSessionId: string;
   /** The text as the harness should receive it, labels already applied. */
   message: string;
+  /** Explicit selections from the original input, before any quoted source expansion. */
+  selectedSkillNames?: string[];
   /** Live home-resolved snapshot for a cached local handle. Remote sends use their spec. */
   standingInstructions?: string;
   /** Local-only live preference read after startup awaits. */
   currentStandingInstructions?: () => string;
   /** Local-only admission callback, rechecked after runtime and spawn awaits. */
   admission?: () => boolean | Promise<boolean>;
-  /** Journal immediately before the native send, after every admission await. */
-  beforeSend?: () => void;
+  /** Journal the final submitted text immediately before the native send, after every admission await. */
+  beforeSend?: (message: string) => void;
   /** Result operations require a failed outcome on Stop. Ordinary turns retain Stop's completion semantics. */
   stopIsFailure?: boolean;
   /** Names this turn in `turn_result`. */

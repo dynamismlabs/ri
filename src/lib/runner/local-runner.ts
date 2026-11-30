@@ -59,6 +59,7 @@ import { harnessDefinition, type HarnessId } from '@/lib/harness/registry';
 import { withAppSessionInstructions } from '@/lib/executor/prompts/standing-instructions';
 import { ExecutorError } from './errors';
 import { withFirstTurnPreamble } from './first-turn';
+import { resolveSelectedSkills } from './selected-skills';
 import { runnerState, isRunning, hasBackgroundTasks, sessionSelectionKey, unconfirmedCloseRefusal } from './live-state';
 import { parseStreamEvent } from './parse';
 import {
@@ -604,11 +605,18 @@ async function sendPrepared(req: SendRequest): Promise<SendResult> {
       ? [currentStanding, currentInfo?.messagePreamble].filter(Boolean).join('\n\n') || null
       : null;
     const instructions = [fallbackInstructions, currentInfo?.conversationInstructions].filter(Boolean).join('\n\n') || null;
-    req.beforeSend?.();
+    const selected = await resolveSelectedSkills(req.message,
+      { cwd: currentInfo?.cwd ?? cwd!, harness, skillDirs: currentInfo?.skillDirs, inventory: state.sessionInventories.get(chatSessionId), selectedSkillNames: req.selectedSkillNames });
+    assertNotInterrupted();
+    if (req.signal?.aborted) throw new ExecutorError('invalid_state', 'It was given up before it was sent.');
+    if (req.admission && !await req.admission()) throw new ExecutorError('unsupported', 'This request ended while its selected skills were loading.');
+    const wrapped = withAppSessionInstructions(withFirstTurnPreamble(selected.message, takeFirstTurnPreamble(handle)), instructions);
+    const message = selected.nativeCommand ? `${selected.nativeCommand}${wrapped ? ` ${wrapped}` : ''}` : wrapped;
+    req.beforeSend?.(message);
     const provisional = `turn:${req.turnId}`;
     recordSend(chatSessionId, provisional, req.runId);
     report(chatSessionId, { type: 'producing_run', runId: producingRun(chatSessionId) });
-    const sent = await handle.send(withAppSessionInstructions(withFirstTurnPreamble(req.message, takeFirstTurnPreamble(handle)), instructions));
+    const sent = await handle.send(message);
     result = sent.result;
     // A harness that names no message still has its sends kept apart.
     commandUuid = sent.uuid ?? `turn:${req.turnId}`;
@@ -876,6 +884,7 @@ async function startSession(spec: SessionSpec, admission?: () => boolean | Promi
     pendingOwner,
     harness: spec.harness,
     cwd: spec.cwd,
+    skillDirs,
     permissionMode: spec.permissionMode,
     prePlanMode: spec.prePlanMode,
     nativeSessionId: spec.nativeSessionId,
