@@ -270,6 +270,17 @@ Ri offers recommended apps the way it used to offer its bundled ones, without ca
 
 Checked on November 12, 2026 on the isolated Ri with a catalog of local repositories. Add cloned Tide Pools at its pinned commit with an `upstream` remote, and installed and connected it. An update the person hadn't changed switched straight over. After the person's own change, the next update opened a change, the merge kept both, and applying it recorded the new version. Add also cloned and verified Travel from `~/dynamism/apps/travel`. Its pinned commit then failed its own tests in the kit's checks (a mid-port test script, since fixed in Travel), so nothing switched.
 
+### Renamed apps
+
+When an app in the catalog is renamed (People became CRM), its catalog id changes with it. `CATALOG_RENAMES` in `src/lib/apps/catalog-renames.ts` maps the old id to the new one. It lives in Ri's code rather than in the catalog, since a Ri released before it parses the catalog strictly and would refuse a feed with a field it doesn't know.
+
+An installed app under an old id is matched to the new entry, and its update is the move (`moveRenamed` in `catalog.ts`). The library, its page and its source panel say "Update to CRM v0.1.0".
+- **First,** Ri clones and checks the new version. A failure there leaves the old app as it was.
+- **Then** Ri removes the old app: it uninstalls the service and keeps the folder and data.
+- **Last,** Ri installs the new one. The kit moves the old id's data directory to the new id once the old service is gone (the app's `formerIds`, kit docs/safe-change.md "Renaming an app"). The connection to the person's accounts comes along with it.
+- The page moves to the new app.
+- Changes the person made to the old app's code stay in its folder.
+
 ### The catalog feed
 
 Each release ships `catalog.json`, so a new app or a new version used to reach people only with a Ri update. Ri also reads the same file from Ri's main branch on GitHub (`catalog-feed.ts`), so merging a catalog change publishes it.

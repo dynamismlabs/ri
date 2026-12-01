@@ -507,10 +507,10 @@ function AddMenuExample() {
   </ChatComposer></div>;
 }
 
-/** Fictional prompts from a People app: one that goes straight in, one that asks who first. */
+/** Fictional prompts from a CRM app: one that goes straight in, one that asks who first. */
 const GALLERY_PROMPTS: ChatAppPrompt[] = [
-  { serverId: 'gallery-people', toolkitId: 'app_people', app: 'People', command: 'people:weekly-review', name: 'weekly-review', title: 'Weekly review', description: 'Go over this week\u2019s conversations and what you offered to do.', arguments: [] },
-  { serverId: 'gallery-people', toolkitId: 'app_people', app: 'People', command: 'people:prepare-for-a-meeting', name: 'prepare-for-a-meeting', title: 'Prepare for a meeting', description: 'Get ready to talk to someone you know.',
+  { serverId: 'gallery-crm', toolkitId: 'app_crm', app: 'CRM', command: 'crm:weekly-review', name: 'weekly-review', title: 'Weekly review', description: 'Go over this week\u2019s conversations and what you offered to do.', arguments: [] },
+  { serverId: 'gallery-crm', toolkitId: 'app_crm', app: 'CRM', command: 'crm:prepare-for-a-meeting', name: 'prepare-for-a-meeting', title: 'Prepare for a meeting', description: 'Get ready to talk to someone you know.',
     arguments: [{ name: 'person', title: 'Person', description: 'Who you\u2019re meeting: a person or a company.', required: true }, { name: 'focus', title: 'Focus', required: false }] },
 ];
 
@@ -520,7 +520,7 @@ function AppPromptsExample() {
   const [open, setOpen] = useState<ChatAppPrompt | null>(config.state === 'form' ? GALLERY_PROMPTS[1]! : null);
   const fill = (prompt: ChatAppPrompt, args: Record<string, string>) => {
     const text = prompt.name === 'weekly-review'
-      ? 'Review my week in People: who I talked to, what each of us offered to do, and what is still open.'
+      ? 'Review my week in CRM: who I talked to, what each of us offered to do, and what is still open.'
       : `Prepare me for my meeting with ${args.person}${args.focus ? `, focusing on ${args.focus}` : ''}. Start with what we discussed last and what I owe them.`;
     editor.current?.insertAppPrompt(null, [{ type: 'text', text }]);
   };

@@ -225,7 +225,7 @@ export function YourAppsList({ only, onOpen, onDetails }: { only?: string[]; onO
         const ri = apps.data?.find((app) => app.id === source.personalAppId)?.ri ?? null;
         const entry = catalog.data?.apps.find((app) => app.sourceId === source.id);
         return <YourAppCard key={source.id} source={source} serverId={ri?.status === 'connected' ? ri.serverId : null}
-          update={entry?.updateAvailable ? entry.version : null} onOpen={onOpen} onDetails={onDetails} />;
+          update={entry?.updateAvailable ? { version: entry.version, name: entry.renamedFrom ? entry.name : null } : null} onOpen={onOpen} onDetails={onDetails} />;
       })}
     </ul>
   );
@@ -236,7 +236,7 @@ export function installedApps<T extends Pick<Source, 'createdByRi' | 'url' | 'fo
   return sources.filter((source) => source.createdByRi && source.url && source.folder);
 }
 
-function YourAppCard({ source, serverId, update, onOpen, onDetails }: { source: Source; serverId: string | null; update: string | null; onOpen: (serverId: string) => void; onDetails: (sourceId: string) => void }) {
+function YourAppCard({ source, serverId, update, onOpen, onDetails }: { source: Source; serverId: string | null; update: { version: string; name: string | null } | null; onOpen: (serverId: string) => void; onDetails: (sourceId: string) => void }) {
   const controls = useAppControls(source.id);
   const { data, restarting, restart } = controls;
   const open = () => serverId ? onOpen(serverId) : onDetails(source.id);
@@ -279,7 +279,7 @@ function YourAppCard({ source, serverId, update, onOpen, onDetails }: { source: 
             onClick={() => onDetails(source.id)}
             variant="secondary"
             size="xs"
-          ><ArrowUpCircle size={12} aria-hidden />Update to {versionLabel(update)}</Button>
+          ><ArrowUpCircle size={12} aria-hidden />Update to {update.name ? `${update.name} ` : ''}{versionLabel(update.version)}</Button>
         </div>
       )}
       {(data?.lastError || controls.failure || controls.restarted || data?.problem === 'kit_too_old') && <div className="space-y-1 pb-3 pl-15 pr-3"><StatusNotes controls={controls} compact /></div>}
