@@ -1,5 +1,5 @@
 {
-  "serial": 15,
+  "serial": 19,
   "apps": [
     {
       "id": "people",
@@ -12,8 +12,8 @@
         "Ri's AI model"
       ],
       "git": "https://github.com/dynamismlabs/app-people.git",
-      "version": "v0.1.9",
-      "checksum": "sha256-87dd3314ef25ca42d41f27f48e8fd2a9ddfe07830ce20e0ba3c371326eff08bd"
+      "version": "v0.1.10",
+      "checksum": "sha256-c46b68fce0919da888c2836096eac7488f47642d12201d6d203e78994655f228"
     },
     {
       "id": "bookmarks",
@@ -23,8 +23,8 @@
         "the web pages you save (read through Ri)"
       ],
       "git": "https://github.com/dynamismlabs/app-bookmarks.git",
-      "version": "v0.1.10",
-      "checksum": "sha256-4544435ab035ed3e4a2a7fe0dd5f92b518c8b1373e1186759c44e759a37c170c"
+      "version": "v0.1.11",
+      "checksum": "sha256-79e908441f5718f7e5180a30bc9823e4b0919e05cc3a7e3c08793e24b8f43a63"
     },
     {
       "id": "job-search",
@@ -37,8 +37,8 @@
         "Ri's AI model"
       ],
       "git": "https://github.com/dynamismlabs/app-job-search.git",
-      "version": "v0.1.10",
-      "checksum": "sha256-6d5d5394154ab4698772a08b9814d2e462c09ae8a2d2c1a62784a579587f2f7d"
+      "version": "v0.1.11",
+      "checksum": "sha256-a46bd308da35f9ed4138a561c5d61814e2d39544612befcef9086decca1da0a2"
     },
     {
       "id": "travel",
@@ -51,8 +51,8 @@
         "Ri's AI model"
       ],
       "git": "https://github.com/dynamismlabs/app-travel.git",
-      "version": "v0.1.8",
-      "checksum": "sha256-f860aec6f394291bbbc16a8a3eb2867d594179ecad625b5e30be1b4461a70fca"
+      "version": "v0.1.9",
+      "checksum": "sha256-5a862837fd6284d8d3c26d59a6559cad6332734b72544887e2cdd94f82b0980f"
     },
     {
       "id": "bloom",

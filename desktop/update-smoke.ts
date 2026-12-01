@@ -172,7 +172,12 @@ try {
   const candidate = path.join(temporary, 'candidate');
   fs.cpSync(source, candidate, { recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
   const pkg = path.join(candidate, 'server/package.json');
-  fs.writeFileSync(pkg, JSON.stringify({ ...JSON.parse(fs.readFileSync(pkg, 'utf8')), version: '0.1.1' }));
+  // One patch past the staged runtime, so the fixture is always newer. A fixed
+  // version stops being an update once Ri ships past it, and the check stays idle.
+  const staged = JSON.parse(fs.readFileSync(pkg, 'utf8'));
+  const [major, minor, patch] = String(staged.version).split('-')[0].split('.').map(Number);
+  const candidateVersion = `${major}.${minor}.${patch + 1}`;
+  fs.writeFileSync(pkg, JSON.stringify({ ...staged, version: candidateVersion }));
   const journalFile = path.join(candidate, 'server/drizzle/meta/_journal.json');
   const journal = JSON.parse(fs.readFileSync(journalFile, 'utf8'));
   const last = journal.entries.at(-1);
@@ -258,7 +263,7 @@ try {
   await action('apply');
   await waitFor(serviceStatus, v => !!v && v.phase === 'running' && v.runId !== initial.runId, 'new controller', 240_000);
   const current = await serviceRequest<ServiceSession>('/session');
-  assert.equal(current.version, '0.1.1'); assert.equal(current.origin, initial.origin); assert.notEqual(current.pid, initial.pid);
+  assert.equal(current.version, candidateVersion); assert.equal(current.origin, initial.origin); assert.notEqual(current.pid, initial.pid);
   assert.equal(installedRuntime()?.id, manifest.id);
   const record = await update(); assert.equal(record.phase, 'committed'); assert(record.checkpoint);
   // The update's snapshot (src/lib/service/snapshot.ts): this Home's database
