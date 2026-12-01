@@ -31,7 +31,7 @@ import { ComposerMentionRows } from './composer-mention-rows';
 
 type Opened = 'folder' | 'apps' | null;
 
-export function ChatAddMenu({ sessionId, onSendLater, ...menu }: Omit<ComponentProps<typeof ComposerAddMenu>, 'children' | 'mentions' | 'afterCloseRef'> & {
+export function ChatAddMenu({ sessionId, onSendLater, history, ...menu }: Omit<ComponentProps<typeof ComposerAddMenu>, 'children' | 'mentions' | 'afterCloseRef'> & {
   sessionId: string;
   /**
    * Send later (docs/send-later.md): the time, or the repeat, picked from
@@ -39,6 +39,8 @@ export function ChatAddMenu({ sessionId, onSendLater, ...menu }: Omit<ComponentP
    * Without it, the row doesn't show.
    */
   onSendLater?: (choice: SendLaterChoice) => void;
+  /** This chat's History in the picker, and how to show one of its messages. */
+  history?: { sessionId: string; onShow: (eventId: string) => void };
 }) {
   const [opened, setOpened] = useState<Opened>(null);
   const [pickingTime, setPickingTime] = useState(false);
@@ -72,6 +74,7 @@ export function ChatAddMenu({ sessionId, onSendLater, ...menu }: Omit<ComponentP
               setPickingTime(false);
               onSendLater?.({ kind: 'repeat', repeat });
             }}
+            history={history && { sessionId: history.sessionId, onShow: (eventId) => { setPickingTime(false); history.onShow(eventId); } }}
           />
         </PopoverContent>
       </Popover>

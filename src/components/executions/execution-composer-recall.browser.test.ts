@@ -56,8 +56,12 @@ it('keeps typing and sending available while history loads, then recalls unloade
     finish();
     await page.waitForResponse(response => response.url().includes('messageRecall.list'));
     await page.keyboard.type('unfinished thought');
-    await page.keyboard.press('ArrowUp');
-    await expect.poll(() => editor.textContent()).toBe('sent while recall loads');
+    // The response lands before React renders the list into the editor, so
+    // press again until it has. Until then ↑ only rests on the first line.
+    await expect.poll(async () => {
+      await page.keyboard.press('ArrowUp');
+      return editor.textContent();
+    }).toBe('sent while recall loads');
     await page.keyboard.press('ArrowUp');
     expect(await editor.textContent()).toBe('previous message');
     await page.keyboard.press('ArrowDown');

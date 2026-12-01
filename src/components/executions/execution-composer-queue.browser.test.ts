@@ -28,11 +28,15 @@ beforeAll(async () => {
     const limit=JSON.parse(params.get('limit')??'null');
     client.setQueryData(trpc.messageQueue.list.queryKey({sessionId:'chat-queue'}),{messages:queued,limit});
     window.__sends=[];
+    window.__shown=[];
+    Element.prototype.scrollIntoView=function(){window.__shown.push(this.getAttribute('data-event-id'));};
+    client.setQueryData(['session','chat-queue','events'],[{id:'sent-schedule',sessionId:'chat-queue',role:'user',source:'user',content:'Check on progress',createdAt:'2026-12-01T09:00:00.000Z',attachments:[]}]);
     const navigation={openAgent(){},openExecution(){},openTask(){},openNote(){},goHome(){}};
     const activity={activeSessionId:null,streamingSessionIds:new Set(),backgroundSessionIds:new Set(),pendingInputSessionIds:new Set(),setActiveExecutionId(){},setSessionStreaming(){}};
     createRoot(document.getElementById('root')).render(
       <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}>
         <main className="bg-background text-foreground p-4" style={{paddingTop:200}}><div style={{width:720}}>
+          <div data-event-id="sent-schedule">Check on progress</div>
           <ExecutionComposer sessionId="chat-queue" autoFocus={false} permissionMode="auto_all" harness={params.get('harness')} model={null} effort={null}
             isRunning={params.get('running')==='1'} onStop={()=>{}} onSend={(text)=>{window.__sends.push(text);}}/>
         </div></main>
@@ -59,6 +63,13 @@ async function open(options: { harness: string; running: boolean; queued?: unkno
     home.removes.push(input);
     const message = (options.queued as { id: string }[] | undefined)?.find((item) => item.id === input.id) ?? null;
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: message } }) });
+  });
+  // What already arrived by time, for Send later's History.
+  await page.route('**/api/trpc/messageQueue.history**', async (route) => {
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: [
+      { eventId: 'sent-schedule', content: 'Check on progress and keep going.', how: 'schedule', scheduleName: 'Check on progress', at: new Date(Date.now() - 30 * 60_000).toISOString() },
+      { eventId: 'sent-later', content: 'Summarize the export logs', how: 'later', scheduleName: null, at: new Date(Date.now() - 3 * 60 * 60_000).toISOString() },
+    ] } }) });
   });
   // Schedules that send into chats, for Up next, and Repeat's new one.
   await page.route('**/api/trpc/triggers.list**', async (route) => {
@@ -295,5 +306,23 @@ it("lists this chat's schedules in Up next, and only this chat's", async () => {
     expect(await strip.textContent()).toContain('Every hour, next');
     expect(await strip.textContent()).not.toContain('Not this one');
     expect(await strip.getByRole('button', { name: 'Pause' }).count()).toBe(1);
+  } finally { await page.close(); }
+});
+
+it("shows what already went by time in Send later's History, with nothing up next, and brings a pick into view", async () => {
+  const { page } = await open({ harness: 'claude', running: false });
+  try {
+    expect(await page.locator('[data-slot="message-queue"]').count()).toBe(0);
+    await type(page, 'one more thing');
+    await page.getByRole('button', { name: 'Send message' }).click({ button: 'right' });
+    await page.getByRole('button', { name: /^Send later/ }).click();
+    await page.getByRole('button', { name: /^History/ }).click();
+    const list = page.locator('[data-slot="send-later-history"]');
+    await list.waitFor();
+    expect(await list.textContent()).toContain('From Check on progress');
+    expect(await list.textContent()).toContain('Sent later');
+    await page.getByRole('button', { name: /Check on progress and keep going/ }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __shown: string[] }).__shown)).toEqual(['sent-schedule']);
+    expect(await page.locator('[data-slot="send-later-picker"]').count()).toBe(0);
   } finally { await page.close(); }
 });

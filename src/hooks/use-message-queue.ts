@@ -41,6 +41,20 @@ export function useMessageQueue(sessionId: string | null, enabled = true) {
 }
 
 /**
+ * What already arrived in the chat by time, for Send later's History. Read
+ * when History opens, and again each time, since it changes only as timed
+ * messages go.
+ */
+export function useTimedHistory(sessionId: string | null) {
+  return useQuery({
+    queryKey: trpc.messageQueue.history.queryKey({ sessionId: sessionId ?? '' }),
+    queryFn: ({ signal }) => trpcClient.messageQueue.history.query({ sessionId: sessionId! }, { signal }),
+    enabled: !!sessionId,
+    staleTime: 0,
+  });
+}
+
+/**
  * The order the home sends in: what waits out a usage limit first, then
  * messages queued behind the turn, oldest first, then the rest by time.
  */

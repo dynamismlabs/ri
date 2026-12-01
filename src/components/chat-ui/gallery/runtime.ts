@@ -221,6 +221,15 @@ export class GalleryRuntime {
     if (path === 'appMentions.search') return [];
     if (path === 'triggers.list') return [];
     if (path === 'messageQueue.list') return this.queueSnapshot();
+    // Send later's History: what already arrived by time, newest first.
+    if (path === 'messageQueue.history') {
+      const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      return [
+        { eventId: 'gallery-sent-schedule', content: 'Check on progress and keep going. When the work is done, pause this schedule.', how: 'schedule', scheduleName: 'Check on progress', at: ago(30) },
+        { eventId: 'gallery-sent-later', content: 'Summarize what changed overnight in the export logs', how: 'later', scheduleName: null, at: ago(3 * 60) },
+        { eventId: 'gallery-sent-limit', content: 'Continue where you left off.', how: 'limit', scheduleName: null, at: ago(26 * 60) },
+      ];
+    }
     if (path === 'messageQueue.setLimitAutoContinue') {
       const on = input.on === true;
       const sendAt = typeof input.at === 'string' ? input.at : this.queue.limit?.resumeAt ?? null;

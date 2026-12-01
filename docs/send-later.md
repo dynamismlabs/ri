@@ -33,8 +33,9 @@ Ways in, with no new permanent button:
 
 The picker starts simple (three times and a box) and goes further only when
 asked: a Repeat row opens repeating presets, then Custom, then the Schedules
-window. Everything a chat will receive, queued, sent later or repeating,
-shows in one **Up next** strip above the box.
+window. A History row lists what already went by time. Everything a chat
+will receive, queued, sent later or repeating, shows in one **Up next** strip
+above the box.
 
 ## Why
 
@@ -137,7 +138,7 @@ schedule."), as the clock's dialog did.
 ### 4. In the queue strip (Up next)
 
 Round 2 makes this strip Up next. See "Up next and Repeat" for schedule
-rows, the fold and History. Message rows are as below.
+rows and the fold. Message rows are as below.
 
 A scheduled message is a row in `MessageQueueStrip` with `ClockArrowUp` in
 place of `ListEnd` and its time as a small button before Send now. Clicking
@@ -312,7 +313,8 @@ queued message.
 ## Up next and Repeat (round 2, 2026-12-01)
 
 Trey's asks on the first build: start simple and let it go complex, a long
-queue looks odd, and take the schedule clock out of the chat's top bar.
+queue looks odd, take the schedule clock out of the chat's top bar, and put
+a History toggle in Send later.
 
 ### Why one strip
 
@@ -350,20 +352,30 @@ One rule, "later" (`feedback_one_gate_for_hiding`): the first two items show
 (`UP_NEXT_SHOWN = 2`), the rest fold into one line, "3 more later · next at
 4:00 PM, every hour" or "· next after this turn". Opening it shows all, with
 Fold to close. A plain queue of two or fewer looks as it did, with no
-heading. Anything timed, a schedule, a fold or History gives the strip its
-"Up next" heading.
+heading. Anything timed, a schedule or a fold gives the strip its "Up next"
+heading.
 
 ### History
 
-A History toggle in the heading swaps the list for what already arrived by
-time, newest first: messages sent later or after a limit reset
-(`raw.sentLater`), and messages a schedule sent (the `[from trigger NAME
-(ID)]` header, lifted onto the DTO as `fromSchedule` by
-`src/lib/sessions/schedule-message.ts`). **Show** scrolls the transcript to
-the message (`[data-event-id]`). It reads the chat's loaded events on the
-client, so it adds no `chat_events` query. History opens from Up next, so a
-chat with nothing up next has no strip, and the transcript's own captions
-("Sent later, at 9:00 AM", "From a schedule: …") say what came by time.
+History is the last row of the Send later picker (Trey, 2026-12-01: it was
+first a toggle in Up next's heading, which only exists while something is
+pending, so it vanished just after things went). It's offered where the
+picker starts a message (the send button's menu and the + menu), not where it
+changes a row's time. It lists what already arrived by time, newest first:
+messages sent later or after a usage limit (`raw.sentLater`), and messages a
+schedule sent (the `[from trigger NAME (ID)]` header). Each row says how it
+came ("Sent later", "After the usage limit", "From Check on progress") and
+when ("Yesterday 2:08 PM").
+
+It's read from the home when History opens (`messageQueue.history`,
+`listTimedMessages` in `queries.ts`), so it covers the whole chat, not just
+the transcript's loaded page. Both kinds are person messages, so the query
+walks the same partial index as message recall (`idx_chat_events_recall`,
+plan pinned in `queries.timed-history.test.ts`), narrowed by two LIKEs and
+confirmed by `timedHistoryItem`, newest 30. Picking one closes the picker
+and scrolls to it. If it's further back than the transcript has loaded, the
+composer loads earlier pages first (up to 5, as Load earlier messages
+would), and past that says to scroll up.
 
 In the transcript, a schedule's message drops the header and shows "From a
 schedule: NAME" under the bubble, as "Sent later" does.
@@ -469,7 +481,8 @@ action: the agent surface doesn't schedule the person's messages.
 | --- | --- |
 | Send menu, picker, armed band, limited box | `src/components/executions/execution-composer.tsx`, menu and picker in `src/components/chat-ui/queue/` |
 | Routing | `composerSendRoute` gains the limited wait |
-| Up next: rows with a time, schedule rows, fold, History | `src/components/chat-ui/queue/message-queue-strip.tsx` |
+| Up next: rows with a time, schedule rows, fold | `src/components/chat-ui/queue/message-queue-strip.tsx` |
+| History in the picker | `src/components/chat-ui/queue/send-later-history.tsx`, `src/lib/sessions/timed-history.ts` |
 | Repeat presets, Custom, typed repeats, wording | `src/components/chat-ui/queue/send-later-repeat.ts` |
 | A schedule's message in the transcript | `src/lib/sessions/schedule-message.ts`, `src/components/chat-ui/activity/execution-event.tsx` |
 | + menu row | `src/components/chat-ui/add-menu/chat-add-menu.tsx` |
@@ -481,7 +494,7 @@ action: the agent surface doesn't schedule the person's messages.
 ## Guide
 
 `guide/concepts/chats.md`: Send later after the queue's paragraph, Repeat a
-message, Up next with History, and a short "When a usage limit stops a chat"
+message, Up next, History, and a short "When a usage limit stops a chat"
 part. `guide/concepts/schedules-and-heartbeat.md`: one sentence pointing
 one-off messages to Send later, and "Schedule a chat to check back" points
 at Send later's Repeat instead of the clock. Website voice: no dashes or
@@ -503,10 +516,14 @@ semicolons.
   nothing in the chat (review R2).
 - Tick, router, composer routing, strip and limit line, gallery states.
 - Round 2: Up next order and fold wording, schedule rows (Pause, Cancel
-  check-in), History's toggle, Repeat presets and Custom's cron and wording,
+  check-in), Repeat presets and Custom's cron and wording,
   typed repeats, the DTO's `fromSchedule`, and in a browser: Repeat → Every
   hour and a typed "every 2 hours" each create one session trigger for this
   chat, and Up next lists only this chat's schedules.
+- History: the query (kinds, order, the newest 30 past a long transcript,
+  others' and agents' rows left out, the index plan), the procedure, and in
+  a browser: History opens from Send later with nothing up next, and a pick
+  scrolls to its message.
 
 ## Out of scope
 

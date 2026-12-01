@@ -44,7 +44,7 @@ import { HarnessMark } from '@/components/settings/harness-connection-ui';
 import { ModelMenuProvider } from '@/components/chat-ui/model-menu/model-menu-provider';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
 import { textToDocJSON } from '@/components/chat/editor/history-recall';
-import { MessageQueueStrip, queuedMessagePreview, type QueueStripMessage, type UpNextHistoryItem, type UpNextSchedule } from '@/components/chat-ui/queue/message-queue-strip';
+import { MessageQueueStrip, queuedMessagePreview, type QueueStripMessage, type UpNextSchedule } from '@/components/chat-ui/queue/message-queue-strip';
 import { describeRepeat, type SendLaterChoice } from '@/components/chat-ui/queue/send-later-repeat';
 import { LimitLine } from '@/components/chat-ui/activity/limit-line';
 import { ComposerSendControl } from '@/components/executions/composer-send-control';
@@ -515,10 +515,6 @@ function SentLaterExample() {
     { id: 'gallery-repeat', prompt: 'Check on progress and keep going. When the work is done, pause this.', kind: 'every', intervalSeconds: 3600, cronExpression: null, timezone: null, nextRunAt: new Date(opened + 30 * 60_000).toISOString(), enabled: true },
     { id: 'gallery-checkin', prompt: 'Verify staging and beta after the merge', kind: 'at', intervalSeconds: null, cronExpression: null, timezone: null, nextRunAt: new Date(opened + 20 * 60_000).toISOString(), enabled: true },
   ]);
-  const history: UpNextHistoryItem[] = [
-    { eventId: 'gallery-sent-1', text: 'Summarize what changed overnight in the export logs', how: 'later', at: new Date(opened - 3 * 60 * 60_000).toISOString() },
-    { eventId: 'gallery-sent-2', text: 'Check on progress and keep going', how: 'schedule', at: new Date(opened - 30 * 60_000).toISOString() },
-  ];
   const [status, setStatus] = useState('This example saves nothing.');
   const [hasText, setHasText] = useState(false);
   const order = (queue: QueueStripMessage[]) => [...queue].sort((a, b) => (a.sendAt ?? '').localeCompare(b.sendAt ?? ''));
@@ -526,12 +522,10 @@ function SentLaterExample() {
     <MessageQueueStrip
       messages={messages}
       schedules={schedules}
-      history={history}
       onPauseSchedule={(schedule, pause) => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, enabled: !pause } : item)); setStatus(pause ? 'Paused in the example.' : 'Resumed in the example.'); }}
       onRepeatSchedule={(schedule, repeat) => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, kind: repeat.kind, intervalSeconds: repeat.kind === 'every' ? repeat.intervalSeconds : null, cronExpression: repeat.kind === 'cron' ? repeat.cronExpression : null } : item)); setStatus(`Now ${describeRepeat(repeat).toLowerCase()} in the example.`); }}
       onDeleteSchedule={schedule => { setSchedules(list => list.filter(item => item.id !== schedule.id)); setStatus('Removed in the example.'); }}
       onMoveCheckIn={(schedule, at) => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, nextRunAt: at.toISOString() } : item)); setStatus('Moved to another time in the example.'); }}
-      onShowHistory={() => setStatus('Show brings that message into view in a real chat.')}
       working={false}
       sendNowStopsTurn={false}
       onSendNow={message => { setMessages(queue => queue.filter(item => item.id !== message.id)); setStatus('Sent now in the example. No agent got it.'); }}
@@ -555,6 +549,7 @@ function SentLaterExample() {
           hasPendingUploads={false}
           takesMessagesMidTurn
           onSend={() => { editor.current?.clear(); setHasText(false); setStatus('Sent in the example. No agent got it.'); }}
+          history={{ sessionId: CHAT_ID, onShow: () => setStatus('In a real chat, this scrolls to that message.') }}
           onSendLater={choice => {
             const content = editor.current?.getMarkerOutput().text.trim() ?? '';
             if (!content) return;
@@ -620,7 +615,7 @@ function AddMenuExample() {
     />
     <div className="flex items-center gap-1 px-1.5 pb-1.5">
       {inChat
-        ? <ChatAddMenu sessionId={CHAT_ID} editor={editor} onPick={onPick} onSendLater={setSendLater} skills />
+        ? <ChatAddMenu sessionId={CHAT_ID} editor={editor} onPick={onPick} onSendLater={setSendLater} history={{ sessionId: CHAT_ID, onShow: () => undefined }} skills />
         : <ComposerAddMenu editor={editor} onPick={onPick} skills mentions={<ComposerMentionRows editor={editor} agents />} />}
     </div>
   </ChatComposer></div>;

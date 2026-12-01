@@ -30,6 +30,7 @@ import { admitNewMessage, sendHumanMessage } from './send-message';
 import { holdQueue, lastTurnFinishedNormally, provideQueueSender } from './message-queue-state';
 import { queueContinueNow, setLimitAutoContinue, takeLimitPlace } from './chat-limit';
 import { publishQueue, queueSnapshot, queuedMessageView, type QueueSnapshot, type QueuedMessageView } from './queue-view';
+import { timedHistoryItem, type TimedHistoryItem } from './timed-history';
 
 export { queuedMessageView, type QueueSnapshot, type QueuedMessageView } from './queue-view';
 
@@ -37,6 +38,14 @@ export { queuedMessageView, type QueueSnapshot, type QueuedMessageView } from '.
 export function listQueue(chatSessionId: string): QueueSnapshot {
   queueChat(chatSessionId);
   return queueSnapshot(chatSessionId);
+}
+
+/** What already arrived in the chat by time, newest first, for Send later's History. */
+export function timedHistory(chatSessionId: string): TimedHistoryItem[] {
+  queueChat(chatSessionId);
+  return q.listTimedMessages(chatSessionId)
+    .map((row) => timedHistoryItem(row))
+    .filter((item): item is TimedHistoryItem => item !== null);
 }
 
 /** The soonest and latest a person can schedule a message for. */

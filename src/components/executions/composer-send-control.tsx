@@ -43,6 +43,7 @@ export function ComposerSendControl({
   waitUntil,
   onSend,
   onSendLater,
+  history,
 }: {
   /** Idle sends. Working queues behind the turn. Waiting queues for a usage limit's reset. */
   state: 'idle' | 'working' | 'waiting';
@@ -58,6 +59,8 @@ export function ComposerSendControl({
   onSend: (mode: 'auto' | 'queue' | 'now') => void;
   /** Send later, once or on repeat. Without it the menu has no Send later, and an idle button has no menu. */
   onSendLater?: (choice: SendLaterChoice) => void;
+  /** This chat's History in the picker, and how to show one of its messages. */
+  history?: { sessionId: string; onShow: (eventId: string) => void };
 }) {
   const [page, setPage] = useState<Page | null>(null);
   const [hovering, setHovering] = useState(false);
@@ -212,6 +215,7 @@ export function ComposerSendControl({
               close();
               onSendLater?.({ kind: 'repeat', repeat });
             }}
+            history={history && { sessionId: history.sessionId, onShow: (eventId) => { close(); history.onShow(eventId); } }}
           />
         ) : (
           <>

@@ -78,7 +78,7 @@ describe('scheduled messages in the strip', () => {
 });
 
 describe('Up next', () => {
-  const handlers = { onSendNow: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onPauseSchedule: vi.fn(), onDeleteSchedule: vi.fn(), onEditSchedule: vi.fn(), onShowHistory: vi.fn() };
+  const handlers = { onSendNow: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onPauseSchedule: vi.fn(), onDeleteSchedule: vi.fn(), onEditSchedule: vi.fn() };
   const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
   const repeat: UpNextSchedule = { id: 'r', prompt: 'Check on progress and keep going', kind: 'every', intervalSeconds: 3600, cronExpression: null, timezone: null, nextRunAt: at(30), enabled: true };
   const checkIn: UpNextSchedule = { id: 'c', prompt: 'Verify staging', kind: 'at', intervalSeconds: null, cronExpression: null, timezone: null, nextRunAt: at(20), enabled: true };
@@ -118,11 +118,6 @@ describe('Up next', () => {
     const html = renderToStaticMarkup(<MessageQueueStrip messages={[]} schedules={[checkIn]} working={false} sendNowStopsTurn={false} {...handlers} onMoveCheckIn={vi.fn()} />);
     expect(html).toMatch(/aria-label="Goes [^"]+\. Change when it goes"/);
     expect(html).not.toMatch(/<button[^>]*disabled[^>]*aria-label="Goes/);
-  });
-
-  it('offers History when something already arrived by time', () => {
-    const html = renderToStaticMarkup(<MessageQueueStrip messages={[queued]} history={[{ eventId: 'e', text: 'Check CI', how: 'later', at: at(-60) }]} working={false} sendNowStopsTurn={false} {...handlers} />);
-    expect(html).toContain('>History<');
   });
 
   it('keeps a plain queue looking as it did: no heading', () => {

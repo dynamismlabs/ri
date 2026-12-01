@@ -113,7 +113,9 @@ Everything a chat is going to receive shows above the message box, in the order 
 
 On a repeat's row you can change how often it goes, pause it, open it in Schedules or delete it.
 
-**History** lists what already arrived by time, newest first. **Show** scrolls the chat to that message.
+### History
+
+To see what already went by time, choose **History** at the bottom of Send later. It lists messages sent later, after a usage limit or by a schedule, newest first. Pick one to jump to it in the chat.
 
 ## When a usage limit stops a chat
 

@@ -1,6 +1,6 @@
 /**
  * The message queue's procedures (docs/message-queue.md): what a chat's queue
- * holds, adding to it (now or for a time, docs/send-later.md), moving a
+ * holds and what already arrived by time, adding to it (now or for a time, docs/send-later.md), moving a
  * message's time, taking one back out, sending one now, and the usage-limit
  * line's controls. Only the person queues: a chat's own agent can't add to
  * it or send from it.
@@ -19,6 +19,7 @@ import {
   rescheduleQueued,
   sendQueuedNow,
   setChatLimitAutoContinue,
+  timedHistory,
 } from './message-queue';
 
 const id = z.string().min(8).max(100);
@@ -55,6 +56,8 @@ async function operation<T>(run: () => T | Promise<T>): Promise<T> {
 
 export const messageQueueRouter = router({
   list: p.input(z.object({ sessionId: id }).strict()).query(({ input }) => operation(() => listQueue(input.sessionId))),
+  /** What already arrived by time, for Send later's History. */
+  history: p.input(z.object({ sessionId: id }).strict()).query(({ input }) => operation(() => timedHistory(input.sessionId))),
   /**
    * Queue a message. `connectedAppContext` names the app views attached to it,
    * frozen now, as a sent message's would be. `sendNow` sends it at once

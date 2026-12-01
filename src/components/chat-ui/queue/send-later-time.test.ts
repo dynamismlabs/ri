@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clockTime, engineName, parseSendTime, presetTime, sendLaterPresets, whenAt, whenSentence, whenShort } from './send-later-time';
+import { clockTime, engineName, parseSendTime, presetTime, sendLaterPresets, whenAt, whenPast, whenSentence, whenShort } from './send-later-time';
 
 // Every time here is local, built in whatever zone the process runs in, so
 // the tests read the same on the Mini and on a UTC runner.
@@ -76,5 +76,15 @@ describe('presets', () => {
 
   it('call Antigravity\'s quota Gemini', () => {
     expect(engineName('antigravity')).toBe('Gemini');
+  });
+});
+
+describe('whenPast', () => {
+  it('says when something already went, short', () => {
+    const now = new Date(2026, 11, 1, 15, 0);
+    expect(whenPast(new Date(2026, 11, 1, 14, 8), now)).toBe('2:08 PM');
+    expect(whenPast(new Date(2026, 10, 30, 14, 8), now)).toBe('Yesterday 2:08 PM');
+    expect(whenPast(new Date(2026, 10, 28, 9, 0), now)).toBe('Sat 9:00 AM');
+    expect(whenPast(new Date(2026, 10, 3, 9, 0), now)).toBe('Nov 3, 9:00 AM');
   });
 });

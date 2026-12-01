@@ -34,6 +34,7 @@ import {
   usePicker,
   pickerQueryOptions,
   useSessionEvents,
+  useLoadOlderEvents,
 } from '@/hooks/use-execution';
 import { textToDocJSON } from '@/components/chat/editor/history-recall';
 import { useMessageRecall } from '@/hooks/use-message-recall';
@@ -90,12 +91,11 @@ import { useChatCapabilities } from '@/components/chat-ui/chat-capabilities';
 import { AppContextStrip } from '@/components/chat-ui/references/app-context-strip';
 import { useAppPromptPicker } from '@/components/chat-ui/app-prompts/use-app-prompt-picker';
 import { useConnectedContextGroups } from '@/hooks/use-connected-context';
-import { MessageQueueStrip, queuedMessagePreview, type UpNextHistoryItem, type UpNextSchedule } from '@/components/chat-ui/queue/message-queue-strip';
+import { MessageQueueStrip, type UpNextSchedule } from '@/components/chat-ui/queue/message-queue-strip';
 import { describeRepeat, type RepeatChoice, type SendLaterChoice } from '@/components/chat-ui/queue/send-later-repeat';
 import { useCreateTrigger, useDeleteTrigger, useTriggers, useUpdateTrigger } from '@/hooks/use-triggers';
 import { chatRepeatInput, CHECK_IN_MESSAGE } from '@/lib/triggers/chat-schedule';
 import { openSchedulesWindow } from '@/lib/client/schedules-window';
-import { withoutScheduleHeader } from '@/lib/sessions/schedule-message';
 import { apiErrorText } from '@/lib/api/client';
 import { appendDraft, composerSendRoute, limitPlaceholder, queuePlaceholder } from './composer-send-route';
 import { ComposerSendControl } from './composer-send-control';
@@ -124,6 +124,8 @@ export const DEFAULT_COMPOSER_PLACEHOLDER = 'Ask for anything. @ to mention, / f
  * hint itself: its width past the editor's padding, plus a small gap.
  * `execution-composer-placeholder.browser.test.ts` checks it against the drawn hint.
  */
+/** How many earlier pages History's pick loads to reach its message (1,000 events each). */
+const SHOW_MESSAGE_MAX_PAGES = 5;
 const FOCUS_HINT_CLEARANCE = 'sm:[&_.ProseMirror_p.is-editor-empty:first-child::before]:pr-[66px]';
 
 /**
@@ -319,10 +321,6 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const scheduleFailed = useCallback((error: unknown) => {
       toast.error("Couldn't change that schedule", { description: apiErrorText(error) });
     }, []);
-    /** History's Show: bring the message into view in the transcript. */
-    const showTranscriptEvent = useCallback((eventId: string) => {
-      document.querySelector(`[data-event-id="${CSS.escape(eventId)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }, []);
     // Send now goes into the turn under way only where the harness takes
     // messages mid-turn. Elsewhere it stops the turn first.
     const takesMessagesMidTurn = harnessDefinition(harness ?? DEFAULT_HARNESS).maximumCapabilities.concurrentSend;
@@ -479,18 +477,35 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // the person's messages out of reach. Live sends merge in without a fetch.
     const { data: sessionEvents, isSuccess: transcriptReady } = useSessionEvents(sessionId || null);
     const messageHistory = useMessageRecall(sessionId || null, sessionEvents, transcriptReady);
-    // Up next's History: what already arrived by time (sent later, the
-    // limit's Continue, a schedule's message), newest first, from the
-    // transcript already loaded.
-    const upNextHistory = useMemo<UpNextHistoryItem[]>(() => (sessionEvents ?? [])
-      .filter((event) => event.source === 'user' && (event.sentLaterAt || event.fromSchedule))
-      .map((event) => ({
-        eventId: event.id,
-        text: queuedMessagePreview(event.fromSchedule ? withoutScheduleHeader(event.content ?? '') : event.content ?? '', event.attachments ?? []) || 'Message',
-        how: event.sentAfterLimit ? 'limit' as const : event.fromSchedule ? 'schedule' as const : 'later' as const,
-        at: event.createdAt,
-      }))
-      .reverse(), [sessionEvents]);
+    // Send later's History picks a message to show. One further back than the
+    // transcript has loaded brings in earlier pages first, a few at most,
+    // as Load earlier messages would.
+    const { loadOlder } = useLoadOlderEvents(sessionId || null, sessionEvents);
+    const showSentMessage = useCallback(async (eventId: string) => {
+      const loaded = () => (queryClient.getQueryData<{ id: string }[]>(['session', sessionId, 'events']) ?? []).some((event) => event.id === eventId);
+      try {
+        for (let page = 0; !loaded() && page < SHOW_MESSAGE_MAX_PAGES; page++) {
+          if (await loadOlder() === 0) break;
+        }
+      } catch (error) {
+        toast.error("Couldn't load earlier messages", { description: apiErrorText(error) });
+        return;
+      }
+      if (!loaded()) {
+        toast('That message is further back in this chat', { description: 'Scroll up and choose Load earlier messages to reach it.' });
+        return;
+      }
+      // It's in the transcript's data. Wait for it to draw, then bring it into view.
+      for (let frame = 0; frame < 60; frame++) {
+        const element = document.querySelector(`[data-event-id="${CSS.escape(eventId)}"]`);
+        if (element) {
+          element.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          return;
+        }
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+    }, [loadOlder, queryClient, sessionId]);
+    const sentHistory = useMemo(() => (queueAvailable && sessionId ? { sessionId, onShow: (eventId: string) => void showSentMessage(eventId) } : undefined), [queueAvailable, sessionId, showSentMessage]);
 
     // The chip shows the explicit user selection, never what last ran. Claude
     // tier aliases (`opus`/`sonnet`/`haiku`/`fable`) stay generic because the precise
@@ -922,7 +937,6 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
             onDelete={(message) => removeQueued.mutate(message as QueuedMessage)}
             onReschedule={(message, at) => rescheduleQueued.mutate({ message: message as QueuedMessage, sendAt: at.toISOString() })}
             schedules={upNextSchedules}
-            history={upNextHistory}
             onPauseSchedule={(schedule, pause) => updateTrigger.mutate({ id: schedule.id, enabled: !pause }, { onError: scheduleFailed })}
             onRepeatSchedule={(schedule, repeat) => updateTrigger.mutate({
               id: schedule.id,
@@ -934,7 +948,6 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
             onMoveCheckIn={(schedule, at) => updateTrigger.mutate({ id: schedule.id, runAt: at.toISOString() }, { onError: scheduleFailed })}
             onEditSchedule={(schedule) => openSchedulesWindow({ triggerId: schedule.id })}
             onDeleteSchedule={(schedule) => deleteTrigger.mutate(schedule.id, { onError: scheduleFailed })}
-            onShowHistory={showTranscriptEvent}
             limit={limited ? chatLimit : null}
           />
         )}
@@ -1118,6 +1131,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   {/* ─── Left: add · mode ─────────────────── */}
                   <ChatAddMenu
                     sessionId={sessionId}
+                    history={sentHistory}
                     onSendLater={queueAvailable ? (choice) => {
                       setArmedChoice(choice);
                       const editor = editorRef.current;
@@ -1277,6 +1291,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     waitUntil={limitWaitUntil}
                     onSend={(mode) => handleSend(undefined, { mode })}
                     onSendLater={queueAvailable ? (choice) => handleSend(undefined, choice.kind === 'once' ? { sendAt: choice.at.toISOString() } : { repeat: choice.repeat }) : undefined}
+                    history={sentHistory}
                   />
               ) : null}
             </>}</ComposerControls>

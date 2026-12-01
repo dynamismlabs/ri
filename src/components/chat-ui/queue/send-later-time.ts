@@ -41,6 +41,16 @@ export function whenShort(value: Date | string, now = new Date()): string {
   return `${MONTHS[at.getMonth()]} ${at.getDate()}, ${clockTime(at)}`;
 }
 
+/** A time that already went, short: "2:08 PM", "Yesterday 2:08 PM", "Sat 9:00 AM", "Nov 3, 9:00 AM". */
+export function whenPast(value: Date | string, now = new Date()): string {
+  const at = asDate(value);
+  const days = dayOffset(at, now);
+  if (days === 0) return clockTime(at);
+  if (days === -1) return `Yesterday ${clockTime(at)}`;
+  if (days < -1 && days > -7) return `${DAYS[at.getDay()]} ${clockTime(at)}`;
+  return `${MONTHS[at.getMonth()]} ${at.getDate()}, ${clockTime(at)}`;
+}
+
 /** A preset's time, which names the day rather than repeat "tomorrow": "3:40 PM", "Sat 9:00 AM". */
 export function presetTime(value: Date | string, now = new Date()): string {
   const at = asDate(value);

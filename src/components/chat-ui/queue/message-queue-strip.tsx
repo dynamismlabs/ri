@@ -7,23 +7,23 @@
  * order they go. Each has its controls in place.
  *
  * One rule folds it: the next two show, and the rest wait under "N more
- * later". Opened, it can also show History: what already arrived this way.
+ * later". What already arrived by time is Send later's History.
  * The home owns all of it, so the panel only shows it and asks for changes.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlarmClock, ArrowUp, ChevronDown, ClockArrowUp, Gauge, ListEnd, Loader2, Pause, Pencil, Play, Repeat, Trash2 } from 'lucide-react';
+import { AlarmClock, ArrowUp, ChevronDown, ClockArrowUp, ListEnd, Loader2, Pause, Pencil, Play, Repeat, Trash2 } from 'lucide-react';
 import type { Attachment } from '@/db/types';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/system/icon-button';
 import { Tip } from '@/components/ui/tip';
-import { displaySkillReferences } from '@/lib/agent-skills/parse-invocation';
-import { parseEntitySegments } from '@/lib/entity-refs/parse-markers';
-import { messagePreview } from '@/lib/utils/message-preview';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { InlineAction } from '@/components/system/inline-action';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
 import type { HarnessId } from '@/lib/harness/registry';
 import { SendLaterPicker } from './send-later-picker';
+import { queuedMessagePreview } from './queue-preview';
+
+export { queuedMessagePreview } from './queue-preview';
 import { clockTime, whenAt, whenSentence, whenShort } from './send-later-time';
 import { describeRepeat, type RepeatChoice } from './send-later-repeat';
 
@@ -51,32 +51,8 @@ export interface UpNextSchedule {
   enabled: boolean;
 }
 
-/** Something that already arrived in this chat by time, for History. */
-export interface UpNextHistoryItem {
-  eventId: string;
-  text: string;
-  how: 'later' | 'limit' | 'schedule';
-  at: string;
-}
-
 /** How many show before the rest fold under "N more later". */
 export const UP_NEXT_SHOWN = 2;
-
-/**
- * A queued message as one line: its files by name and its references by
- * kind, the way the message box showed them as chips.
- */
-export function queuedMessagePreview(content: string, attachments: readonly Attachment[] = []): string {
-  const names = new Map(attachments.map((attachment) => [attachment.fileName, attachment.originalName]));
-  const flat = parseEntitySegments(displaySkillReferences(content)).map((segment) => {
-    if (segment.kind === 'text') return segment.text;
-    const { marker } = segment;
-    if (marker.kind === 'file') return names.get(marker.fileName) || 'a file';
-    if (marker.kind === 'remote') return `@${marker.recordKind}`;
-    return `@${marker.kind}`;
-  }).join('');
-  return messagePreview(flat, 240) ?? '';
-}
 
 /** What Send now does, for its tooltip: where the message lands depends on the chat and its harness. */
 export function sendNowHint(working: boolean, stopsTurn: boolean, sendAt?: string | null): string {
@@ -173,13 +149,10 @@ export function foldLabel(rest: readonly Item[]): string {
   return `${count} · next ${whenAt(next.at)}${repeat}`;
 }
 
-const HISTORY_ICONS = { later: ClockArrowUp, limit: Gauge, schedule: Repeat } as const;
-const HISTORY_WORDS = { later: 'Sent', limit: 'After the limit,', schedule: 'From a schedule,' } as const;
 
 export function MessageQueueStrip({
   messages,
   schedules = [],
-  history = [],
   working,
   sendNowStopsTurn,
   busyId,
@@ -191,7 +164,6 @@ export function MessageQueueStrip({
   onRepeatSchedule,
   onEditSchedule,
   onDeleteSchedule,
-  onShowHistory,
   onMoveCheckIn,
   limit,
 }: {
@@ -199,7 +171,6 @@ export function MessageQueueStrip({
   /** Schedules that send into this chat. */
   schedules?: readonly UpNextSchedule[];
   /** What already arrived by time, newest first. */
-  history?: readonly UpNextHistoryItem[];
   /** The chat is working now. Otherwise the queue is holding for the person. */
   working: boolean;
   /** The chat's harness can't take a message mid-turn, so Send now stops the turn first. */
@@ -217,8 +188,6 @@ export function MessageQueueStrip({
   /** Everything else about a schedule, in the Schedules window. */
   onEditSchedule?: (schedule: UpNextSchedule) => void;
   onDeleteSchedule?: (schedule: UpNextSchedule) => void;
-  /** Bring a History item's message into view. */
-  onShowHistory?: (eventId: string) => void;
   /** Move a one-time check-in to another time. */
   onMoveCheckIn?: (schedule: UpNextSchedule, at: Date) => void;
   /**
@@ -235,15 +204,13 @@ export function MessageQueueStrip({
   const touch = useTouchFirst();
   const size = touch ? 'touch' : 'xs';
   const [open, setOpen] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
   const items = upNextItems(messages, schedules);
   if (items.length === 0) return null;
   const folds = items.length > UP_NEXT_SHOWN;
   const shown = folds && !open ? items.slice(0, UP_NEXT_SHOWN) : items;
-  // The pure queue looks as it always did. Anything timed, or anything in
-  // History, gives the panel its heading.
-  const titled = folds || history.length > 0 || items.some((item) => item.at || item.kind === 'schedule');
-  const viewingHistory = showHistory && history.length > 0;
+  // The pure queue looks as it always did. Anything timed, a schedule or a
+  // fold gives the panel its heading.
+  const titled = folds || items.some((item) => item.at || item.kind === 'schedule');
 
   const messageRow = (message: QueueStripMessage) => {
     const preview = queuedMessagePreview(message.content, message.attachments) || 'Message';
@@ -349,48 +316,21 @@ export function MessageQueueStrip({
       <section aria-label="Up next" data-slot="message-queue" className="ri-message-queue @container/queue mx-3">
         {titled && (
           <div className="flex items-center justify-between gap-2 px-3 pt-1.5">
-            <span className="text-[11px] font-semibold text-(--t3)">{viewingHistory ? 'History' : 'Up next'}</span>
-            <span className="flex items-center gap-1">
-              {history.length > 0 && (
-                <Button type="button" variant="ghost" size="xs" aria-pressed={viewingHistory} onClick={() => { setShowHistory(!viewingHistory); setOpen(true); }}>
-                  {viewingHistory ? 'Up next' : 'History'}
-                </Button>
-              )}
-              {folds && open && !viewingHistory && (
-                <Button type="button" variant="ghost" size="xs" onClick={() => setOpen(false)}>Fold</Button>
-              )}
-            </span>
+            <span className="text-[11px] font-semibold text-(--t3)">Up next</span>
+            {folds && open && (
+              <Button type="button" variant="ghost" size="xs" onClick={() => setOpen(false)}>Fold</Button>
+            )}
           </div>
         )}
-        {paused && !viewingHistory && (
+        {paused && (
           <p role="status" className="ri-message-queue-note">
             Paused. Send one now, and the rest follow.
           </p>
         )}
-        {viewingHistory ? (
-          <ol className="ri-message-queue-list">
-            {history.map((item) => {
-              const Icon = HISTORY_ICONS[item.how];
-              return (
-                <li key={item.eventId} className="ri-message-queue-row">
-                  <Icon aria-hidden className="size-3.5 shrink-0 text-(--t4)" />
-                  <Tip label={item.text} onlyWhenTextHidden>
-                    <span className="min-w-0 flex-1 truncate">{item.text}</span>
-                  </Tip>
-                  <span className="shrink-0 text-[11.5px] text-(--t3) tabular-nums">{HISTORY_WORDS[item.how]} {whenShort(item.at)}</span>
-                  {onShowHistory && (
-                    <Button type="button" variant="ghost" size={size} onClick={() => onShowHistory(item.eventId)}>Show</Button>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        ) : (
-          <ol className="ri-message-queue-list">
-            {shown.map((item) => item.kind === 'message' ? messageRow(item.message) : scheduleRow(item.schedule))}
-          </ol>
-        )}
-        {folds && !open && !viewingHistory && (
+        <ol className="ri-message-queue-list">
+          {shown.map((item) => item.kind === 'message' ? messageRow(item.message) : scheduleRow(item.schedule))}
+        </ol>
+        {folds && !open && (
           <div className="ri-message-queue-fold">
             <InlineAction type="button" purpose="caption" dimmed className="flex w-full items-center gap-1.5 text-left" onClick={() => setOpen(true)}>
               <ChevronDown className="size-3" aria-hidden />

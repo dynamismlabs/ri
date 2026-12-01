@@ -43,7 +43,7 @@ import { DEFAULT_HARNESS, isKnownHarnessId, type HarnessId } from '@/lib/harness
 import { workspaceReviewPreferencesSchema } from '@/lib/workspaces/review-preferences';
 import { listEntityMarkers, remoteLinkTarget, splitRemoteId } from '@/lib/entity-refs/parse-markers';
 import { linksFromTexts } from '@/lib/entity-refs/derive-links';
-import { CHAT_PAGE_SIZE, MESSAGE_RECALL_LIMIT } from '@/constants/chat';
+import { CHAT_PAGE_SIZE, MESSAGE_RECALL_LIMIT, TIMED_HISTORY_LIMIT } from '@/constants/chat';
 import { OUTCOME_SOURCES } from '@/db/types';
 import { mergeScratchpad } from '@/lib/scratchpad/merge';
 import { FILE_TOOL_NAMES, fileTargetPath, isSubagentTool } from '@/lib/executions/tool-display';
@@ -11308,6 +11308,27 @@ export function listRecallMessages(sessionId: string, authorMemberId: string | n
     ))
     .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
     .limit(MESSAGE_RECALL_LIMIT).all().reverse();
+}
+
+/**
+ * The person's messages that arrived by time, newest first, for Send later's
+ * History (docs/send-later.md): sent later or after a usage limit
+ * (`raw.sentLater`), or sent by a schedule (its `[from trigger …]` header).
+ * Both are person messages, so this walks the same small recall index as
+ * `listRecallMessages`, never the chat's events. The LIKEs only narrow it:
+ * `timedHistoryItem` decides. Personal chats only, so the author is null.
+ */
+export function listTimedMessages(sessionId: string, limit = TIMED_HISTORY_LIMIT) {
+  return getDb().select({
+    id: chatEvents.id, createdAt: chatEvents.createdAt,
+    content: sql<string>`substr(${chatEvents.content}, 1, 600)`, raw: chatEvents.raw,
+  }).from(chatEvents)
+    .where(and(
+      eq(chatEvents.sessionId, sessionId), isRecallMessage(chatEvents), isNull(chatEvents.authorMemberId),
+      sql`(${chatEvents.content} LIKE '[from trigger %' OR ${chatEvents.raw} LIKE '%"sentLater"%')`,
+    ))
+    .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
+    .limit(limit).all();
 }
 
 /**
