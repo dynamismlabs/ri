@@ -149,8 +149,12 @@ chat's current limit it reads, with Claude's 5-hour window as the example:
   "Continue where you left off." for reset + 1 minute, as a scheduled row in
   the strip (the clock icon, its time clickable, Send now, Edit, Delete).
   The checkbox shows whether that row exists. Unchecking deletes the row,
-  and deleting the row unchecks the box. Turning the box off (or on) is
-  remembered as the default for the next limit (`user_state`).
+  and deleting the row unchecks the box. The checkbox acts on this chat
+  only, for the rest of this wait (`limit_state.autoContinue`): people
+  uncheck it because this chat is done, and a chat they walked away from
+  must still carry on. The default for every chat is a Settings switch under
+  Models, Usage & budget: "Continue chats after usage limits"
+  (`user_state.limit_auto_continue`, read `?? true`).
 - **A limited chat is waiting, like a working chat.** Until the reset, Enter
   queues and ⌘Enter sends now. The placeholder reads "Claude resets at
   11:40 PM. Your message will wait." The first message the person queues
@@ -159,9 +163,11 @@ chat's current limit it reads, with Claude's 5-hour window as the example:
   behind it.
 - **The next attempt is the check.** Ri doesn't re-read usage before
   sending. If the Continue hits a limit again, the new failure re-arms it at
-  its own reset. After three limit stops in a row with no finished turn, Ri
-  stops re-arming and says so on the line ("Ri stopped retrying after 3
-  limits in a row."), leaving it to the person. The box still works.
+  its own reset. After Ri's third attempt meets the limit with no finished
+  turn, Ri stops re-arming and says so on the line ("Ri stopped retrying
+  after 3 limits in a row."), leaving it to the person. Only Ri's own
+  Continue attempts count: the person trying now, or a schedule firing during
+  the wait, uses none of the three. The box still works.
 - **A finished turn ends the wait.** When a turn finishes normally after the
   failure (say the person sent now and the limit had in fact passed), the
   limit is over: the generic Continue is deleted, and a message of the
@@ -206,12 +212,15 @@ background tasks, no coordination send on its way).
   normally, the paused plain messages follow.
 - **Restart:** a scheduled message goes on the first tick after boot if due.
 - **Refused at admission** (budget spent, a named source gone): it isn't
-  retried every minute. Its `send_at` (and limit binding) is cleared, so it
+  retried every minute. A person's message has its `send_at` cleared, so it
   becomes an ordinary queued message held by the pause, and the chat gets one
-  error line. The person decides.
-- **Archived chat:** nothing sends into an archived chat. A scheduled message
-  that comes due there has its `send_at` cleared and waits as an ordinary
-  queued message for when the chat is opened again.
+  error line. The person decides. Ri's own Continue is deleted instead, with
+  its own error line.
+- **Archived chat:** nothing sends into an archived chat. A person's
+  scheduled message that comes due there has its `send_at` cleared and waits
+  as an ordinary queued message for when the chat is opened again. Ri's
+  Continue is deleted: kept as a plain message, it would go into whatever the
+  chat does next, long after its limit (the #85 review's S2).
 - **One at a time, never twice:** the existing per-chat `sending` set and
   `beginDispatchPreparation` apply, and the row's id is the sent message's
   `chat_events` id. A row becomes a chat message only in the step that hands
@@ -225,12 +234,13 @@ When a turn ends (`turn_result` in `executor/apply.ts`):
 - **Failed, with a limit failure in the turn** (a `rate_limit` row with
   `toolIsError`, written by the runner, after the turn's user message): Ri
   records the chat's limit (`chat_sessions.limit_state`: the failure's id,
-  its reset or null, the limit's name, and how many limit stops in a row),
-  then arms:
+  its reset or null, the limit's name, how many of Ri's attempts met the
+  limit, and the checkbox's choice for this wait), then arms:
   - a row already waiting for the previous limit (the person's message or
     the Continue) is re-bound to this failure with the new reset time;
-  - otherwise, if the reset is known, the remembered default is on and this
-    is fewer than three stops in a row, the Continue row is queued.
+  - otherwise, if the reset is known, Continue is on for this chat (its
+    checkbox, else the Settings default) and Ri has tried fewer than three
+    times, the Continue row is queued.
 - **Finished normally:** the limit is cleared. The generic Continue is
   deleted, and the person's messages bound to the limit become plain queued
   messages, which the queue sends next.
@@ -250,6 +260,9 @@ no account matching: the next attempt is the check.
   28th, 2026 3:15 PM.", in the local time of the machine running Codex, or
   "Try again later.". Ri parses the text, and for the last case uses the live
   session's latest rate-limit snapshot (primary and secondary `resetsAt`).
+  Ri reads the clock time in the Home's zone, so a chat on a connected device
+  in another zone is off by the difference. The next attempt is the check,
+  so an early Continue just meets the limit and moves to the new reset.
   `codexErrorInfo: rateLimitExceeded` is the short per-minute limit, not a
   usage stop, so it never arms.
 - **Antigravity (agy 1.5.18):** agentex classifies `rate_limited` and passes
@@ -283,14 +296,17 @@ trigger row behind. Agents scheduling their own check-ins keep using triggers.
 - `queued_messages.automatic` boolean, nullable: Ri wrote it (the limit's
   Continue). The creator always sets it. Null on rows from before.
 - `chat_sessions.limit_state` JSON, nullable: `{ eventId, resetAt, limit,
-  stops, at }` while the chat waits out a limit.
-- `user_state.limit_auto_continue` boolean, nullable: the remembered default,
+  stops, at, autoContinue? }` while the chat waits out a limit.
+- `user_state.limit_auto_continue` boolean, nullable: the Settings default,
   read `?? true`.
 
 PR #77's `triggers.resume_event_id` (its migration 0044) is not shipped.
 
-The "Sent later" line reads `sentLater: { sendAt }` stored in the sent
-message's `raw`, lifted onto the DTO. No `chat_events` column changes.
+The "Sent later" line reads `sentLater: { sendAt, afterLimit? }` stored in
+the sent message's `raw`, lifted onto the DTO, only for a message that
+really waited (not the limit line's Continue, sent on the click). Ri's
+Continue also carries `limitContinue: true`, so a limit that stops it again
+counts toward the three attempts. No `chat_events` column changes.
 
 ### Queue rules (`src/lib/sessions/message-queue.ts`, `chat-limit.ts`)
 

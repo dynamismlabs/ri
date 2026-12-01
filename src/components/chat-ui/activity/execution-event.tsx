@@ -1449,7 +1449,7 @@ function SentLaterLine({ sendAt, sentAt, afterLimit }: { sendAt: string; sentAt:
     : afterLimit ? `Sent when the limit reset, at ${clockTime(sendAt)}`
     : `Sent later, at ${clockTime(sendAt)}`;
   return (
-    <div data-slot="sent-later" className="self-end mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
+    <div className="self-end mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
       <ClockArrowUp size={10} aria-hidden />
       <span>{said}</span>
     </div>

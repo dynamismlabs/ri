@@ -65,7 +65,7 @@ export interface ChatLimitView {
   stops: number;
   /** Ri queues the Continue on its own: false after `MAX_LIMIT_STOPS` in a row. */
   retrying: boolean;
-  /** The remembered default for the checkbox (`user_state.limit_auto_continue`). */
+  /** Whether Ri continues this chat on its own: the checkbox's choice for this wait, else the Settings default. */
   autoContinue: boolean;
 }
 
@@ -75,7 +75,7 @@ export function limitResumeAt(state: Pick<ChatLimitState, 'resetAt'>): string | 
   return Number.isFinite(reset) ? new Date(reset + LIMIT_RESUME_DELAY_MS).toISOString() : null;
 }
 
-/** Whether a usage-limit stop queues the Continue on its own (the checkbox's remembered default). */
+/** Whether a usage-limit stop queues the Continue on its own, unless a chat's checkbox says otherwise (Settings). */
 export function limitAutoContinueDefault(): boolean {
   return q.getUserState()?.limitAutoContinue ?? true;
 }
@@ -92,7 +92,7 @@ export function chatLimitView(chatSessionId: string, state = q.getChatLimitState
     limit: state.limit,
     stops: state.stops,
     retrying: state.stops < MAX_LIMIT_STOPS,
-    autoContinue: limitAutoContinueDefault(),
+    autoContinue: state.autoContinue ?? limitAutoContinueDefault(),
   };
 }
 

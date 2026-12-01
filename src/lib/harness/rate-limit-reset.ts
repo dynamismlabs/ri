@@ -32,7 +32,10 @@ function claudeLimitInfo(raw: unknown): Record<string, unknown> {
 /**
  * Codex's "try again at 3:15 PM." (that day, or the next if the time has
  * passed) or "try again at Nov 28th, 2026 3:15 PM.", in this machine's local
- * time, which is the machine running Codex for a chat on the Home.
+ * time, which is the machine running Codex for a chat on the Home. Codex
+ * writes it in its own machine's zone, so a chat on a connected device in
+ * another zone is off by the difference. The next attempt is the check, so a
+ * Continue that goes early meets the limit again and moves to the new reset.
  */
 function codexTryAgainAt(text: string, observedAt: string): string | null {
   const match = text.match(/try again at\s+(?:([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4}),?\s+)?(\d{1,2}):(\d{2})\s*([AP])\.?M\.?/i);

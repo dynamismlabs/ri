@@ -1,11 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { clockTime, engineName, parseSendTime, presetTime, sendLaterPresets, whenAt, whenSentence, whenShort } from './send-later-time';
 
-const savedTz = process.env.TZ;
-beforeEach(() => { process.env.TZ = 'America/Denver'; });
-afterEach(() => { process.env.TZ = savedTz; });
-
-// Friday Nov 27, 2026, 2:52 PM in Denver.
+// Every time here is local, built in whatever zone the process runs in, so
+// the tests read the same on the Mini and on a UTC runner.
+// Friday Nov 27, 2026, 2:52 PM.
 const now = () => new Date(2026, 10, 27, 14, 52);
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 10, day, hour, minute);
 

@@ -81,7 +81,7 @@ export function SendLaterPicker({
       <div className="px-1 pb-0.5">
         <Field
           ref={input}
-          size={touch ? 'touch' : 'sm'}
+          size={touch ? 'touch' : 'md'}
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
           onKeyDown={(event) => {

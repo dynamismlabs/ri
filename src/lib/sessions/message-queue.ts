@@ -162,9 +162,14 @@ export function removeFromQueue(chatSessionId: string, id: string): QueuedMessag
  * A scheduled message stops waiting for its time: it stays queued as an
  * ordinary message, held for the person.
  */
-function releaseFromSchedule(chatSessionId: string, ids: readonly string[]): void {
-  for (const id of ids) q.updateQueuedMessage(chatSessionId, id, { sendAt: null, limitEventId: null });
-  if (ids.length > 0) publishQueue(chatSessionId);
+function releaseFromSchedule(chatSessionId: string, messages: readonly QueuedMessageRecord[]): void {
+  for (const message of messages) {
+    // Ri's own Continue belongs to its limit. Kept as a plain message, it
+    // would go into whatever the chat is doing next, so it goes instead.
+    if (message.automatic) q.removeQueuedMessage(chatSessionId, message.id);
+    else q.updateQueuedMessage(chatSessionId, message.id, { sendAt: null, limitEventId: null });
+  }
+  if (messages.length > 0) publishQueue(chatSessionId);
 }
 
 /**
@@ -189,8 +194,7 @@ export async function drainMessageQueue(chatSessionId: string): Promise<void> {
     // without a time, for the chat to be opened again.
     if (due) {
       releaseFromSchedule(chatSessionId, q.listQueuedMessages(chatSessionId)
-        .filter((message) => message.sendAt && message.sendAt <= now)
-        .map((message) => message.id));
+        .filter((message) => message.sendAt && message.sendAt <= now));
     }
     return;
   }
@@ -202,9 +206,12 @@ export async function drainMessageQueue(chatSessionId: string): Promise<void> {
   } catch (error) {
     // It stays queued, and a scheduled one loses its time so it isn't tried
     // again every minute. Saying so once is enough: the queue waits for the person.
-    if (due) releaseFromSchedule(chatSessionId, [due.id]);
+    if (due) releaseFromSchedule(chatSessionId, [due]);
     const reason = error instanceof Error ? error.message : String(error);
-    q.insertChatEvent({ sessionId: chatSessionId, role: 'system', source: 'error', content: `Your ${due ? 'scheduled' : 'queued'} message wasn't sent: ${reason} It's still in the queue.` });
+    const said = due?.automatic
+      ? `Ri's Continue after the usage limit wasn't sent: ${reason}`
+      : `Your ${due ? 'scheduled' : 'queued'} message wasn't sent: ${reason} It's still in the queue.`;
+    q.insertChatEvent({ sessionId: chatSessionId, role: 'system', source: 'error', content: said });
   } finally {
     sending.delete(chatSessionId);
   }
@@ -285,6 +292,7 @@ async function sendQueued(
       sentLater: options.sentLater && message.sendAt
         ? { sendAt: message.sendAt, ...(message.automatic && message.limitEventId ? { afterLimit: true } : {}) }
         : null,
+      limitContinue: !!(message.automatic && message.limitEventId),
       isExistingRetry: false,
       onSaved: () => {
         q.removeQueuedMessage(chat.id, message.id);

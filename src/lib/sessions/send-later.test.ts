@@ -20,12 +20,14 @@ const live = vi.hoisted(() => ({ running: new Set<string>(), background: new Set
 const admitNewMessage = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
 const publishMessageQueue = vi.hoisted(() => vi.fn());
 const sendHumanMessage = vi.hoisted(() => vi.fn(async (session: { id: string }, input: {
-  id?: string; content: string; attachments: unknown[]; sentLater?: { sendAt: string } | null; onSaved?: (row: unknown) => void;
+  id?: string; content: string; attachments: unknown[]; sentLater?: { sendAt: string } | null; limitContinue?: boolean; onSaved?: (row: unknown) => void;
 }) => {
   const q = await import('@/lib/db/queries');
+  // Saved as the real send saves it: what it carries goes in `raw`.
+  const raw = { ...(input.sentLater ? { sentLater: input.sentLater } : {}), ...(input.limitContinue ? { limitContinue: true } : {}) };
   const row = q.insertChatEvent({
     id: input.id, sessionId: session.id, role: 'user', source: 'user', content: input.content, attachments: input.attachments as never,
-    ...(input.sentLater ? { raw: { sentLater: input.sentLater } } : {}),
+    ...(Object.keys(raw).length ? { raw } : {}),
   });
   input.onSaved?.(row);
   return { ok: true as const, row: row! };
@@ -81,9 +83,21 @@ describe('send later', () => {
     const state = await import('./message-queue-state');
     const limit = await import('./chat-limit');
     const chat = (fields: Record<string, unknown> = {}) => q.createChatSession({ harness: 'claude', type: 'execution', userId: 'local', ...fields }).id;
-    const add = (chatSessionId: string, content: string, sendAt?: string) => queue.queueMessage({
-      chatSessionId, id: uuidv7(), content, attachments: [], draft: { type: 'doc', content: [] }, appContext: null, apiKeyId: 'key-1', sendAt,
-    });
+    const { getRawDb } = await import('@/lib/db');
+    /**
+     * SQLite stamps `created_at` from the real clock, and only `Date` is
+     * faked here, so a row is given the test's time as it would have had.
+     */
+    const stamp = (table: 'queued_messages', id: string) => getRawDb()
+      .prepare(`UPDATE ${table} SET created_at = ? WHERE id = ?`)
+      .run(new Date().toISOString().replace('T', ' ').slice(0, 19), id);
+    const add = (chatSessionId: string, content: string, sendAt?: string) => {
+      const message = queue.queueMessage({
+        chatSessionId, id: uuidv7(), content, attachments: [], draft: { type: 'doc', content: [] }, appContext: null, apiKeyId: 'key-1', sendAt,
+      });
+      stamp('queued_messages', message.id);
+      return message;
+    };
     const sent = () => sendHumanMessage.mock.calls.map(([, input]) => input.content);
     /** What `executor/apply.ts` does as a turn ends. */
     const turnEnded = (chatSessionId: string, outcome: 'finished' | 'failed' | 'stopped') => {
@@ -91,8 +105,13 @@ describe('send later', () => {
       limit.noteTurnEndedForLimit(chatSessionId, { finished: outcome === 'finished', stopped: outcome === 'stopped' });
     };
     /** A turn the person started, stopped by Claude's 5-hour limit resetting at `resetAt`. */
-    const limitStop = (chatSessionId: string, resetAt: string, said = 'Keep going') => {
-      q.insertChatEvent({ sessionId: chatSessionId, role: 'user', source: 'user', content: said });
+    /**
+     * A turn stopped by Claude's 5-hour limit resetting at `resetAt`. The
+     * person started it by saying `said`, or, with null, it was the message
+     * the queue just sent (Ri's Continue, say).
+     */
+    const limitStop = (chatSessionId: string, resetAt: string, said: string | null = 'Keep going') => {
+      if (said !== null) q.insertChatEvent({ sessionId: chatSessionId, role: 'user', source: 'user', content: said });
       const failure = q.insertChatEvent({
         sessionId: chatSessionId, role: 'system', source: 'rate_limit', toolIsError: true, content: "You've hit your limit",
         raw: { providerType: 'claude', raw: { type: 'assistant', error: 'rate_limit', api_error_params: { rate_limit_info: { resetsAt: Date.parse(resetAt) / 1000, rateLimitType: 'five_hour' } } } },
@@ -105,7 +124,7 @@ describe('send later', () => {
       q.insertChatEvent({ sessionId: chatSessionId, role: 'assistant', source: 'agent', content: 'Done.' });
       turnEnded(chatSessionId, 'finished');
     };
-    return { q, queue, state, limit, chat, add, sent, turnEnded, limitStop, finishedTurn };
+    return { q, queue, state, limit, chat, add, sent, turnEnded, limitStop, finishedTurn, stamp };
   }
 
   describe('scheduled messages', () => {
@@ -247,7 +266,8 @@ describe('send later', () => {
       // The person sends "now" during the wait. Still limited, the turn fails the same way.
       const second = limitStop(id, minutes(110), 'Also update the README');
       const { messages, limit } = queue.listQueue(id);
-      expect(limit).toMatchObject({ eventId: second.id, stops: 2, resumeAt: minutes(111) });
+      // The person's try doesn't count toward the three: only Ri's own attempts do.
+      expect(limit).toMatchObject({ eventId: second.id, stops: 1, resumeAt: minutes(111) });
       expect(messages).toEqual([expect.objectContaining({ content: 'Continue where you left off.', sendAt: minutes(111), waitsForLimit: true })]);
     });
 
@@ -257,13 +277,26 @@ describe('send later', () => {
       limitStop(id, minutes(100));
       vi.setSystemTime(new Date(minutes(101)));
       await queue.drainMessageQueue(id);
-      limitStop(id, minutes(200), 'Continue where you left off.');
+      // Ri's Continue goes and meets the limit again.
+      limitStop(id, minutes(200), null);
       expect(queue.listQueue(id).messages).toHaveLength(1);
       vi.setSystemTime(new Date(minutes(201)));
       await queue.drainMessageQueue(id);
-      limitStop(id, minutes(300), 'Continue where you left off.');
+      limitStop(id, minutes(300), null);
       expect(sent()).toHaveLength(2);
       expect(queue.listQueue(id)).toMatchObject({ messages: [], limit: { stops: 3, retrying: false } });
+    });
+
+    it("counts only Ri's own Continue attempts toward the three, not the person trying now", async () => {
+      const { queue, chat, limitStop } = await load();
+      const id = chat();
+      limitStop(id, minutes(100));
+      // Three tries of the person's own during the wait, each meeting the limit.
+      limitStop(id, minutes(100), 'try now');
+      limitStop(id, minutes(100), 'and now');
+      limitStop(id, minutes(100), 'once more');
+      expect(queue.listQueue(id)).toMatchObject({ limit: { stops: 1, retrying: true } });
+      expect(queue.listQueue(id).messages).toEqual([expect.objectContaining({ content: 'Continue where you left off.', sendAt: minutes(101) })]);
     });
 
     it('ends when a turn finishes: the Continue goes away and the person\'s waiting message goes next', async () => {
@@ -290,14 +323,69 @@ describe('send later', () => {
       expect(queue.listQueue(id).limit).not.toBeNull();
     });
 
-    it('turns Continue off and on from the checkbox, remembering the choice', async () => {
+    it('turns Continue off and on from the checkbox, for this chat only (review S13)', async () => {
       const { q, queue, chat, limitStop } = await load();
+      const done = chat();
+      const walkedAway = chat();
+      limitStop(done, minutes(100));
+      expect(queue.setChatLimitAutoContinue(done, false)).toMatchObject({ messages: [], limit: { autoContinue: false } });
+      // Unchecking one chat changes no default: another chat's limit still continues on its own.
+      expect(q.getUserState()?.limitAutoContinue ?? null).toBeNull();
+      limitStop(walkedAway, minutes(90));
+      expect(queue.listQueue(walkedAway).messages).toEqual([expect.objectContaining({ content: 'Continue where you left off.', sendAt: minutes(91) })]);
+      expect(queue.setChatLimitAutoContinue(done, true).messages).toEqual([expect.objectContaining({ sendAt: minutes(101), automatic: true })]);
+    });
+
+    it("keeps a chat's unchecked box through later limits in the same wait, and forgets it when the wait ends", async () => {
+      const { queue, chat, limitStop, finishedTurn } = await load();
       const id = chat();
       limitStop(id, minutes(100));
-      expect(queue.setChatLimitAutoContinue(id, false).messages).toEqual([]);
-      expect(q.getUserState()?.limitAutoContinue).toBe(false);
-      expect(queue.setChatLimitAutoContinue(id, true).messages).toEqual([expect.objectContaining({ sendAt: minutes(101), automatic: true })]);
-      expect(q.getUserState()?.limitAutoContinue).toBe(true);
+      queue.setChatLimitAutoContinue(id, false);
+      limitStop(id, minutes(150), 'try now');
+      expect(queue.listQueue(id)).toMatchObject({ messages: [], limit: { autoContinue: false } });
+      finishedTurn(id);
+      limitStop(id, minutes(300), 'next task');
+      expect(queue.listQueue(id).messages).toEqual([expect.objectContaining({ content: 'Continue where you left off.' })]);
+    });
+
+    it('deletes the Continue when it comes due in an archived chat, so it never goes into later work (review S2)', async () => {
+      const { q, queue, chat, sent, turnEnded, limitStop } = await load();
+      const id = chat();
+      limitStop(id, minutes(60));
+      q.updateChatSession(id, { status: 'archived' });
+      vi.setSystemTime(new Date(minutes(62)));
+      await queue.drainMessageQueue(id);
+      expect(q.listQueuedMessages(id)).toEqual([]);
+      // Days later the person opens the chat again and starts something new.
+      q.updateChatSession(id, { status: 'active' });
+      q.insertChatEvent({ sessionId: id, role: 'user', source: 'user', content: 'Start the new task' });
+      q.insertChatEvent({ sessionId: id, role: 'assistant', source: 'agent', content: 'On it.' });
+      turnEnded(id, 'finished');
+      await queue.drainMessageQueue(id);
+      expect(sent()).toEqual([]);
+    });
+
+    it('deletes a refused Continue rather than keeping it as an ordinary message, and says why', async () => {
+      const { q, queue, chat, limitStop, sent } = await load();
+      const id = chat();
+      limitStop(id, minutes(60));
+      admitNewMessage.mockResolvedValue({ body: { error: 'Your budget is spent' } });
+      vi.setSystemTime(new Date(minutes(62)));
+      await queue.drainMessageQueue(id);
+      expect(sent()).toEqual([]);
+      expect(q.listQueuedMessages(id)).toEqual([]);
+      const errors = q.listRecentChatEvents(id, 5).filter((event) => event.source === 'error').map((event) => event.content);
+      expect(errors).toEqual(["Ri's Continue after the usage limit wasn't sent: Your budget is spent."]);
+    });
+
+    it("keeps the person's scheduled message, without its time, when it comes due in an archived chat", async () => {
+      const { q, queue, chat, add } = await load();
+      const id = chat();
+      const mine = add(id, 'check CI', minutes(30));
+      q.updateChatSession(id, { status: 'archived' });
+      vi.setSystemTime(new Date(minutes(31)));
+      await queue.drainMessageQueue(id);
+      expect(q.getQueuedMessage(id, mine.id)).toMatchObject({ content: 'check CI', sendAt: null });
     });
 
     it('waits for a picked time when the provider didn\'t say when it resets', async () => {

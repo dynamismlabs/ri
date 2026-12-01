@@ -14,4 +14,10 @@ export interface ChatLimitState {
   stops: number;
   /** When this limit was recorded. */
   at: string;
+  /**
+   * The limit line's checkbox, for this chat's wait: off takes Ri's Continue
+   * away and keeps it away through later limits in the same wait. Absent
+   * means the Settings default (`user_state.limit_auto_continue`).
+   */
+  autoContinue?: boolean;
 }

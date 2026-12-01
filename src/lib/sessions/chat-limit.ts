@@ -51,20 +51,18 @@ function limitable(chat: Chat | undefined): chat is Chat {
  * among the chat's latest events, provided no answer came after it (then it
  * belongs to an earlier, finished turn) and it isn't older than the turn's own
  * message. A provider's clock can put it a moment before that message, so a
- * little skew is allowed.
+ * little skew is allowed. Also says whether the turn was Ri's own Continue.
  */
-function limitFailureOfLastTurn(chatSessionId: string): ChatEventRecord | null {
-  let turnStartedAt: number | null = null;
-  for (const event of q.listRecentChatEvents(chatSessionId, TURN_LOOKBACK)) {
-    if (event.externalParentToolCallId) continue;
-    if (isChatRateLimitFailure(event)) {
-      const at = Date.parse(event.createdAt);
-      return turnStartedAt === null || at >= turnStartedAt - CLOCK_SKEW_MS ? event : null;
-    }
-    if (event.source === 'agent' && !isProgressNote(event)) return null;
-    if (event.source === 'user' && turnStartedAt === null) turnStartedAt = Date.parse(event.createdAt);
-  }
-  return null;
+function limitFailureOfLastTurn(chatSessionId: string): { failure: ChatEventRecord; byRi: boolean } | null {
+  const events = q.listRecentChatEvents(chatSessionId, TURN_LOOKBACK).filter((event) => !event.externalParentToolCallId);
+  // Newest first: the first limit failure, unless an answer comes before it.
+  const failure = events.find((event) => isChatRateLimitFailure(event) || (event.source === 'agent' && !isProgressNote(event)));
+  if (!failure || !isChatRateLimitFailure(failure)) return null;
+  // The turn's own message: the newest of the person's (or Ri's Continue).
+  const turnMessage = events.find((event) => event.source === 'user') ?? null;
+  if (turnMessage && Date.parse(failure.createdAt) < Date.parse(turnMessage.createdAt) - CLOCK_SKEW_MS) return null;
+  const raw = turnMessage?.raw as { limitContinue?: unknown } | null | undefined;
+  return { failure, byRi: raw?.limitContinue === true };
 }
 
 /** Queue Ri's Continue for the limit, unless the person turned it off or the limit keeps stopping it. */
@@ -83,16 +81,22 @@ function armContinue(chatSessionId: string, state: ChatLimitState, sendAt: strin
   });
 }
 
-/** A turn stopped on a usage limit: record it, and move or queue what waits for its reset. */
-function startLimit(chat: Chat, failure: ChatEventRecord): void {
+/**
+ * A turn stopped on a usage limit: record it, and move or queue what waits
+ * for its reset. Only Ri's own Continue attempts count toward the stops in a
+ * row: the person trying now, or a schedule firing during the wait, uses none.
+ */
+function startLimit(chat: Chat, failure: ChatEventRecord, byRi: boolean): void {
   const previous = q.getChatLimitState(chat.id);
   if (previous?.eventId === failure.id) return;
   const state: ChatLimitState = {
     eventId: failure.id,
     resetAt: rateLimitResetFromEvent(failure),
     limit: rateLimitName(failure),
-    stops: (previous?.stops ?? 0) + 1,
+    stops: previous ? previous.stops + (byRi ? 1 : 0) : 1,
     at: new Date().toISOString(),
+    // The checkbox's choice holds for the whole wait, through later limits.
+    ...(previous?.autoContinue !== undefined ? { autoContinue: previous.autoContinue } : {}),
   };
   q.setChatLimitState(chat.id, state);
   const resumeAt = limitResumeAt(state);
@@ -104,7 +108,7 @@ function startLimit(chat: Chat, failure: ChatEventRecord): void {
     for (const message of waiting) {
       q.updateQueuedMessage(chat.id, message.id, { limitEventId: state.eventId, sendAt: resumeAt ?? message.sendAt });
     }
-  } else if (resumeAt && state.stops < MAX_LIMIT_STOPS && limitAutoContinueDefault()) {
+  } else if (resumeAt && state.stops < MAX_LIMIT_STOPS && (state.autoContinue ?? limitAutoContinueDefault())) {
     armContinue(chat.id, state, resumeAt);
   }
   publishQueue(chat.id);
@@ -140,8 +144,8 @@ export function noteTurnEndedForLimit(chatSessionId: string, outcome: { finished
   if (outcome.stopped) return;
   const chat = q.getChatSession(chatSessionId);
   if (!limitable(chat)) return;
-  const failure = limitFailureOfLastTurn(chatSessionId);
-  if (failure) startLimit(chat, failure);
+  const found = limitFailureOfLastTurn(chatSessionId);
+  if (found) startLimit(chat, found.failure, found.byRi);
 }
 
 /** When the chat's limit wait ends: the Continue's time, or a minute after the reset. Null when there's no wait. */
@@ -170,23 +174,27 @@ export function takeLimitPlace(chatSessionId: string, now = Date.now()): { sendA
 }
 
 /**
- * The limit line's checkbox, "Continue when it resets". On queues Ri's
- * Continue for the reset (or `at`, a time the person picked when the provider
- * didn't say). Off takes the Continue away, and a message of the person's that
- * was waiting for the reset stays queued without a time. Either way the choice
- * becomes the default for the next limit.
+ * The limit line's checkbox, "Continue when it resets", for this chat only:
+ * people uncheck it because this chat is done, and a chat they walked away
+ * from must still carry on. On queues Ri's Continue for the reset (or `at`, a
+ * time the person picked when the provider didn't say). Off takes the
+ * Continue away, and a message of the person's that was waiting for the reset
+ * stays queued without a time. The choice holds until the wait ends. The
+ * default for every chat is a Settings switch.
  */
 export function setLimitAutoContinue(chatSessionId: string, on: boolean, at?: string): void {
-  q.updateUserState({ limitAutoContinue: on });
-  const state = q.getChatLimitState(chatSessionId);
-  if (!state) return;
+  const current = q.getChatLimitState(chatSessionId);
+  if (!current) return;
+  const state = { ...current, autoContinue: on };
+  q.setChatLimitState(chatSessionId, state);
   const waiting = q.listLimitBoundMessages(chatSessionId);
   if (on) {
+    // With no reset and no picked time there's nothing to queue yet: the
+    // choice still stands, and Pick a time supplies the time.
     const sendAt = at ?? limitResumeAt(state);
-    if (!sendAt) return;
-    if (waiting.length > 0) {
+    if (sendAt && waiting.length > 0) {
       for (const message of waiting) q.updateQueuedMessage(chatSessionId, message.id, { sendAt });
-    } else {
+    } else if (sendAt) {
       armContinue(chatSessionId, state, sendAt);
     }
   } else {

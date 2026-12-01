@@ -150,7 +150,7 @@ function CurrentLimitLine({ sessionId, limit, waiting }: {
   }
 
   return (
-    <div data-slot="limit-line" role="status" className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
+    <div role="status" className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
       <p className="flex items-start gap-2 text-[12.5px] leading-5 text-foreground">
         <Gauge size={14} aria-hidden className="mt-0.5 shrink-0 text-(--attention)" />
         <span>{limitHeadline(limit)} {resetSentence(limit, resetAhead)}</span>
