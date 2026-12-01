@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendDraft, composerSendRoute, queuePlaceholder } from './composer-send-route';
+import { appendDraft, composerSendRoute, limitPlaceholder, queuePlaceholder } from './composer-send-route';
 
 describe('composerSendRoute', () => {
   const chat = (working: boolean, takesMessagesMidTurn = true, queueAvailable = true) => ({ working, takesMessagesMidTurn, queueAvailable });
@@ -47,5 +47,28 @@ describe('appendDraft', () => {
   it('copes with an empty or missing document on either side', () => {
     expect(appendDraft(null, { type: 'doc', content: [paragraph('queued')] })).toEqual({ type: 'doc', content: [paragraph('queued')] });
     expect(appendDraft({ type: 'doc' }, undefined)).toEqual({ type: 'doc', content: [] });
+  });
+});
+
+describe('a chat waiting out a usage limit', () => {
+  const route = (mode: 'auto' | 'queue' | 'now', limited = true, working = false) =>
+    composerSendRoute({ working, limited, queueAvailable: true, takesMessagesMidTurn: false }, mode);
+
+  it('queues on the send key and sends on ⌘↩, with no turn to stop', () => {
+    expect(route('auto')).toBe('queue');
+    expect(route('queue')).toBe('queue');
+    expect(route('now')).toBe('send');
+  });
+
+  it('works as before once the limit has passed, or while a turn runs', () => {
+    expect(route('auto', false)).toBe('send');
+    expect(route('now', true, true)).toBe('queue-and-send-now');
+  });
+
+  it('says when the engine resets and that a message will wait', () => {
+    const now = new Date(2026, 10, 27, 20, 0);
+    expect(limitPlaceholder('Claude', new Date(2026, 10, 27, 23, 40).toISOString(), now)).toBe('Claude resets at 11:40 PM. Your message will wait.');
+    expect(limitPlaceholder('Codex', new Date(2026, 10, 28, 9, 0).toISOString(), now)).toBe('Codex resets tomorrow at 9:00 AM. Your message will wait.');
+    expect(limitPlaceholder('Claude', new Date(2026, 10, 27, 23, 40).toISOString(), now)).not.toMatch(/[—;]/);
   });
 });

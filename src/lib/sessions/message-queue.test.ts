@@ -86,7 +86,7 @@ describe('message queue', () => {
     live.running.add(id);
     const queued = add(id, 'then write the tests');
     expect(q.listQueuedMessages(id).map((m) => m.content)).toEqual(['then write the tests']);
-    expect(publishMessageQueue).toHaveBeenLastCalledWith(id, [expect.objectContaining({ id: queued.id, content: 'then write the tests' })]);
+    expect(publishMessageQueue).toHaveBeenLastCalledWith(id, [expect.objectContaining({ id: queued.id, content: 'then write the tests' })], null);
 
     await queue.drainMessageQueue(id);
     expect(sendHumanMessage).not.toHaveBeenCalled();
@@ -100,7 +100,7 @@ describe('message queue', () => {
     // It left the queue as it became the chat's message, under the same id.
     expect(q.listQueuedMessages(id)).toEqual([]);
     expect(q.getChatEventById(queued.id)?.content).toBe('then write the tests');
-    expect(publishMessageQueue).toHaveBeenLastCalledWith(id, []);
+    expect(publishMessageQueue).toHaveBeenLastCalledWith(id, [], null);
   });
 
   it('sends when apply asks through the queue state, which never loads the send path', async () => {
@@ -164,7 +164,7 @@ describe('message queue', () => {
     state.noteTurnEnded(id, true);
     add(id, 'arrived late');
     await vi.waitFor(() => expect(sentContents()).toEqual(['arrived late']));
-    expect(queue.listQueue(id)).toEqual([]);
+    expect(queue.listQueue(id).messages).toEqual([]);
   });
 
   it('waits for background work to finish too', async () => {

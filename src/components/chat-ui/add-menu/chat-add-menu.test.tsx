@@ -32,19 +32,21 @@ vi.mock('@/components/apps/chat-app-tools', () => ({ ChatAppToolsRow: () => null
 vi.mock('@/components/settings/settings-destination', () => ({ useSettingsLink: () => h.plugins }));
 vi.mock('@/components/triggers/schedule-chat-button', () => ({ ScheduleChatDialog: () => null }));
 vi.mock('@/hooks/use-execution', () => ({ useSession: () => ({ data: h.chat }) }));
+vi.mock('@/hooks/use-message-queue', () => ({ useMessageQueue: () => ({ data: undefined }) }));
 vi.mock('@/hooks/use-workspaces', () => ({
   useWorkspace: () => ({ data: null }),
   useAgentFolders: () => ({ data: null }),
   useMentionAgents: (enabled: boolean) => enabled ? h.agents : [],
 }));
 
-const render = (coordination = true) => renderToStaticMarkup(createElement(
+const render = (coordination = true, onSendLater?: (at: Date) => void) => renderToStaticMarkup(createElement(
   ChatCapabilities.Provider,
   { value: { deliveryReceipts: true, prepareResults: true, coordination } },
   createElement(ChatAddMenu, {
     sessionId: 'chat',
     editor: { current: { openMentionMenu: (prefix?: string) => { h.opened.push(prefix); } } as never },
     onPick: () => {},
+    onSendLater,
   }),
 ));
 
@@ -112,4 +114,12 @@ it('still names what can be mentioned before the chat has loaded', () => {
   const html = render();
   expect(html).toContain('Tasks');
   expect(html).not.toContain('Schedule this chat');
+});
+
+it('offers Send later beside Schedule this chat, where the composer can send later', () => {
+  expect(render()).not.toContain('Send later');
+  const html = render(true, () => {});
+  expect(html).toContain('Send later');
+  // Send later is this message, once. Schedule this chat repeats, so it follows.
+  expect(html.indexOf('Send later')).toBeLessThan(html.indexOf('Schedule this chat'));
 });

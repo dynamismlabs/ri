@@ -25,7 +25,8 @@ beforeAll(async () => {
     const params=new URLSearchParams(location.search);
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
     const queued=JSON.parse(params.get('queued')??'[]');
-    client.setQueryData(trpc.messageQueue.list.queryKey({sessionId:'chat-queue'}),queued);
+    const limit=JSON.parse(params.get('limit')??'null');
+    client.setQueryData(trpc.messageQueue.list.queryKey({sessionId:'chat-queue'}),{messages:queued,limit});
     window.__sends=[];
     const navigation={openAgent(){},openExecution(){},openTask(){},openNote(){},goHome(){}};
     const activity={activeSessionId:null,streamingSessionIds:new Set(),backgroundSessionIds:new Set(),pendingInputSessionIds:new Set(),setActiveExecutionId(){},setSessionStreaming(){}};
@@ -44,14 +45,14 @@ afterAll(async () => { await fixture?.close(); });
 interface Home { adds: Record<string, unknown>[]; removes: Record<string, unknown>[] }
 
 /** Open the composer with the home's queue procedures answered, recording what was asked. */
-async function open(options: { harness: string; running: boolean; queued?: unknown[] }): Promise<{ page: Page; home: Home }> {
+async function open(options: { harness: string; running: boolean; queued?: unknown[]; limit?: unknown }): Promise<{ page: Page; home: Home }> {
   const page = await fixture.browser.newPage({ viewport: { width: 1000, height: 700 } });
   const home: Home = { adds: [], removes: [] };
   const body = (request: Request) => JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
   await page.route('**/api/trpc/messageQueue.add**', async (route) => {
     const input = body(route.request());
     home.adds.push(input);
-    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: { queued: { id: input.id, content: input.content, attachments: [], draft: input.draft, createdAt: '2026-11-24T00:00:00.000Z' }, sent: null } } }) });
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: { queued: { id: input.id, content: input.content, attachments: [], draft: input.draft, createdAt: '2026-11-24T00:00:00.000Z', sendAt: input.sendAt ?? null, automatic: false, waitsForLimit: false }, sent: null } } }) });
   });
   await page.route('**/api/trpc/messageQueue.remove**', async (route) => {
     const input = body(route.request());
@@ -60,7 +61,8 @@ async function open(options: { harness: string; running: boolean; queued?: unkno
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: message } }) });
   });
   const queued = encodeURIComponent(JSON.stringify(options.queued ?? []));
-  await page.goto(`${fixture.url}/?harness=${options.harness}&running=${options.running ? 1 : 0}&queued=${queued}`);
+  const limit = encodeURIComponent(JSON.stringify(options.limit ?? null));
+  await page.goto(`${fixture.url}/?harness=${options.harness}&running=${options.running ? 1 : 0}&queued=${queued}&limit=${limit}`);
   await page.locator('.ProseMirror').waitFor();
   return { page, home };
 }
@@ -141,8 +143,8 @@ it('shows both ways to send, with their keys, on the send button while the chat 
 });
 
 const QUEUED = [
-  { id: '01a210d0-0000-7000-8000-000000000001', content: 'then write the tests', attachments: [], draft: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'then write the tests' }] }] }, createdAt: '2026-11-24T00:00:00.000Z' },
-  { id: '01a210d0-0000-7000-8000-000000000002', content: 'and update the guide', attachments: [], draft: null, createdAt: '2026-11-24T00:00:01.000Z' },
+  { id: '01a210d0-0000-7000-8000-000000000001', content: 'then write the tests', attachments: [], draft: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'then write the tests' }] }] }, createdAt: '2026-11-24T00:00:00.000Z', sendAt: null, automatic: false, waitsForLimit: false },
+  { id: '01a210d0-0000-7000-8000-000000000002', content: 'and update the guide', attachments: [], draft: null, createdAt: '2026-11-24T00:00:01.000Z', sendAt: null, automatic: false, waitsForLimit: false },
 ];
 
 it('says the queue is paused once the chat has stayed idle, never in the gap between turns', async () => {
@@ -166,5 +168,72 @@ it('brings a queued message back into the box to edit, after what is typed there
     // Its own paragraph after the typed one: sent, that's one line each.
     await expect.poll(() => page.locator('.ProseMirror p').allTextContents()).toEqual(['first this', 'then write the tests']);
     expect(await page.locator('[data-slot="message-queue"]').textContent()).not.toContain('then write the tests');
+  } finally { await page.close(); }
+});
+
+// Send later and the usage-limit wait (docs/send-later.md).
+
+it('schedules from a right-click on the idle send button, at the picked time', async () => {
+  const { page, home } = await open({ harness: 'claude', running: false });
+  try {
+    await type(page, 'check CI on #212');
+    await page.getByRole('button', { name: 'Send message' }).click({ button: 'right' });
+    await page.getByRole('button', { name: /^Send later/ }).click();
+    const before = Date.now();
+    await page.getByRole('button', { name: /^In 1 hour/ }).click();
+    await expect.poll(() => home.adds.length).toBe(1);
+    expect(home.adds[0]).toMatchObject({ content: 'check CI on #212' });
+    const sendAt = Date.parse(String(home.adds[0]!.sendAt));
+    expect(sendAt).toBeGreaterThan(before + 59 * 60_000);
+    expect(sendAt).toBeLessThan(Date.now() + 61 * 60_000);
+    // Nothing was sent now, the box is empty, and it waits in the strip with a clock.
+    expect(await sends(page)).toEqual([]);
+    await expect.poll(() => page.locator('[data-slot="message-queue"] [data-scheduled]').count()).toBe(1);
+  } finally { await page.close(); }
+});
+
+it('reads a typed time in the picker', async () => {
+  const { page, home } = await open({ harness: 'claude', running: false });
+  try {
+    await type(page, 'write the weekly update');
+    await page.getByRole('button', { name: 'Send message' }).click({ button: 'right' });
+    await page.getByRole('button', { name: /^Send later/ }).click();
+    await page.getByLabel('Type a time').fill('in 2 hours');
+    await expect.poll(() => page.locator('[data-slot="send-later-picker"] [role="status"]').textContent()).toContain('to send today at');
+    await page.getByLabel('Type a time').press('Enter');
+    await expect.poll(() => home.adds.length).toBe(1);
+    expect(Date.parse(String(home.adds[0]!.sendAt))).toBeGreaterThan(Date.now() + 119 * 60_000);
+  } finally { await page.close(); }
+});
+
+it('offers Send later beside Queue and Send now while the chat works', async () => {
+  const { page } = await open({ harness: 'claude', running: true });
+  try {
+    await type(page, 'one more thing');
+    await page.getByRole('button', { name: 'Queue message' }).hover();
+    const menu = page.locator('[data-slot="hover-preview"]');
+    await menu.waitFor();
+    expect(await menu.textContent()).toContain('Send later');
+  } finally { await page.close(); }
+});
+
+it('waits out a usage limit like a working chat: the box says when it resets, Enter queues and ⌘Enter sends', async () => {
+  const resetAt = new Date(Date.now() + 2 * 60 * 60_000);
+  resetAt.setSeconds(0, 0);
+  const limit = { eventId: 'limit', harness: 'claude', resetAt: resetAt.toISOString(), resumeAt: new Date(resetAt.getTime() + 60_000).toISOString(), limit: '5-hour limit', stops: 1, retrying: true, autoContinue: false };
+  const { page, home } = await open({ harness: 'claude', running: false, limit });
+  try {
+    expect(await placeholder(page)).toMatch(/^"Claude resets (at|tomorrow at) \d{1,2}:\d{2} (AM|PM)\. Your message will wait\."$/);
+    await type(page, 'also update the README');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => home.adds.length).toBe(1);
+    // The home decides its time: the limit's.
+    expect(home.adds[0]!.sendAt).toBeUndefined();
+    expect(await sends(page)).toEqual([]);
+
+    await type(page, 'try it now');
+    await page.keyboard.press(modEnter);
+    await expect.poll(() => sends(page)).toEqual(['try it now']);
+    expect(home.adds).toHaveLength(1);
   } finally { await page.close(); }
 });

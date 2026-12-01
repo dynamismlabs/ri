@@ -34,11 +34,18 @@ import type { Serialize } from '@trpc/server/unstable-core-do-not-import';
 import type { ChatEventRecord } from '@/db/types';
 import { decodeBackgroundTaskEvent } from '@/lib/executor/background-task-event';
 import { MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
+import { isChatRateLimitFailure } from '@/lib/harness/rate-limit-failure';
 import { decodeChatMessageReceipt } from '@/lib/sessions/chat-message';
 
 export type ChatEventDTO = Serialize<Omit<ChatEventRecord, 'raw'> & {
   /** Retained Team history keeps insertion order, independent of provider clock skew. */
   insertionCursor?: number;
+  /** A provider's usage limit stopped the turn here (docs/send-later.md). */
+  limitFailure?: true;
+  /** The person's scheduled message, sent when its time came: when it was meant to go. */
+  sentLaterAt?: string;
+  /** It was the Continue Ri queued for a usage limit's reset. */
+  sentAfterLimit?: true;
   /** Provider payload, present only when it is actually decodable. */
   raw: ChatEventRecord['raw'] | null;
   /** `raw.subtype`, lifted so the transcript never needs the full object. */
@@ -63,8 +70,12 @@ function str(value: unknown): string | null {
 export function toChatEventDTO(row: ChatEventRecord): ChatEventDTO {
   const raw = asRecord(row.raw);
   const sentReceipt = decodeChatMessageReceipt(row);
+  const sentLater = row.source === 'user' ? asRecord(raw?.sentLater) : null;
   return {
     ...row,
+    ...(isChatRateLimitFailure(row) ? { limitFailure: true as const } : {}),
+    ...(str(sentLater?.sendAt) ? { sentLaterAt: str(sentLater!.sendAt)! } : {}),
+    ...(str(sentLater?.sendAt) && sentLater?.afterLimit === true ? { sentAfterLimit: true as const } : {}),
     // Background tasks and device continuations retain their existing payloads.
     raw: decodeBackgroundTaskEvent(row.raw) || row.source === 'continuation' ? row.raw
       : raw?.agentCoordination && typeof raw.agentCoordination === 'object' ? { agentCoordination: raw.agentCoordination }

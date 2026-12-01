@@ -80,8 +80,10 @@ import {
 	SquareTerminal,
 	Terminal,
 	Wrench,
-	XCircle
+	XCircle,
+	ClockArrowUp
 } from 'lucide-react';
+import { clockTime, whenShort } from '@/components/chat-ui/queue/send-later-time';
 import { useMemo, useState, type ReactNode } from 'react';
 import { backgroundTaskOutcomePresentation } from './background-task-presentation';
 import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection-request-card';
@@ -233,6 +235,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
           </details>}
           {metadata?.deliveryId && sessionId && <IncomingDeliveryStatus sessionId={sessionId} deliveryId={metadata.deliveryId} />}
           {voiceSent && <VoiceSentBadge />}
+          {event.sentLaterAt && <SentLaterLine sendAt={event.sentLaterAt} sentAt={event.createdAt} afterLimit={event.sentAfterLimit === true} />}
           <PreparationStatus event={event} />
           {isFailed && sessionId && (
             <FailedSendBadge sessionId={sessionId} eventId={event.id} error={clientStatus?.error} />
@@ -1432,5 +1435,23 @@ function RenderMessageSegments({
         </MessageFileStrip>
       </div>
     </SourceMetadataProvider>
+  );
+}
+
+/**
+ * Under a message the person scheduled (docs/send-later.md): when it went,
+ * so the history makes sense later, and that it went late if the home was
+ * off when its time came.
+ */
+function SentLaterLine({ sendAt, sentAt, afterLimit }: { sendAt: string; sentAt: string; afterLimit: boolean }) {
+  const late = Date.parse(sentAt) - Date.parse(sendAt) > 5 * 60_000;
+  const said = late ? `Sent at ${whenShort(sentAt)}, set for ${whenShort(sendAt)}`
+    : afterLimit ? `Sent when the limit reset, at ${clockTime(sendAt)}`
+    : `Sent later, at ${clockTime(sendAt)}`;
+  return (
+    <div data-slot="sent-later" className="self-end mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
+      <ClockArrowUp size={10} aria-hidden />
+      <span>{said}</span>
+    </div>
   );
 }

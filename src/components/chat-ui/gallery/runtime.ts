@@ -23,6 +23,8 @@ export class GalleryRuntime {
   private autoMode = false;
   /** Chats archived in this example. Archive chat and Reopen change only this. */
   private archived = new Set<string>();
+  /** The message queue example's queue and usage limit (docs/send-later.md), timed from when the page opened. */
+  private queue = galleryQueue(this.example, this.state);
   constructor(readonly example: ChatUiExampleId, readonly state: string, readonly resource?: unknown) {
     this.coordination = coordinationDeliveryExample(state);
     if (example === 'chat-messages' && state === 'reply-archived') this.archived.add(RECEIVER_CHAT_ID);
@@ -41,6 +43,7 @@ export class GalleryRuntime {
     if (state === 'accepted') this.recordDecision('accepted');
   }
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  private queueSnapshot() { return { messages: [...this.queue.messages], limit: this.queue.limit }; }
   snapshot = () => this.revision;
   private changed(label: string) {
     this.logs = [...this.logs.slice(-4), label];
@@ -217,6 +220,50 @@ export class GalleryRuntime {
     if (path === 'chatSources.search') return { items: [{ kind: 'source', source: { sourceRef: 'gallery-source', label: 'Example service', chipLabel: 'Example service', service: 'Example service', groupId: 'gallery', keywords: [], status: 'ready', chat: true, view: 'none' } }], total: 1 };
     if (path === 'appMentions.search') return [];
     if (path === 'triggers.list') return [];
+    if (path === 'messageQueue.list') return this.queueSnapshot();
+    if (path === 'messageQueue.setLimitAutoContinue') {
+      const on = input.on === true;
+      const sendAt = typeof input.at === 'string' ? input.at : this.queue.limit?.resumeAt ?? null;
+      this.queue.messages = this.queue.messages.filter((message) => !message.waitsForLimit);
+      if (on && sendAt) this.queue.messages.unshift(continueMessage(sendAt));
+      if (this.queue.limit) this.queue.limit = { ...this.queue.limit, autoContinue: on };
+      this.changed(on ? 'Example Continue queued for the reset. No agent will get it' : 'Example Continue taken away');
+      return this.queueSnapshot();
+    }
+    if (path === 'messageQueue.continueAfterLimit') { this.changed('Example Continue sent now. No agent got it'); return this.queueSnapshot(); }
+    if (path === 'messageQueue.reschedule') {
+      this.queue.messages = this.queue.messages.map((message) => message.id === input.id ? { ...message, sendAt: String(input.sendAt) } : message);
+      this.changed('Example message moved to another time');
+      return this.queue.messages.find((message) => message.id === input.id);
+    }
+    if (path === 'messageQueue.remove') {
+      const removed = this.queue.messages.find((message) => message.id === input.id) ?? null;
+      this.queue.messages = this.queue.messages.filter((message) => message.id !== input.id);
+      this.changed('Removed from the example queue');
+      return removed;
+    }
     throw new Error(`The gallery has no fixture for ${path}`);
   }
+}
+
+type GalleryQueuedMessage = { id: string; content: string; attachments: never[]; draft: null; createdAt: string; sendAt: string | null; automatic: boolean; waitsForLimit: boolean };
+type GalleryLimit = { eventId: string; harness: 'claude'; resetAt: string | null; resumeAt: string | null; limit: string | null; stops: number; retrying: boolean; autoContinue: boolean };
+
+/** The id of the example's limit row in the transcript. */
+export const GALLERY_LIMIT_EVENT_ID = 'gallery-limit';
+
+function continueMessage(sendAt: string): GalleryQueuedMessage {
+  return { id: 'gallery-continue', content: 'Continue where you left off.', attachments: [], draft: null, createdAt: new Date().toISOString(), sendAt, automatic: true, waitsForLimit: true };
+}
+
+/** Times from when the page opened, so the example's reset is always ahead. */
+function galleryQueue(example: ChatUiExampleId, state: string): { messages: GalleryQueuedMessage[]; limit: GalleryLimit | null } {
+  if (example !== 'message-queue' || state !== 'limit') return { messages: [], limit: null };
+  const resetAt = new Date(Date.now() + 3 * 60 * 60_000);
+  resetAt.setSeconds(0, 0);
+  const resumeAt = new Date(resetAt.getTime() + 60_000).toISOString();
+  return {
+    messages: [continueMessage(resumeAt)],
+    limit: { eventId: GALLERY_LIMIT_EVENT_ID, harness: 'claude', resetAt: resetAt.toISOString(), resumeAt, limit: '5-hour limit', stops: 1, retrying: true, autoContinue: true },
+  };
 }

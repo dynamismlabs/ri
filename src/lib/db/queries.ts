@@ -80,6 +80,7 @@ export * from './work-result-runtime-queries';
 export * from './coordination-queries';
 export * from './conversation-queries';
 export * from './queued-message-queries';
+export * from './chat-limit-queries';
 import {
   bundledModelIds,
   curatedDefaultModelIds,

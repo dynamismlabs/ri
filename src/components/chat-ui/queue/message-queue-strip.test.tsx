@@ -58,3 +58,21 @@ describe('MessageQueueStrip', () => {
     expect(renderToStaticMarkup(<MessageQueueStrip messages={[]} working sendNowStopsTurn={false} {...handlers} />)).toBe('');
   });
 });
+
+describe('scheduled messages in the strip', () => {
+  const handlers = { onSendNow: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onReschedule: vi.fn() };
+  const inAnHour = new Date(Date.now() + 60 * 60_000);
+
+  it('show a clock and their time, which moves them', () => {
+    const html = renderToStaticMarkup(
+      <MessageQueueStrip messages={[{ id: 's', content: 'check CI on #212', attachments: [], sendAt: inAnHour.toISOString() }]} working={false} sendNowStopsTurn={false} {...handlers} />,
+    );
+    expect(html).toContain('data-scheduled');
+    expect(html).toContain('lucide-clock-arrow-up');
+    expect(html).toContain('Change when it sends');
+  });
+
+  it('says why Send now is different for one', () => {
+    expect(sendNowHint(false, false, inAnHour.toISOString())).toMatch(/^Sends it now instead of today at|^Sends it now instead of tomorrow at/);
+  });
+});

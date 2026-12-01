@@ -16,6 +16,7 @@ import { PERMISSION_MODES } from '@/lib/permissions/modes';
 import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
 import type { OnboardingRecord } from '@/lib/onboarding/progress';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
+import type { ChatLimitState } from '@/lib/sessions/chat-limit-state';
 import type { HarnessId } from '@/lib/harness/registry';
 import type { ExplicitHarnessSelection } from '@/lib/harness/options';
 
@@ -125,6 +126,10 @@ export const userState = sqliteTable('user_state', {
   // Null → resolveVoiceModel() auto-picks an available provider. Model ids
   // churn, so no schema literal.
   voiceModel: text(),
+  // Whether a usage-limit stop queues "Continue where you left off." for its
+  // reset (docs/send-later.md). The limit line's checkbox sets it. Null →
+  // readers resolve `?? true`, the product default.
+  limitAutoContinue: integer({ mode: 'boolean' }),
   // The global default model: the harness, model, variant and effort
   // new chats, executions and background calls start on. Its own value, not a
   // copy of that harness's own default in `harness_settings` (used when
@@ -2372,6 +2377,12 @@ export const chatSessions = sqliteTable(
     externalSyncLastEventId: text(),
     externalHistoryCheckpoint: text({ mode: 'json' }).$type<{ kind: string; value: unknown }>(),
 
+    // While the chat waits out a provider usage limit (docs/send-later.md):
+    // the failure, its reset (null when the provider didn't say), the
+    // limit's name and how many limit stops in a row. Null otherwise. Set and
+    // cleared as turns end (`src/lib/sessions/chat-limit.ts`).
+    limitState: text({ mode: 'json' }).$type<ChatLimitState>(),
+
     // How tool permission requests are handled for this session. App-native
     // vocabulary (see src/lib/permissions/modes.ts); each harness adapter
     // translates it in src/lib/executor/permission-map.ts:
@@ -2657,8 +2668,21 @@ export const queuedMessages = sqliteTable(
     appContext: text({ mode: 'json' }).$type<unknown[]>(),
     // The key it was queued with, for the command a connected device gets.
     apiKeyId: text(),
+    // When the home sends it (docs/send-later.md). Null for a message queued
+    // behind the current turn.
+    sendAt: text(),
+    // The usage-limit failure this message waits out, so the next limit can
+    // move it and a finished turn can free it. A plain id: the chat's
+    // deletion removes both.
+    limitEventId: text(),
+    // Ri wrote it: the limit's "Continue where you left off.", not the
+    // person. The creator always sets it. Null only on rows from before.
+    automatic: integer({ mode: 'boolean' }),
   },
-  (table) => [index('idx_queued_messages_chat').on(table.chatSessionId, table.id)],
+  (table) => [
+    index('idx_queued_messages_chat').on(table.chatSessionId, table.id),
+    index('idx_queued_messages_send_at').on(table.sendAt),
+  ],
 );
 
 // ─── Connected app results ────────────────────────────────────

@@ -21,7 +21,7 @@ import { noteDeliveryUpdate } from '@/lib/query/delivery-fence';
 import { pageStream } from '@/lib/realtime/page-stream';
 import { integrationApprovalsKey } from '@/hooks/use-integration-approvals';
 import { refreshResultOperationEvent } from '@/components/chat-ui/handoffs/presentation';
-import { messageQueueKey, type QueuedMessage } from '@/hooks/use-message-queue';
+import { messageQueueKey, type QueuedMessage, type QueueSnapshot } from '@/hooks/use-message-queue';
 
 /**
  * Subscribes to the session's frames and folds every frame into
@@ -198,8 +198,8 @@ export function useSessionStream(sessionId: string | null): void {
     // The chat's message queue, in full, whenever it changes (docs/message-queue.md).
     const queueKey = messageQueueKey(sessionId);
     const handleQueue = (frame: unknown) => {
-      const data = frame as { messages: QueuedMessage[] };
-      queryClient.setQueryData<QueuedMessage[]>(queueKey, data.messages);
+      const data = frame as { messages: QueuedMessage[]; limit?: QueueSnapshot['limit'] };
+      queryClient.setQueryData<QueueSnapshot>(queueKey, { messages: data.messages, limit: data.limit ?? null });
     };
 
     // Where a move between devices stands (P4.2). When ownership changes,

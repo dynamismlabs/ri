@@ -74,6 +74,26 @@ To send a message now instead of queuing it, press ⌘Enter. Hover the send butt
 
 If you stop a turn, or a turn fails, the queue waits for you rather than carrying on. Send one of its messages now, and the rest follow.
 
+## Send a message later
+
+Sometimes a message is ready before it should go: check CI in an hour, write the weekly update on Monday morning. Write it now and pick the time, and your Home sends it then, as your own message, with any files you attached. Nothing needs to stay open.
+
+Right-click the send button, or press and hold it on a phone, and choose **Send later**. While a chat is working, hover the send button to see it with **Queue** and **Send now**. You can also open **+** and choose **Send later** before you write. A strip on top of the message box then says when it will go.
+
+Pick a time from the list, or type one, like "4pm", "tomorrow 8am" or "in 2 hours". The message waits in the queue above the message box with its time. Click the time to move it, or use **Send now**, **Edit** or **Delete** as with any queued message.
+
+When its time comes, it goes as soon as the chat is free. It doesn't cut into a turn that's under way, and it doesn't wait on a stopped turn, since you chose its time. If your computer was asleep, it goes when the computer wakes, and says it was late.
+
+## When a usage limit stops a chat
+
+Your engine's plan has limits, like Claude's 5-hour and weekly limits. When one stops a chat, the chat says which limit and when it resets, and by default it carries on by itself: Ri queues "Continue where you left off." for a minute after the reset. You see it waiting in the queue with its time.
+
+- **Continue when it resets** turns that off or back on. Ri remembers your choice for the next limit.
+- Until the reset, the chat waits like a working chat. Enter queues your message for the reset, in place of the Continue. ⌘Enter tries now, which may hit the limit again.
+- If it does hit the limit again, Ri moves the Continue to the new reset. After three limits in a row it stops trying and leaves it to you.
+- If the engine didn't say when it resets, choose **Pick a time**.
+- When the wait is long, the chat offers to switch to another engine you're signed in to. That starts a new chat in the same folder, with a first message that points it at this chat.
+
 Messages from your main chat or another agent arrive labeled with who sent them.
 
 ## Files and mentions

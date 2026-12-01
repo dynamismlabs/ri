@@ -68,6 +68,16 @@ panic. The queue gives its sender there when it loads
 (`provideQueueSender`), and the home's startup (`instrumentation.ts`) loads
 it, so the queue moves with no screen open.
 
+## Messages with a time
+
+A queued message can also wait for a time (`queued_messages.send_at`): the
+person's Send later, or the Continue Ri queues when a usage limit stops a
+turn. Once its time comes it goes as soon as the chat is quiet, ahead of the
+plain queue and even while the queue is held, because its time was chosen.
+After it, the plain queue follows its usual rule. The scheduler's tick
+drains chats with one due. The whole design, the limit wait included, is in
+`docs/send-later.md`.
+
 ## Where it lives
 
 The queue is on the home, in `queued_messages`, never in the browser. A

@@ -9,6 +9,11 @@
  * the agent at once. A harness that takes messages mid-turn (Claude, Codex)
  * gets it in the turn under way. One that can't has its turn stopped first.
  *
+ * A message can also wait for a time (`send_at`, docs/send-later.md): the
+ * person's Send later, or the Continue Ri queues when a usage limit stops a
+ * turn (`chat-limit.ts`). Once its time comes it goes as soon as the chat is
+ * quiet, ahead of the rest, even while the queue is held: its time was chosen.
+ *
  * The queue lives on the home, so it keeps moving with no screen open, and
  * every screen showing the chat sees the same queue. Only personal chats
  * queue: a team's shared chat already runs one member's turn at a time.
@@ -20,32 +25,31 @@ import * as executor from '@/lib/executor/adapter';
 import { harnessCapabilitiesOn } from '@/lib/executor/devices';
 import { isImportMirror } from '@/lib/import/mirror';
 import { processState } from '@/lib/process-state';
-import { publishMessageQueue } from '@/lib/realtime/bus';
+import { normalizeTimestamp } from '@/lib/utils/timestamps';
 import { admitNewMessage, sendHumanMessage } from './send-message';
 import { holdQueue, lastTurnFinishedNormally, provideQueueSender } from './message-queue-state';
+import { queueContinueNow, setLimitAutoContinue, takeLimitPlace } from './chat-limit';
+import { publishQueue, queueSnapshot, queuedMessageView, type QueueSnapshot, type QueuedMessageView } from './queue-view';
 
-/** What a screen shows of a queued message. */
-export interface QueuedMessageView {
-  id: string;
-  content: string;
-  attachments: Attachment[];
-  /** The composer's document, for Edit. */
-  draft: Record<string, unknown> | null;
-  createdAt: string;
-}
+export { queuedMessageView, type QueueSnapshot, type QueuedMessageView } from './queue-view';
 
-export function queuedMessageView(message: QueuedMessageRecord): QueuedMessageView {
-  return { id: message.id, content: message.content, attachments: message.attachments, draft: message.draft ?? null, createdAt: message.createdAt };
-}
-
-export function listQueue(chatSessionId: string): QueuedMessageView[] {
+/** The chat's queue, and the usage limit it waits out, if any. */
+export function listQueue(chatSessionId: string): QueueSnapshot {
   queueChat(chatSessionId);
-  return q.listQueuedMessages(chatSessionId).map(queuedMessageView);
+  return queueSnapshot(chatSessionId);
 }
 
-/** Tell every screen showing the chat what its queue holds now. */
-function publishQueue(chatSessionId: string): void {
-  publishMessageQueue(chatSessionId, q.listQueuedMessages(chatSessionId).map(queuedMessageView));
+/** The soonest and latest a person can schedule a message for. */
+const MIN_SEND_LATER_MS = 10_000;
+const MAX_SEND_LATER_MS = 366 * 24 * 60 * 60_000;
+
+/** A time a person picked for a message, normalized, or a refusal. */
+function sendLaterTime(value: string, now = Date.now()): string {
+  const at = Date.parse(value);
+  if (!Number.isFinite(at)) throw new ActionError('invalid_params', 'That time is not a time.');
+  if (at < now + MIN_SEND_LATER_MS) throw new ActionError('invalid_params', 'Choose a time in the future.');
+  if (at > now + MAX_SEND_LATER_MS) throw new ActionError('invalid_params', 'Choose a time within a year.');
+  return new Date(at).toISOString();
 }
 
 /** Chats being sent from their queue now, so two quiet edges can't send twice. */
@@ -78,11 +82,16 @@ export interface QueueMessageInput {
   apiKeyId: string | null;
   /** It's about to be sent now (`sendQueuedNow`), so the queue mustn't take it first. */
   sendingNow?: boolean;
+  /** Send it at this time (Send later). Otherwise it goes after the current turn. */
+  sendAt?: string | null;
 }
 
 /**
- * Put a message at the end of the chat's queue. If the chat went quiet after
- * a finished turn while it was on its way, it goes at once.
+ * Put a message at the end of the chat's queue, or, with `sendAt`, among
+ * the ones waiting for a time. While the chat waits out a usage limit, the
+ * first message queued takes the wait's place and goes at its time. If the
+ * chat went quiet after a finished turn while it was on its way, it goes at
+ * once.
  */
 export function queueMessage(input: QueueMessageInput): QueuedMessageView {
   const chat = queueChat(input.chatSessionId);
@@ -90,6 +99,11 @@ export function queueMessage(input: QueueMessageInput): QueuedMessageView {
   const content = input.content.trim();
   if (!content) throw new ActionError('invalid_params', 'There is nothing to queue.');
   if (q.getChatEventById(input.id)) throw new ActionError('conflict', 'This message was sent already.');
+  if (input.sendAt && input.sendingNow) throw new ActionError('invalid_params', 'A message is sent now or later, not both.');
+  const existing = q.getQueuedMessage(chat.id, input.id);
+  const scheduled = input.sendAt ? { sendAt: sendLaterTime(input.sendAt), limitEventId: null }
+    : !input.sendingNow && !existing ? takeLimitPlace(chat.id)
+    : null;
   const { message, created } = q.addQueuedMessage({
     id: input.id,
     chatSessionId: chat.id,
@@ -98,10 +112,42 @@ export function queueMessage(input: QueueMessageInput): QueuedMessageView {
     draft: input.draft,
     appContext: input.appContext?.length ? input.appContext : null,
     apiKeyId: input.apiKeyId,
+    sendAt: scheduled?.sendAt ?? null,
+    limitEventId: scheduled?.limitEventId ?? null,
+    automatic: false,
   });
   if (created) publishQueue(chat.id);
   if (!input.sendingNow) void drainMessageQueue(chat.id);
   return queuedMessageView(message);
+}
+
+/** Move a queued message to another time (Send later's "Change when it sends"). */
+export function rescheduleQueued(chatSessionId: string, id: string, sendAt: string): QueuedMessageView {
+  queueChat(chatSessionId);
+  const moved = q.updateQueuedMessage(chatSessionId, id, { sendAt: sendLaterTime(sendAt) });
+  if (!moved) throw new ActionError('not_found', 'That message has left the queue.');
+  publishQueue(chatSessionId);
+  return queuedMessageView(moved);
+}
+
+/**
+ * The limit line's checkbox: on queues Ri's Continue for the reset (or for
+ * `at`, when the provider didn't say), off takes it away. Remembered as the
+ * default for the next limit.
+ */
+export function setChatLimitAutoContinue(chatSessionId: string, on: boolean, at?: string): QueueSnapshot {
+  queueChat(chatSessionId);
+  setLimitAutoContinue(chatSessionId, on, at ? sendLaterTime(at) : undefined);
+  return queueSnapshot(chatSessionId);
+}
+
+/** The limit line's Continue, once the reset has passed: Ri's Continue goes now. */
+export async function continueAfterLimit(chatSessionId: string): Promise<QueueSnapshot> {
+  const chat = queueChat(chatSessionId);
+  if (chat.status === 'archived') throw new ActionError('conflict', 'This chat is archived. Open it again to send to it.');
+  queueContinueNow(chatSessionId);
+  await drainMessageQueue(chatSessionId);
+  return queueSnapshot(chatSessionId);
 }
 
 /** Take a message out of the queue: deleted, or back in the composer to edit. */
@@ -113,25 +159,52 @@ export function removeFromQueue(chatSessionId: string, id: string): QueuedMessag
 }
 
 /**
- * Send the chat's next queued message, if it's due: the chat is quiet, its
- * last turn finished normally and nothing else is sending from its queue.
- * Called when a turn ends, when the chat goes quiet and when a message is
- * queued. A message the chat refuses (its budget is spent, a source it names
- * is gone) stays queued, and the chat says why.
+ * A scheduled message stops waiting for its time: it stays queued as an
+ * ordinary message, held for the person.
+ */
+function releaseFromSchedule(chatSessionId: string, ids: readonly string[]): void {
+  for (const id of ids) q.updateQueuedMessage(chatSessionId, id, { sendAt: null, limitEventId: null });
+  if (ids.length > 0) publishQueue(chatSessionId);
+}
+
+/**
+ * Send the chat's next queued message, if one is due and the chat is quiet
+ * with nothing else sending from its queue. A scheduled message whose time has
+ * come goes first, even while the queue is held. Otherwise the oldest queued
+ * message goes, once the last turn finished normally. Called when a turn
+ * ends, when the chat goes quiet, when a message is queued and on the
+ * scheduler's tick. A message the chat refuses (its budget is spent, a source
+ * it names is gone) stays queued, without a time, and the chat says why.
  */
 export async function drainMessageQueue(chatSessionId: string): Promise<void> {
-  if (sending.has(chatSessionId) || !lastTurnFinishedNormally(chatSessionId) || busy(chatSessionId)) return;
-  const next = q.nextQueuedMessage(chatSessionId);
+  if (sending.has(chatSessionId) || busy(chatSessionId)) return;
+  const now = new Date().toISOString();
+  const due = q.nextDueScheduledMessage(chatSessionId, now);
+  const next = due ?? (lastTurnFinishedNormally(chatSessionId) ? q.nextQueuedMessage(chatSessionId) : null);
   if (!next) return;
   const chat = q.getChatSessionWithExecution(chatSessionId);
-  if (!chat || chat.status !== 'active') return;
+  if (!chat) return;
+  if (chat.status !== 'active') {
+    // Nothing goes into an archived chat. A message whose time came waits,
+    // without a time, for the chat to be opened again.
+    if (due) {
+      releaseFromSchedule(chatSessionId, q.listQueuedMessages(chatSessionId)
+        .filter((message) => message.sendAt && message.sendAt <= now)
+        .map((message) => message.id));
+    }
+    return;
+  }
   sending.add(chatSessionId);
   try {
-    await sendQueued(chat, next);
+    // "Sent later" only for a message that really waited: not the limit line's Continue, sent on the click.
+    const waited = !!due && Date.parse(due.sendAt!) - Date.parse(normalizeTimestamp(due.createdAt)) >= 60_000;
+    await sendQueued(chat, next, { sentLater: waited });
   } catch (error) {
-    // It stays queued. Saying so once is enough: the queue waits for the person.
+    // It stays queued, and a scheduled one loses its time so it isn't tried
+    // again every minute. Saying so once is enough: the queue waits for the person.
+    if (due) releaseFromSchedule(chatSessionId, [due.id]);
     const reason = error instanceof Error ? error.message : String(error);
-    q.insertChatEvent({ sessionId: chatSessionId, role: 'system', source: 'error', content: `Your queued message wasn't sent: ${reason} It's still in the queue.` });
+    q.insertChatEvent({ sessionId: chatSessionId, role: 'system', source: 'error', content: `Your ${due ? 'scheduled' : 'queued'} message wasn't sent: ${reason} It's still in the queue.` });
   } finally {
     sending.delete(chatSessionId);
   }
@@ -182,7 +255,11 @@ export async function sendQueuedNow(chatSessionId: string, id: string, actor: Wo
  * It leaves the queue in the same tick it becomes a message, so no screen
  * sees it in both places. Throws the refusal when the chat won't take it.
  */
-async function sendQueued(chat: NonNullable<ReturnType<typeof q.getChatSessionWithExecution>>, message: QueuedMessageRecord): Promise<ChatEventRecord> {
+async function sendQueued(
+  chat: NonNullable<ReturnType<typeof q.getChatSessionWithExecution>>,
+  message: QueuedMessageRecord,
+  options: { sentLater?: boolean } = {},
+): Promise<ChatEventRecord> {
   const sent = q.getChatEventById(message.id);
   if (sent) {
     // Saved already (a restart between the save and leaving the queue): it isn't queued any more.
@@ -204,6 +281,10 @@ async function sendQueued(chat: NonNullable<ReturnType<typeof q.getChatSessionWi
       senderSessionId: null,
       actor: { source: 'human', sessionId: null, apiKeyId: message.apiKeyId ?? null },
       connectedContext: message.appContext ?? null,
+      // Its time came: the transcript says it was sent later, and when it was meant to go.
+      sentLater: options.sentLater && message.sendAt
+        ? { sendAt: message.sendAt, ...(message.automatic && message.limitEventId ? { afterLimit: true } : {}) }
+        : null,
       isExistingRetry: false,
       onSaved: () => {
         q.removeQueuedMessage(chat.id, message.id);

@@ -51,6 +51,7 @@ import type { WorkerEvent } from '@/lib/workers/protocol';
 import { currentRemoteSignal, mirrorSignal } from './remote-live';
 import { settleTurn } from './turns';
 import { drainQueue, lastTurnFinishedNormally, noteTurnEnded } from '@/lib/sessions/message-queue-state';
+import { noteTurnEndedForLimit } from '@/lib/sessions/chat-limit';
 import { recordAgentRequestOutput, queueAgentBlockedUpdates, recordConversationOutput, conversationThreadForSession, queueConversationOutput } from '@/lib/db/queries';
 import { isProgressNote } from '@/lib/executions/progress-note';
 
@@ -174,6 +175,13 @@ export function applyRunnerSignal(
         void settleWorkResultTurn(chatSessionId, signal).catch((error) => console.warn('[results] turn completion failed', error)).finally(() => settleTurn(signal.turnId, signal.ok ? null : signal.error ?? 'The turn failed'));
         // The chat's queue moves on only after a turn that finished normally.
         noteTurnEnded(chatSessionId, signal.ok && !signal.stopped);
+        // A usage limit that stopped the turn starts the chat's wait for its
+        // reset, and a normal finish ends one (docs/send-later.md).
+        try {
+          noteTurnEndedForLimit(chatSessionId, { finished: signal.ok && !signal.stopped, stopped: !!signal.stopped });
+        } catch (error) {
+          console.warn('[limit] could not note the turn for its usage limit:', error);
+        }
         scheduleQueueDrain(chatSessionId);
       });
       return;

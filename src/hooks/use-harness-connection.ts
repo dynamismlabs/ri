@@ -1,6 +1,6 @@
 import type { ProviderId } from '@/lib/harness/options';
 import { trpc, trpcClient } from '@/lib/trpc/client';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 
@@ -75,6 +75,22 @@ export function useHarnessConnection(harness: ProviderId, enabled = true) {
   });
   const connection = useMemo(() => deriveConnection(query.data), [query.data]);
   return { ...query, connection };
+}
+
+/**
+ * Several providers' connections at once, from the same cached reads as
+ * `useHarnessConnection`, in the order given.
+ */
+export function useHarnessConnections(harnesses: readonly ProviderId[], enabled = true): { harness: ProviderId; connection: HarnessConnection }[] {
+  const results = useQueries({
+    queries: harnesses.map((harness) => ({
+      queryKey: KEY(harness),
+      queryFn: () => trpcClient.harness.authPost.mutate({ body: { harness } }),
+      enabled,
+      staleTime: 60_000,
+    })),
+  });
+  return harnesses.map((harness, index) => ({ harness, connection: deriveConnection(results[index]?.data as HarnessAuthApiResponse | undefined) }));
 }
 
 /** Force-refresh a provider's auth read (after the user runs `<provider> login`). */

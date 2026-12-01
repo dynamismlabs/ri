@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { textToDocJSON } from '@/components/chat/editor/history-recall';
+import { LimitSwitchContext } from '@/components/chat-ui/activity/limit-line';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useHomeDocumentScope } from '@/components/home/home-context';
 import { DRAFT_STORAGE_PREFIX, encodeChatDraft, scopedDraftKey } from '@/components/chat/editor/draft-storage';
@@ -136,7 +138,8 @@ export type ExecutionChatState = ReturnType<typeof useExecutionChat>;
 
 type ProviderChoice = {
   harness: HarnessId;
-  model: string;
+  /** Absent: the engine's default model. */
+  model?: string;
   variant?: string;
   effort?: EffortLevel;
   serviceTier?: string;
@@ -217,6 +220,10 @@ export function ExecutionChatColumn({
   // Rendered once the chat's row has loaded.
   const session = chat.session!;
   const sendMessage = useSendMessage(session.id);
+  // The limit line's Switch to: a new chat on that engine here, its box prefilled.
+  const switchEngine = useMemo(() => onSwitchProvider
+    ? (harness: HarnessId, draft: string) => onSwitchProvider({ harness }, { doc: textToDocJSON(draft) })
+    : null, [onSwitchProvider]);
   const interruptSession = useInterruptSession(session.id);
 
   // Voice-sent event ids tracked in client memory for this open session.
@@ -269,13 +276,16 @@ export function ExecutionChatColumn({
             <SyncingPill />
           </div>
         )}
-        <ExecutionTranscript
-          session={session}
-          workspace={workspace}
-          isRunning={isRunning}
-          voiceSentIds={voiceSentIds}
-          scrollClassName={clearBox}
-        />
+        {/* A usage limit's line offers another engine in this folder (docs/send-later.md). */}
+        <LimitSwitchContext.Provider value={switchEngine}>
+          <ExecutionTranscript
+            session={session}
+            workspace={workspace}
+            isRunning={isRunning}
+            voiceSentIds={voiceSentIds}
+            scrollClassName={clearBox}
+          />
+        </LimitSwitchContext.Provider>
         {session.executionId && !isRunning && (
           <div className={clearBox}>
             <ExecutionReviewBar executionId={session.executionId} />

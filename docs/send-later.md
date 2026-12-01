@@ -1,6 +1,6 @@
 # Send later
 
-Status: building (2026-11-30), on branch `send-later`. Extends the message
+Status: built (2026-11-30), on branch `send-later`. Extends the message
 queue (`docs/message-queue.md`) and replaces PR #77 (Schedule resume after a
 rate limit), whose delivery moves onto this. Clickable mockup of the composer
 parts: `personal/send-later-mockup/index.html` on the AI Mac Mini. Its eight
@@ -124,8 +124,10 @@ A scheduled message is a row in `MessageQueueStrip` with `ClockArrowUp` in
 place of `ListEnd` and its time as a small button before Send now. Clicking
 the time opens the picker titled "Change when it sends". Send now, Edit and
 Delete as today. Edit puts the message back in the box and arms the box with
-its time. Order: plain queued messages first, then scheduled ones by time.
-On a narrow strip the time moves under the message text.
+its time. Order, the order they really go: what waits out a usage limit
+first (the plain queue is held until its turn finishes), then plain queued
+messages, then scheduled ones by time. On a narrow strip the time moves
+under the message text.
 
 ### 5. When it goes
 
@@ -169,10 +171,12 @@ chat's current limit it reads, with Claude's 5-hour window as the example:
   say when it resets." with **Pick a time**, which opens the picker and
   queues the Continue at that time (then the checkbox shows).
 - **Reset already passed** with nothing queued: "It reset at 8:00 PM." with
-  **Continue**, which sends "Continue where you left off." now.
+  **Continue**, which sends "Continue where you left off." now. With the
+  Continue still queued but due, the line says "Continuing now".
 - **Long waits offer switching engine.** When the reset is two hours or more
-  away and another engine is signed in, the line also offers **Switch to
-  Codex** (or the other signed-in engine). It starts a new chat on that
+  away (or unknown, with nothing waiting) and another engine is signed in on
+  a subscription, the line also offers **Switch to Codex** (or the other
+  signed-in engine). It starts a new chat on that
   engine in the same folder, as the model menu's switch does, with its box
   prefilled: "Continue the work from the chat "<label>", which Claude's
   limit stopped. Read its recent messages first." The person sends it or
@@ -295,8 +299,8 @@ message's `raw`, lifted onto the DTO. No `chat_events` column changes.
   replacing the generic Continue.
 - `drainMessageQueue` first sends a due scheduled message if the chat is
   quiet, regardless of the pause, then plain rows by today's rule.
-- `rescheduleQueued`, `setLimitAutoContinue` (the checkbox),
-  `continueAfterLimit` (the Continue button), `pickLimitTime`.
+- `rescheduleQueued`, `setChatLimitAutoContinue` (the checkbox, and Pick a
+  time, which passes the time), `continueAfterLimit` (the Continue button).
 - `listQueue` returns `{ messages, limit }`, and the session stream's `queue`
   frame carries both, so every screen sees the same strip, line and box.
 - `chat-limit.ts` is light (queries and the bus only), because `apply.ts`
