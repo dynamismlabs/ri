@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { hot } from '@/lib/_debug/hot-path';
 import type { WorkspaceWithCounts } from '@/db/types';
 import { SessionRow } from './session-row';
+import { GroupedSessionList } from './started-group';
 import { InactiveFold } from './inactive-fold';
 import { useInactivity } from '@/hooks/use-inactivity';
 import { useOpenChatAgentId } from '@/hooks/use-open-chat-agent';
@@ -169,31 +170,31 @@ export function WorkspaceRow({
   const open = () => (opensView ? openAgent(workspace.id) : toggleCollapse());
   const chats = (
     <div className="space-y-0.5">
-      {activeChildren.map((s) => (
+      <GroupedSessionList sessions={activeChildren} workspaceId={workspace.id} renderRow={(s, groupAddress) => (
         <SessionRow
-          key={s.id}
           session={s}
+          groupAddress={groupAddress}
           workspaceIsGit={workspace.isGit}
           onOpenWorkspaceSettings={onOpenSettings}
           onOpenLauncher={onOpenLauncher}
         />
-      ))}
+      )} />
       <InactiveFold
         sectionId={`agent:${workspace.id}`}
         count={inactiveChildren.length}
         className="pl-8"
         selectIds={inactiveChildren.map((s) => s.id)}
       >
-        {inactiveChildren.map((s) => (
+        <GroupedSessionList sessions={inactiveChildren} workspaceId={workspace.id} renderRow={(s, groupAddress) => (
           <SessionRow
-            key={s.id}
             session={s}
+            groupAddress={groupAddress}
             workspaceIsGit={workspace.isGit}
             onOpenWorkspaceSettings={onOpenSettings}
             onOpenLauncher={onOpenLauncher}
             inactive
           />
-        ))}
+        )} />
       </InactiveFold>
     </div>
   );

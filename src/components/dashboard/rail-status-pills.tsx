@@ -23,11 +23,12 @@ import { AgentAttentionRow } from '@/components/workspaces/agent-attention-row';
 import { AgentIcon } from '@/components/agents/agent-icon';
 import { Tip } from '@/components/ui/tip';
 import Link from 'next/link';
-import { ChevronRight, ClipboardCheck, ShieldAlert, Maximize2 } from 'lucide-react';
+import { ClipboardCheck, ShieldAlert, Maximize2 } from 'lucide-react';
 import type { RailResponse } from '@/lib/api/sessions';
 import { BackgroundTasksPill } from './background-tasks-pill';
 import { StatusPill } from './status-pill';
-import { StartedFromLine, StartedMark } from '@/components/workspaces/started-mark';
+import { StartedMark } from '@/components/workspaces/started-mark';
+import { StartedGroupHeading } from '@/components/workspaces/started-group-heading';
 
 // The HUD's compact status overview stays visible regardless of rail collapse.
 // Its popovers and Agent Activity share the same rows. A row opens the chat,
@@ -174,32 +175,16 @@ function PillSessionRow({ session, onPick, showMark = true }: PillSessionRowProp
 }
 
 /**
- * Two or more chats one chat started, in one status list: one row that opens
- * in place (docs/started-chats.md). The list's count still counts each.
+ * Siblings in one status list keep a parent link and a separate disclosure.
+ * The list's count still counts each (docs/started-chats.md).
  */
 function PillStack({ startedBy, rows, onPick }: { startedBy: StartedBy; rows: ActivityItem[]; onPick: () => void }) {
   const [open, setOpen] = useState(false);
   const sessions = rows.flatMap((row) => (row.kind === 'execution' ? [row.session] : []));
-  const first = sessions[0];
-  if (!first) return null;
-  const wsName = first.workspaceName ?? 'No agent';
+  if (!sessions.length) return null;
   return (
     <div className="flex flex-col" data-started-stack={startedBy.address}>
-      <MenuAction density="compact"
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-start gap-1.5 text-left"
-      >
-        <AgentIcon workspace={{ name: wsName, attachments: first.workspaceAttachments, emoji: first.workspaceEmoji, areaId: first.workspaceAreaId }} size="sm" />
-        <div className="flex-1 min-w-0 leading-tight">
-          <div className="flex min-w-0 items-center gap-1">
-            <span className="truncate text-[11.5px] font-medium text-foreground/90">{sessions.length} started chats</span>
-            <ChevronRight size={11} aria-hidden className={cn('flex-shrink-0 text-muted-foreground/60 transition-transform', open && 'rotate-90')} />
-          </div>
-          <StartedFromLine startedBy={startedBy} iconSize={9} className="mt-0.5 text-[10px] text-muted-foreground/70" />
-        </div>
-      </MenuAction>
+      <StartedGroupHeading startedBy={startedBy} count={sessions.length} open={open} onToggle={() => setOpen((v) => !v)} onPick={onPick} />
       {open && (
         <div className="ml-[14px] border-l border-border pl-0.5">
           {sessions.map((session) => <PillSessionRow key={session.id} session={session} onPick={onPick} showMark={false} />)}

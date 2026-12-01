@@ -27,6 +27,7 @@ beforeAll(async () => {
   );
   const fixture = `
     import React, {createContext, useContext, useState} from 'react';
+    import {WorkContext} from '@/contexts/work-context';
     const Context=createContext(null);
     const rows=[
       {id:'older',label:'Older recent chat',startedAt:'2026-10-07T12:00:00Z'},
@@ -51,7 +52,11 @@ beforeAll(async () => {
         openAgent:id=>{record('agent',id);navigate({kind:'agent',id})},
         update:input=>{record('update',input);setState(prev=>({...prev,collapsed:input.collapsed}))},
       };
-      return <Context.Provider value={value}>{children}</Context.Provider>;
+      const activeSessionId=activeView.kind==='execution'?activeView.id:null;
+      return <Context.Provider value={value}><WorkContext
+        navigation={{openAgent:value.openAgent,openExecution:id=>value.setActiveView({kind:'execution',id}),goHome:()=>value.setActiveView({kind:'home'}),openTask:()=>{},openNote:()=>{}}}
+        activity={{activeSessionId,activeExecutionId:activeSessionId,streamingSessionIds:new Set(['latest']),pendingInputSessionIds:new Set(),backgroundSessionIds:new Set(),setActiveExecutionId:()=>{},setSessionStreaming:()=>{}}}
+      >{children}</WorkContext></Context.Provider>;
     }
     export const useFixture=()=>useContext(Context);
     export function useDashboard(){const f=useFixture();return {...f,activeSessionId:f.activeView.kind==='execution'?f.activeView.id:null,

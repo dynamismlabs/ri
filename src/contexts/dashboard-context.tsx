@@ -615,7 +615,19 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     [setActiveView],
   );
   const goHome = useCallback(() => setActiveView(HOME_VIEW), [setActiveView]);
-  const workNavigation = useMemo(() => ({ openExecution, openLinkedChat: (id: string, eventId?: string) => setActiveView(executionView(id, eventId, true)), openAgent, openTask, openNote, goHome, ...(team ? { openCurrentChat: (id: string | null) => id ? openAgent(id) : goHome() } : {}) }), [openExecution, setActiveView, openAgent, openTask, openNote, goHome, team]);
+  const workNavigation = useMemo(() => ({
+    openExecution,
+    openLinkedChat: (id: string, eventId?: string) => setActiveView(executionView(id, eventId, true)),
+    openAgent, openTask, openNote, goHome,
+    openCurrentChat: (id: string | null) => {
+      if (id) openAgent(id);
+      else {
+        goHome();
+        showPanelTab('chat');
+        setMobileTab('chat');
+      }
+    },
+  }), [openExecution, setActiveView, openAgent, openTask, openNote, goHome, showPanelTab]);
   const workActivity = useMemo(() => ({ activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds, setActiveExecutionId, setSessionStreaming }), [activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds, setActiveExecutionId, setSessionStreaming]);
 
   return (
