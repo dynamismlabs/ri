@@ -26,7 +26,7 @@ import { emailDraftFieldsSchema, emailDraftPatchSchema, parseEmailDraft, EmailDr
 import type { EmailDraft } from '@/db/types';
 import { teamContentChanged } from '@/lib/spaces/generation';
 import { tasks, notes, areas, stream, taskCompletions, taskStatusChanges, executionReviews, executionTasks, decks, userState, scratchpad, harnessSettings, harnessModelUsage, harnessOperations, apiKeys, home, devices, deviceGrants, members, teamActivity, teamGrants, teamConnections, sharedOperationReceipts, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks, workspaces, referenceFolders, executions, chatSessions, externalSessionImports, chatEvents, chatRefs, mcpToolResults, triggers, runs, previewTargets, entityVersions, entityLinks, entityProjectionState, notificationChannels, webPushSubscriptions, notificationDeliveries, triagePasses, triageDecisions, streamLinks, skillUsage, hubApps, hubTokens, hubCalls, hubApprovals, appSources, isBackgroundTaskEvent, isAuthRequiredEvent, isConnectionCardEvent, NOTE_KINDS } from '@/lib/db/schema';
-import { decodeBackgroundTaskEvent } from '@/lib/executor/background-task-event';
+import { decodeBackgroundTaskEvent, isSubagentTaskType, SUBAGENT_TASK_TYPES } from '@/lib/executor/background-task-event';
 import { normalizeNoteRow } from '@/lib/notes/kind';
 import { eq, ne, and, or, desc, asc, sql, gt, lt, inArray, notInArray, isNull, isNotNull, notExists, gte, lte, getTableColumns, type SQL } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
@@ -1864,28 +1864,27 @@ export function reviewExecutionOutput(input: ReviewOutputInput): ExecutionReview
   const exec = getDb().select({ id: executions.id }).from(executions).where(eq(executions.id, input.executionId)).get();
   if (!exec) throw new TaskLifecycleError('not_found', `Execution ${input.executionId} not found.`);
 
-  // The output event must actually be a REVIEWABLE output of THIS execution: an
-  // outcome-source event in one of the execution's sessions that is not nested
-  // subagent narration. Otherwise a stale or spoofed id could record a
-  // disposition against another execution's event, a non-output event, or a
-  // subagent's line.
+  // The output event must actually be a REVIEWABLE output of THIS execution:
+  // an event in one of the execution's sessions that the session's outcome
+  // rule counts (isOutcomeEvent). Otherwise a stale or spoofed id could record
+  // a disposition against another execution's event, a non-output event, a
+  // subagent's line, or a finished shell command.
   const sessionIds = executionSessionIds(input.executionId);
   const evt =
     sessionIds.length > 0
       ? getDb()
-          .select({ id: chatEvents.id, sessionId: chatEvents.sessionId, parentCallId: chatEvents.externalParentToolCallId })
+          .select({
+            sessionId: chatEvents.sessionId,
+            source: chatEvents.source,
+            phase: chatEvents.phase,
+            raw: chatEvents.raw,
+            externalParentToolCallId: chatEvents.externalParentToolCallId,
+          })
           .from(chatEvents)
-          .where(
-            and(
-              eq(chatEvents.id, input.outputEventId),
-              inArray(chatEvents.sessionId, sessionIds),
-              inArray(chatEvents.source, [...OUTCOME_SOURCES]),
-              notProgressNoteSql(),
-            ),
-          )
+          .where(and(eq(chatEvents.id, input.outputEventId), inArray(chatEvents.sessionId, sessionIds)))
           .get()
       : undefined;
-  const belongs = !!evt && (!evt.parentCallId || !isSubagentLaunchCall(evt.sessionId, evt.parentCallId));
+  const belongs = !!evt && isOutcomeEvent(evt);
   if (!belongs) {
     throw new TaskLifecycleError(
       'not_found',
@@ -1996,13 +1995,41 @@ function notProgressNoteSql() {
   return or(isNull(chatEvents.phase), ne(chatEvents.phase, PROGRESS_NOTE_PHASE));
 }
 
+/** The subagent-launching tools, as a SQL list. Kept in sync with isSubagentTool. */
+const SUBAGENT_TOOLS_SQL = sql.raw(`('Task', 'Agent', 'spawn_agent')`);
+
+/**
+ * `isSessionSubagentReport` in SQL, for the `chat_events` row of the query it
+ * sits in: true for any row but a background task, and for a background task
+ * only when it is a subagent the session started (not one another subagent
+ * started). Reads `raw` for background task rows alone. The launching call is
+ * found through its tool call id's index, never by reading the session (see
+ * toolCallRow).
+ */
+function sessionSubagentReportSql() {
+  const subagentTypes = sql.join(SUBAGENT_TASK_TYPES.map((type) => sql`${type}`), sql`, `);
+  const launchId = sql`COALESCE(json_extract(${chatEvents.raw}, '$.toolUseId'), json_extract(${chatEvents.raw}, '$.raw.tool_use_id'))`;
+  return sql`(CASE
+    WHEN ${chatEvents.source} <> 'background_task' THEN 1
+    WHEN COALESCE(json_extract(${chatEvents.raw}, '$.taskType'), '') NOT IN (${subagentTypes}) THEN 0
+    ELSE NOT EXISTS (
+      SELECT 1 FROM chat_events launch
+      JOIN chat_events launcher ON launcher.external_tool_call_id = launch.external_parent_tool_call_id
+        AND +launcher.session_id = launch.session_id AND launcher.source = 'tool_call'
+        AND launcher.tool_name IN ${SUBAGENT_TOOLS_SQL}
+      WHERE launch.external_tool_call_id = ${launchId}
+        AND +launch.session_id = ${chatEvents.sessionId} AND launch.source = 'tool_call')
+  END)`;
+}
+
 /**
  * The newest REVIEWABLE output event across an execution's chat sessions. Uses
- * the same predicate as `isOutcomeEvent` at insert time: an outcome-source event
+ * the same rule as `isOutcomeEvent` at insert time: an outcome-source event
  * that is NOT nested subagent narration (a subagent's own text streamed onto the
  * parent session tagged with the launching tool_use id is a nested actor talking
  * to its caller, not the session answering the user, so it can never be the
- * review target). Returns the id and time, or null.
+ * review target), and a background task only as a subagent the session started
+ * reporting back. Returns the id and time, or null.
  */
 function latestReviewableOutputEvent(sessionIds: string[]): { id: string; createdAt: string } | null {
   // One query per session, then the newest by (createdAt, id). An IN list over
@@ -2015,7 +2042,6 @@ function latestReviewableOutputEvent(sessionIds: string[]): { id: string; create
     // The newest outcome event that is NOT nested subagent narration, decided
     // in SQL (a correlated NOT EXISTS against the launching tool_call) so no
     // row cap can let enough nested output hide the real top-level result.
-    // Kept in sync with isSubagentTool.
     const row = getDb()
       .select({ id: chatEvents.id, createdAt: chatEvents.createdAt })
       .from(chatEvents)
@@ -2026,8 +2052,9 @@ function latestReviewableOutputEvent(sessionIds: string[]): { id: string; create
           notProgressNoteSql(),
           or(
             isNull(chatEvents.externalParentToolCallId),
-            sql`NOT EXISTS (SELECT 1 FROM chat_events sub WHERE sub.session_id = ${chatEvents.sessionId} AND sub.external_tool_call_id = ${chatEvents.externalParentToolCallId} AND sub.source = 'tool_call' AND sub.tool_name IN ('Task', 'Agent', 'spawn_agent'))`,
+            sql`NOT EXISTS (SELECT 1 FROM chat_events sub WHERE sub.external_tool_call_id = ${chatEvents.externalParentToolCallId} AND +sub.session_id = ${chatEvents.sessionId} AND sub.source = 'tool_call' AND sub.tool_name IN ${SUBAGENT_TOOLS_SQL})`,
           ),
+          sessionSubagentReportSql(),
         ),
       )
       .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
@@ -10917,10 +10944,17 @@ export function searchChatSessions(opts: {
  * The gate is on the *parent tool*, not on merely having a parent. Claude
  * tags anything nested under any tool call, and in the real corpus a third of
  * tagged rows hang off `Bash`, `Skill`, or `TaskOutput`. A Skill runs as the
- * session — if one ever emits assistant text, or a background task completes
- * inside one, that is the session's output and must still reach the user. For
- * a detached background task the terminal summary is the *only* signal there
- * is, so swallowing it would lose the result outright.
+ * session — if one ever emits assistant text, that is the session's output
+ * and must still reach the user.
+ *
+ * A finished background task is the session's outcome only when it is a
+ * subagent the session started handing its result back
+ * (isSessionSubagentReport). A shell command finishing, or a subagent another
+ * subagent started, reports to the agent and not to you: Claude Code wakes
+ * the agent with it, and the agent's reply is the outcome. Counting them
+ * marked a chat unread every few seconds while its subagents ran commands, a
+ * chat that showed nothing new when opened, and leaving it never read it,
+ * since output had landed during the visit.
  *
  * Activity is deliberately *not* gated this way: subagent progress is real
  * work and should still float the session in sort order. Only the "needs your
@@ -10928,34 +10962,62 @@ export function searchChatSessions(opts: {
  *
  * A progress note is gated the same way, for the same reason: it says what the
  * agent is doing mid-turn, not what it has for you (isProgressNote).
+ *
+ * `latestReviewableOutputEvent` asks the same question in SQL.
  */
-function isOutcomeEvent(input: CreateChatEventInput): boolean {
+export function isOutcomeEvent(input: {
+  sessionId: string;
+  source: string;
+  phase?: string | null;
+  raw?: unknown;
+  externalParentToolCallId?: string | null;
+}): boolean {
   if (!OUTCOME_SOURCES.has(input.source as ChatEventSource)) return false;
   if (isProgressNote(input)) return false;
+  if (input.source === 'background_task' && !isSessionSubagentReport(input.sessionId, input.raw)) return false;
   const parentCallId = input.externalParentToolCallId;
   if (!parentCallId) return true;
   return !isSubagentLaunchCall(input.sessionId, parentCallId);
 }
 
 /**
- * Whether `callId` names a subagent-spawning tool call in this session.
- *
- * One indexed lookup, and only for rows that are both an outcome source and
- * nested — a few per fan-out, not per event.
+ * Whether a finished background task is a subagent handing its result back
+ * to the session: a subagent, launched by the session rather than by another
+ * subagent. Codex names no launching call, so its subagents are the
+ * session's own. Kept in sync with `sessionSubagentReportSql`.
  */
-function isSubagentLaunchCall(sessionId: string, callId: string): boolean {
-  const row = getDb()
-    .select({ toolName: chatEvents.toolName })
+function isSessionSubagentReport(sessionId: string, raw: unknown): boolean {
+  const task = decodeBackgroundTaskEvent(raw);
+  if (!task || !isSubagentTaskType(task.taskType)) return false;
+  if (!task.toolUseId) return true;
+  const launchedFrom = toolCallRow(sessionId, task.toolUseId)?.parentCallId;
+  return !launchedFrom || !isSubagentLaunchCall(sessionId, launchedFrom);
+}
+
+/**
+ * The tool call `callId` names in this session, found through the call id's
+ * own index. With a plain `session_id = ?` SQLite picks a session index
+ * instead (there are no ANALYZE stats) and reads every event of the chat, for
+ * every nested message, so the `+` keeps that column out of the index choice.
+ * Pinned in queries.subagent-outcome.test.ts.
+ */
+function toolCallRow(sessionId: string, callId: string): { toolName: string | null; parentCallId: string | null } | undefined {
+  return getDb()
+    .select({ toolName: chatEvents.toolName, parentCallId: chatEvents.externalParentToolCallId })
     .from(chatEvents)
     .where(
       and(
-        eq(chatEvents.sessionId, sessionId),
         eq(chatEvents.externalToolCallId, callId),
+        sql`+${chatEvents.sessionId} = ${sessionId}`,
         eq(chatEvents.source, 'tool_call'),
       ),
     )
     .get();
-  return isSubagentTool(row?.toolName ?? null);
+}
+
+/** Whether `callId` names a subagent-spawning tool call in this session. */
+function isSubagentLaunchCall(sessionId: string, callId: string): boolean {
+  return isSubagentTool(toolCallRow(sessionId, callId)?.toolName ?? null);
 }
 
 /**

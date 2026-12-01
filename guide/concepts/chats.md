@@ -52,6 +52,8 @@ When a chat ends a turn, it writes one line under its title: what it did and wha
 
 The rail and the top bar sort your chats so you can see at a glance what needs you: **Needs approval**, **Unread**, **Waiting response** and **Working**. A chat counts as read once you engage with it or leave it.
 
+A chat is unread when it has something new for you: a reply, or a subagent it started reporting back. Work it leaves running in the background, like the commands its subagents run, doesn't mark it unread. The chat shows that work as running in the background instead, and its reply once the work is done marks it unread.
+
 ## When a chat finishes work
 
 A chat that finishes something you'll check, use or decide on hands it off to you. That way checking it takes a minute, and you don't have to read back through the chat. The handoff sits under the chat's last message:

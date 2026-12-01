@@ -50,7 +50,7 @@ import { approvalResponseView } from '@/lib/executions/integration-approvals';
 import { computeEditDiff } from '@/lib/executions/edit-diff';
 import { extractPullRequestUrl } from '@/lib/executions/pr-link';
 import { describeToolCall, describeToolResult, fileTargetPath, isSubagentTool, toolDisplayName, type ToolGlyph } from '@/lib/executions/tool-display';
-import { decodeBackgroundTaskEvent } from '@/lib/executor/background-task-event';
+import { decodeBackgroundTaskEvent, isSubagentTaskType } from '@/lib/executor/background-task-event';
 import { DEFAULT_HARNESS, harnessDefinition, isKnownHarnessId, type HarnessId } from '@/lib/harness/registry';
 import { cn } from '@/lib/utils';
 import { useMutation } from '@tanstack/react-query';
@@ -483,9 +483,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       const task = decodeBackgroundTaskEvent(event.raw);
       const taskType = task?.taskType;
       const outcome = backgroundTaskOutcomePresentation(task?.status);
-      const isSubagent = taskType === 'subagent'
-        || taskType === 'local_agent'
-        || taskType === 'remote_agent';
+      const isSubagent = isSubagentTaskType(taskType);
       const label = `${isSubagent ? 'Subagent' : 'Background task'} ${outcome.label}`;
       const summary = task?.summary ?? event.content ?? '';
       const description = task?.description ?? '';
