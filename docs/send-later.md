@@ -1,6 +1,8 @@
 # Send later
 
-Status: built (2026-11-30), on branch `send-later`. Extends the message
+Status: built (2026-11-30), on branch `send-later`. Round 2 (2026-12-01,
+Trey's asks on the first build): Up next, Repeat in the picker, History, and
+the chat's schedule clock removed, all in "Up next and Repeat" below. Extends the message
 queue (`docs/message-queue.md`) and replaces PR #77 (Schedule resume after a
 rate limit), whose delivery moves onto this. Clickable mockup of the composer
 parts: `personal/send-later-mockup/index.html` on the AI Mac Mini. Its eight
@@ -28,6 +30,11 @@ Ways in, with no new permanent button:
    same menu with Send and Send later.
 2. **A Send later row in the + menu,** for people who never right-click.
 3. **The limit line,** automatic, with its checkbox.
+
+The picker starts simple (three times and a box) and goes further only when
+asked: a Repeat row opens repeating presets, then Custom, then the Schedules
+window. Everything a chat will receive, queued, sent later or repeating,
+shows in one **Up next** strip above the box.
 
 ## Why
 
@@ -100,6 +107,11 @@ Times show in the person's time zone. Short in rows (`3:40 PM`,
 `Tomorrow 9:00 AM`, `Mon 9:00 AM`, `Dec 9, 2:00 PM`), and in a sentence
 elsewhere ("today at 3:40 PM", "tomorrow at 9:00 AM", "Monday at 9:00 AM").
 
+Last, a **Repeat** row (icon `Repeat`) wherever a repeat makes sense (the
+send menu and the + menu). See "Up next and Repeat". The box reads typed
+repeats too ("every 2 hours", "weekdays at 9"), so a quick one needs no
+extra step: "↩ to repeat every 2 hours".
+
 **Picking from the send button schedules at once,** like Slack and Gmail:
 the message is written, so the box clears, the row appears in the strip,
 and a toast says "Sends tomorrow at 9:00 AM" with **Undo** (which deletes
@@ -107,9 +119,9 @@ the row and puts the message back in the box, chips and all).
 
 ### 3. The + menu
 
-`ChatAddMenu` gets a **Send later** row (icon `ClockArrowUp`) directly above
-**Schedule this chat** (icon `Clock`, unchanged). Send later is this message,
-once. Schedule this chat repeats. The row shows wherever the queue does
+`ChatAddMenu` gets a **Send later** row (icon `ClockArrowUp`). Round 2
+removed **Schedule this chat** from it: repeating lives in Send later's
+Repeat row. The row shows wherever the queue does
 (`ChatCapabilities.messageQueue !== false`), so not in team chats.
 
 Here the message often isn't written yet, so **picking a time arms the box
@@ -117,8 +129,15 @@ instead of sending:** a band across the top of the message box
 (`data-slot="composer-band"`) says "Sends **tomorrow at 9:00 AM**" with
 **Change** and ×, the send button shows `ClockArrowUp`, and Enter schedules
 it. The armed time is composer state, kept and lost as the draft text is.
+Armed with a repeat, the band says "Repeats every hour" and the button shows
+`Repeat`. Choosing a repeat with an empty box fills in the check-in message
+("Check on progress and keep going. When the work is done, pause this
+schedule."), as the clock's dialog did.
 
-### 4. In the queue strip
+### 4. In the queue strip (Up next)
+
+Round 2 makes this strip Up next. See "Up next and Repeat" for schedule
+rows, the fold and History. Message rows are as below.
 
 A scheduled message is a row in `MessageQueueStrip` with `ClockArrowUp` in
 place of `ListEnd` and its time as a small button before Send now. Clicking
@@ -285,6 +304,100 @@ chips or app context, shows in the Schedules window instead of beside the
 message box, is skipped or coalesced when the chat is busy, and leaves a spent
 trigger row behind. Agents scheduling their own check-ins keep using triggers.
 
+A repeat is different: it fires many times, needs active hours and pausing,
+and is what the scheduler already does well. So a repeating message *is* a
+trigger (`target_kind 'session'`), made from the composer. One-time stays a
+queued message.
+
+## Up next and Repeat (round 2, 2026-12-01)
+
+Trey's asks on the first build: start simple and let it go complex, a long
+queue looks odd, and take the schedule clock out of the chat's top bar.
+
+### Why one strip
+
+A chat had two places saying what it would receive: the queue above the box
+(messages) and the clock at the top (schedules into this chat, mostly made by
+agents: on prod, 119 session triggers, 26 repeating). The clock's chip went
+stale too: a fired one-time trigger stays `enabled` with no `nextRunAt`, so
+it said "Once at …" forever. Both answer the same question, "what is this
+chat going to get, and when?", so they're one list.
+
+### What Up next lists
+
+In send order (`upNextItems`, `src/components/chat-ui/queue/message-queue-strip.tsx`):
+
+1. Messages with no time, and what waits out a usage limit (the limit's
+   Continue, or the person's message in its place).
+2. Everything timed, by time: Send later messages, and this chat's enabled
+   schedules with a `nextRunAt` (repeats, and one-time check-ins an agent
+   set). A one-time trigger that already fired has no `nextRunAt` and leaves
+   the list.
+3. Paused repeats, last, labeled Paused.
+
+Schedules come from `triggers.list({ targetKind: 'session' })`, filtered to
+this chat in the composer. A schedule row shows `Repeat` (or `AlarmClock`
+for one time), its message, and how often it goes ("Every hour, next
+4:00 PM", "Weekdays at 9:00 AM"). A one-time row says "A scheduled
+check-in", since the trigger doesn't record who made it. Controls: the time
+(opens the picker on Repeat, to change how often), Pause or Resume, Edit
+(opens it in the Schedules window) and Delete (Cancel check-in for one
+time).
+
+### The fold
+
+One rule, "later" (`feedback_one_gate_for_hiding`): the first two items show
+(`UP_NEXT_SHOWN = 2`), the rest fold into one line, "3 more later · next at
+4:00 PM, every hour" or "· next after this turn". Opening it shows all, with
+Fold to close. A plain queue of two or fewer looks as it did, with no
+heading. Anything timed, a schedule, a fold or History gives the strip its
+"Up next" heading.
+
+### History
+
+A History toggle in the heading swaps the list for what already arrived by
+time, newest first: messages sent later or after a limit reset
+(`raw.sentLater`), and messages a schedule sent (the `[from trigger NAME
+(ID)]` header, lifted onto the DTO as `fromSchedule` by
+`src/lib/sessions/schedule-message.ts`). **Show** scrolls the transcript to
+the message (`[data-event-id]`). It reads the chat's loaded events on the
+client, so it adds no `chat_events` query. History opens from Up next, so a
+chat with nothing up next has no strip, and the transcript's own captions
+("Sent later, at 9:00 AM", "From a schedule: …") say what came by time.
+
+In the transcript, a schedule's message drops the header and shows "From a
+schedule: NAME" under the bubble, as "Sent later" does.
+
+### Repeat
+
+The picker's Repeat page (`send-later-picker.tsx`, wording and cron in
+`send-later-repeat.ts`):
+
+| Row | Repeat | Reads |
+| --- | --- | --- |
+| Every hour | `every` 3600 s | "Every hour" |
+| Weekday mornings | `0 9 * * 1-5` | "Weekdays at 9:00 AM" |
+| Every Monday | `0 9 * * 1` | "Mondays at 9:00 AM" |
+| Custom | every N minutes or hours, from and until an hour, on chosen days | "Every 2 hours, 9 AM to 6 PM, weekdays" (`0 9-17/2 * * 1-5`) |
+
+Custom that runs all day, every day is a plain `every` interval. Below them,
+**More options in Schedules** opens the Schedules window for anything else
+(a fresh chat each run, a time limit, overlap). Choosing a repeat creates a
+session trigger (`chatRepeatInput`, `src/lib/triggers/chat-schedule.ts`) in
+the person's time zone, named from the message, with a toast "Repeats every
+hour" and Undo (deletes it and puts the text back). A repeat can't carry
+files yet (a trigger's prompt is text), so the composer says so instead of
+dropping them.
+
+### The clock is gone
+
+`ScheduleChatButton` and its dialog are removed from the execution header,
+the agent's main chat and Ri's main chat. Its jobs moved: making a repeat
+(Repeat), seeing and pausing one (Up next), every other option (Schedules
+window). Its squashed "Every" field (`IntervalField` in
+`trigger-schedule-fields.tsx`, the unit select took the row) is fixed for
+the Schedules window, which still uses it.
+
 ## Data and API
 
 ### Schema (one generated migration, `ADD COLUMN` only, no rebuilds)
@@ -356,7 +469,9 @@ action: the agent surface doesn't schedule the person's messages.
 | --- | --- |
 | Send menu, picker, armed band, limited box | `src/components/executions/execution-composer.tsx`, menu and picker in `src/components/chat-ui/queue/` |
 | Routing | `composerSendRoute` gains the limited wait |
-| Strip rows with a time | `src/components/chat-ui/queue/message-queue-strip.tsx` |
+| Up next: rows with a time, schedule rows, fold, History | `src/components/chat-ui/queue/message-queue-strip.tsx` |
+| Repeat presets, Custom, typed repeats, wording | `src/components/chat-ui/queue/send-later-repeat.ts` |
+| A schedule's message in the transcript | `src/lib/sessions/schedule-message.ts`, `src/components/chat-ui/activity/execution-event.tsx` |
 | + menu row | `src/components/chat-ui/add-menu/chat-add-menu.tsx` |
 | Limit line | `src/components/chat-ui/activity/limit-line.tsx`, in place of the plain `rate_limit` row for the current limit |
 | "Sent later" line | the person's message bubble |
@@ -365,10 +480,12 @@ action: the agent surface doesn't schedule the person's messages.
 
 ## Guide
 
-`guide/concepts/chats.md`: Send later after the queue's paragraph, and a
-short "When a usage limit stops a chat" part.
-`guide/concepts/schedules-and-heartbeat.md`: one sentence pointing one-off
-messages to Send later. Website voice: no dashes or semicolons.
+`guide/concepts/chats.md`: Send later after the queue's paragraph, Repeat a
+message, Up next with History, and a short "When a usage limit stops a chat"
+part. `guide/concepts/schedules-and-heartbeat.md`: one sentence pointing
+one-off messages to Send later, and "Schedule a chat to check back" points
+at Send later's Repeat instead of the clock. Website voice: no dashes or
+semicolons.
 
 ## Tests
 
@@ -385,16 +502,20 @@ messages to Send later. Website voice: no dashes or semicolons.
   turn clears the limit and frees the person's message; a deleted row leaves
   nothing in the chat (review R2).
 - Tick, router, composer routing, strip and limit line, gallery states.
+- Round 2: Up next order and fold wording, schedule rows (Pause, Cancel
+  check-in), History's toggle, Repeat presets and Custom's cron and wording,
+  typed repeats, the DTO's `fromSchedule`, and in a browser: Repeat → Every
+  hour and a typed "every 2 hours" each create one session trigger for this
+  chat, and Up next lists only this chat's schedules.
 
 ## Out of scope
 
-- Repeating messages (Schedule this chat), team chats, scheduling into
-  another chat or from the agent surface, notifications when a scheduled
-  message goes.
+- Files on a repeating message, team chats, scheduling into another chat or
+  from the agent surface, notifications when a scheduled message goes.
 - Gemini's known reset (needs the agentex change above).
 
 ## Open questions
 
-1. **At in Schedule this chat:** once Send later exists, a one-time At on a
-   same-chat schedule is a second way to do the same thing. Drop it there
-   (recommended), keeping it for "Start a new chat each time"?
+1. ~~**At in Schedule this chat**~~: settled by round 2. The clock and its
+   dialog are gone. One time is Send later, repeating is Repeat, and a fresh
+   chat each run is the Schedules window.

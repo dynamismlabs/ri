@@ -9,9 +9,10 @@
 
 import { useRef, useState, type ComponentProps, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Clock, ClockArrowUp, FolderPlus, Plug } from 'lucide-react';
+import { ClockArrowUp, FolderPlus, Plug } from 'lucide-react';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/system/popover';
 import { SendLaterPicker } from '@/components/chat-ui/queue/send-later-picker';
+import type { SendLaterChoice } from '@/components/chat-ui/queue/send-later-repeat';
 import { useMessageQueue } from '@/hooks/use-message-queue';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { LinkedFolderDefiner } from '@/components/agents/agent-folders';
@@ -21,25 +22,23 @@ import { usePersonalServices } from '@/components/home/use-personal-services';
 import { AppCompanionRows } from '@/components/apps/app-companion-rows';
 import { ChatAppToolsDialog, ChatAppToolsRow } from '@/components/apps/chat-app-tools';
 import { useSettingsLink } from '@/components/settings/settings-destination';
-import { ScheduleChatDialog } from '@/components/triggers/schedule-chat-button';
 import { DropdownMenuSeparator } from '@/components/system/menu';
 import { useSession } from '@/hooks/use-execution';
 import { useAgentFolders, useMentionAgents, useWorkspace } from '@/hooks/use-workspaces';
-import { canScheduleChat } from '@/lib/triggers/chat-schedule';
 import { trpc } from '@/lib/trpc/client';
 import { AddMenuRow, ComposerAddMenu } from './composer-add-menu';
 import { ComposerMentionRows } from './composer-mention-rows';
 
-type Opened = 'schedule' | 'folder' | 'apps' | null;
+type Opened = 'folder' | 'apps' | null;
 
 export function ChatAddMenu({ sessionId, onSendLater, ...menu }: Omit<ComponentProps<typeof ComposerAddMenu>, 'children' | 'mentions' | 'afterCloseRef'> & {
   sessionId: string;
   /**
-   * Send later (docs/send-later.md): the time picked from the row's picker.
-   * The composer then sends the message it holds at that time. Without it,
-   * the row doesn't show.
+   * Send later (docs/send-later.md): the time, or the repeat, picked from
+   * the row's picker. The composer then sends the message it holds that way.
+   * Without it, the row doesn't show.
    */
-  onSendLater?: (at: Date) => void;
+  onSendLater?: (choice: SendLaterChoice) => void;
 }) {
   const [opened, setOpened] = useState<Opened>(null);
   const [pickingTime, setPickingTime] = useState(false);
@@ -67,12 +66,15 @@ export function ChatAddMenu({ sessionId, onSendLater, ...menu }: Omit<ComponentP
             autoFocus={!touch}
             onPick={(at) => {
               setPickingTime(false);
-              onSendLater?.(at);
+              onSendLater?.({ kind: 'once', at });
+            }}
+            onRepeat={(repeat) => {
+              setPickingTime(false);
+              onSendLater?.({ kind: 'repeat', repeat });
             }}
           />
         </PopoverContent>
       </Popover>
-      <ScheduleChatDialog sessionId={sessionId} open={opened === 'schedule'} onOpenChange={(open) => setOpened(open ? 'schedule' : null)} />
       {opened === 'folder' && <LinkFolderDialog sessionId={sessionId} onClose={() => setOpened(null)} />}
       <ChatAppToolsDialog chatId={sessionId} open={opened === 'apps'} onOpenChange={(open) => setOpened(open ? 'apps' : null)} />
     </>
@@ -112,7 +114,6 @@ function ChatRows({ sessionId, onOpen, onSendLater }: {
     <>
       <DropdownMenuSeparator />
       {onSendLater && <AddMenuRow icon={ClockArrowUp} onSelect={onSendLater}>Send later</AddMenuRow>}
-      {canScheduleChat(chat) && <AddMenuRow icon={Clock} onSelect={() => onOpen('schedule')}>Schedule this chat</AddMenuRow>}
       {folderAgentId && <AddMenuRow icon={FolderPlus} onSelect={() => onOpen('folder')}>Link a folder</AddMenuRow>}
       <ChatAppToolsRow chatId={chat.id} onOpen={() => onOpen('apps')} />
       <AppCompanionRows chatId={chat.id} />

@@ -35,6 +35,7 @@ import type { ChatEventRecord } from '@/db/types';
 import { decodeBackgroundTaskEvent } from '@/lib/executor/background-task-event';
 import { MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
 import { isChatRateLimitFailure } from '@/lib/harness/rate-limit-failure';
+import { scheduleOrigin } from '@/lib/sessions/schedule-message';
 import { decodeChatMessageReceipt } from '@/lib/sessions/chat-message';
 
 export type ChatEventDTO = Serialize<Omit<ChatEventRecord, 'raw'> & {
@@ -46,6 +47,8 @@ export type ChatEventDTO = Serialize<Omit<ChatEventRecord, 'raw'> & {
   sentLaterAt?: string;
   /** It was the Continue Ri queued for a usage limit's reset. */
   sentAfterLimit?: true;
+  /** A schedule sent it (its `[from trigger …]` header): which one. */
+  fromSchedule?: { name: string; triggerId: string };
   /** Provider payload, present only when it is actually decodable. */
   raw: ChatEventRecord['raw'] | null;
   /** `raw.subtype`, lifted so the transcript never needs the full object. */
@@ -76,6 +79,7 @@ export function toChatEventDTO(row: ChatEventRecord): ChatEventDTO {
     ...(isChatRateLimitFailure(row) ? { limitFailure: true as const } : {}),
     ...(str(sentLater?.sendAt) ? { sentLaterAt: str(sentLater!.sendAt)! } : {}),
     ...(str(sentLater?.sendAt) && sentLater?.afterLimit === true ? { sentAfterLimit: true as const } : {}),
+    ...(row.source === 'user' && scheduleOrigin(row.content) ? { fromSchedule: scheduleOrigin(row.content)! } : {}),
     // Background tasks and device continuations retain their existing payloads.
     raw: decodeBackgroundTaskEvent(row.raw) || row.source === 'continuation' ? row.raw
       : raw?.agentCoordination && typeof raw.agentCoordination === 'object' ? { agentCoordination: raw.agentCoordination }

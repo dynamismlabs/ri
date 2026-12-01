@@ -80,9 +80,23 @@ Sometimes a message is ready before it should go: check CI in an hour, write the
 
 Right-click the send button, or press and hold it on a phone, and choose **Send later**. While a chat is working, hover the send button to see it with **Queue** and **Send now**. You can also open **+** and choose **Send later** before you write. A strip on top of the message box then says when it will go.
 
-Pick a time from the list, or type one, like "4pm", "tomorrow 8am" or "in 2 hours". The message waits in the queue above the message box with its time. Click the time to move it, or use **Send now**, **Edit** or **Delete** as with any queued message.
+Pick a time from the list, or type one, like "4pm", "tomorrow 8am" or "in 2 hours". The message waits above the message box with its time. Click the time to move it, or use **Send now**, **Edit** or **Delete** as with any queued message.
 
 When its time comes, it goes as soon as the chat is free. It doesn't cut into a turn that's under way, and it doesn't wait on a stopped turn, since you chose its time. If your computer was asleep, it goes when the computer wakes, and says it was late.
+
+### Repeat a message
+
+To send the same message on a schedule, choose **Repeat** at the bottom of Send later. Pick **Every hour**, **Weekday mornings** or **Every Monday**, or open **Custom** to choose how often, between which hours and on which days. You can type a repeat too, like "every 2 hours" or "weekdays at 9". It's how a chat checks back on its own work: "Check on progress and keep going. When the work is done, pause this schedule."
+
+Each time it goes, the message arrives marked with the schedule that sent it. For anything Repeat doesn't cover, like a fresh chat on every run, choose **More options in Schedules**. A repeating message can't carry files yet.
+
+### Up next
+
+Everything a chat is going to receive shows above the message box, in the order it goes. That's queued messages, messages you sent later, the Continue after a usage limit, and schedules that send into this chat, including the ones your agents set up to check back. The next two show, and the rest fold into one line that says how many more there are and when the next one goes.
+
+On a repeat's row you can change how often it goes, pause it, open it in Schedules or delete it.
+
+**History** lists what already arrived by time, newest first. **Show** scrolls the chat to that message.
 
 ## When a usage limit stops a chat
 
@@ -112,4 +126,4 @@ Archiving a chat in a git repo removes its worktree. Work that's committed stays
 
 Archived chats stay searchable with **Search chats** in the rail. Open one again and it picks up where it left off, with its worktree back on its branch where possible.
 
-To have a chat check back on its own work later, use the clock at the top of the chat. See [Schedules and heartbeat](/docs/concepts/schedules-and-heartbeat).
+To have a chat check back on its own work later, use [Repeat](/docs/concepts/chats#repeat-a-message) in Send later. See [Schedules and heartbeat](/docs/concepts/schedules-and-heartbeat).

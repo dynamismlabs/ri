@@ -49,7 +49,6 @@ import { LocationMenu, MoveActions } from './transfer/location-menu';
 import { Tip } from '@/components/ui/tip';
 import { CoordinationSettings } from '@/components/chat-ui/coordination/controls';
 import { ExecutionResultsShortcut } from '@/components/results/execution-results-shortcut';
-import { ScheduleChatButton } from '@/components/triggers/schedule-chat-button';
 import { WorkbenchToggles } from './workbench/workbench-toggles';
 
 interface ExecutionHeaderProps {
@@ -361,7 +360,6 @@ export function ExecutionHeader({
           </div>
         </div>
 
-        <ScheduleChatButton sessionId={session.id} compact size="touch" />
         {session.executionId && <ExecutionResultsShortcut size="touch" executionId={session.executionId} />}
         {onOpenTools && (
           <Button
@@ -422,7 +420,6 @@ export function ExecutionHeader({
 
         <span className="flex-1" />
 
-        <ScheduleChatButton sessionId={session.id} />
         {session.executionId && <ExecutionResultsShortcut executionId={session.executionId} />}
 
         {workbench && (

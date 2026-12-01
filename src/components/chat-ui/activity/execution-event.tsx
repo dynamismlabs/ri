@@ -81,8 +81,10 @@ import {
 	Terminal,
 	Wrench,
 	XCircle,
-	ClockArrowUp
+	ClockArrowUp,
+	Repeat
 } from 'lucide-react';
+import { withoutScheduleHeader } from '@/lib/sessions/schedule-message';
 import { clockTime, whenShort } from '@/components/chat-ui/queue/send-later-time';
 import { useMemo, useState, type ReactNode } from 'react';
 import { backgroundTaskOutcomePresentation } from './background-task-presentation';
@@ -200,7 +202,8 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       if (metadata?.checkIn && sourceId) return <CheckInOrigin sessionId={sourceId} at={metadata.checkIn.at ?? event.createdAt} />;
       const origin = metadata ? { body: metadata.content ?? event.content ?? '', originalRequest: metadata.originalRequest ?? null, label: metadata.senderKind === 'human' ? 'Shared by you' : metadata.senderKind === 'system' ? 'Ri coordination update' : metadata.kind === 'request' ? 'Request from' : metadata.kind === 'answer' ? 'Answer from' : 'Message from' }
         : event.senderSessionId ? agentMessagePresentation(event.content ?? '', event.senderSessionId) : null;
-      const content = displaySkillReferences(origin?.body ?? event.content ?? '');
+      // A schedule's message reads as the message, with the schedule named under it.
+      const content = displaySkillReferences(origin?.body ?? (event.fromSchedule ? withoutScheduleHeader(event.content ?? '') : event.content ?? ''));
       // A result another chat returned: archive that chat right here, once read.
       const returned = origin ? returnedChatOf(event) : null;
       const segments = parseEntitySegments(content);
@@ -236,6 +239,12 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
           {metadata?.deliveryId && sessionId && <IncomingDeliveryStatus sessionId={sessionId} deliveryId={metadata.deliveryId} />}
           {voiceSent && <VoiceSentBadge />}
           {event.sentLaterAt && <SentLaterLine sendAt={event.sentLaterAt} sentAt={event.createdAt} afterLimit={event.sentAfterLimit === true} />}
+          {event.fromSchedule && !origin && (
+            <div className="self-end mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
+              <Repeat size={10} aria-hidden />
+              <span>From a schedule: {event.fromSchedule.name}</span>
+            </div>
+          )}
           <PreparationStatus event={event} />
           {isFailed && sessionId && (
             <FailedSendBadge sessionId={sessionId} eventId={event.id} error={clientStatus?.error} />

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ChatCapabilities } from '@/components/chat-ui/chat-capabilities';
 import { ChatAddMenu } from './chat-add-menu';
+import type { SendLaterChoice } from '@/components/chat-ui/queue/send-later-repeat';
 
 const h = vi.hoisted(() => ({
   chat: null as Record<string, unknown> | null,
@@ -30,7 +31,6 @@ vi.mock('@/components/home/use-personal-services', () => ({ usePersonalServices:
 vi.mock('@/components/apps/app-companion-rows', () => ({ AppCompanionRows: () => createElement('button', null, 'Example app') }));
 vi.mock('@/components/apps/chat-app-tools', () => ({ ChatAppToolsRow: () => null, ChatAppToolsDialog: () => null }));
 vi.mock('@/components/settings/settings-destination', () => ({ useSettingsLink: () => h.plugins }));
-vi.mock('@/components/triggers/schedule-chat-button', () => ({ ScheduleChatDialog: () => null }));
 vi.mock('@/hooks/use-execution', () => ({ useSession: () => ({ data: h.chat }) }));
 vi.mock('@/hooks/use-message-queue', () => ({ useMessageQueue: () => ({ data: undefined }) }));
 vi.mock('@/hooks/use-workspaces', () => ({
@@ -39,7 +39,7 @@ vi.mock('@/hooks/use-workspaces', () => ({
   useMentionAgents: (enabled: boolean) => enabled ? h.agents : [],
 }));
 
-const render = (coordination = true, onSendLater?: (at: Date) => void) => renderToStaticMarkup(createElement(
+const render = (coordination = true, onSendLater?: (choice: SendLaterChoice) => void) => renderToStaticMarkup(createElement(
   ChatCapabilities.Provider,
   { value: { deliveryReceipts: true, prepareResults: true, coordination } },
   createElement(ChatAddMenu, {
@@ -65,7 +65,7 @@ beforeEach(() => {
 
 it('offers everything an agent chat can do', () => {
   const html = render();
-  for (const row of ['Tasks', 'Notes', 'Agents', 'Connectors', 'Example app', 'Schedule this chat', 'Link a folder', 'Add plugins']) expect(html).toContain(row);
+  for (const row of ['Tasks', 'Notes', 'Agents', 'Connectors', 'Example app', 'Link a folder', 'Add plugins']) expect(html).toContain(row);
 });
 
 it('leaves mode changes to the mode chip', () => {
@@ -94,9 +94,6 @@ it('leaves out a row with nothing behind it', () => {
   // The main chat has no agent to link a folder to.
   h.chat = { ...h.chat, workspaceId: null };
   expect(render()).not.toContain('Link a folder');
-  // Setup and review chats aren’t scheduled.
-  h.chat = { ...h.chat, type: 'content' };
-  expect(render()).not.toContain('Schedule this chat');
   h.plugins = null;
   expect(render()).not.toContain('Add plugins');
 });
@@ -106,20 +103,19 @@ it('keeps personal rows out of a team Home', () => {
   const html = render();
   expect(html).not.toContain('Link a folder');
   expect(html).not.toContain('Add plugins');
-  expect(html).toContain('Schedule this chat');
 });
 
 it('still names what can be mentioned before the chat has loaded', () => {
   h.chat = null;
   const html = render();
   expect(html).toContain('Tasks');
-  expect(html).not.toContain('Schedule this chat');
+  expect(html).not.toContain('Link a folder');
 });
 
-it('offers Send later beside Schedule this chat, where the composer can send later', () => {
+it('offers Send later, once or on repeat, where the composer can send later, and no separate schedule row', () => {
   expect(render()).not.toContain('Send later');
   const html = render(true, () => {});
   expect(html).toContain('Send later');
-  // Send later is this message, once. Schedule this chat repeats, so it follows.
-  expect(html.indexOf('Send later')).toBeLessThan(html.indexOf('Schedule this chat'));
+  // Repeat lives inside Send later's picker now (docs/send-later.md).
+  expect(html).not.toContain('Schedule this chat');
 });

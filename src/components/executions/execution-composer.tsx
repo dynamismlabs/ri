@@ -18,7 +18,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ClockArrowUp, Mic, Square, Loader2, Check, X } from 'lucide-react';
+import { ClockArrowUp, Mic, Repeat, Square, Loader2, Check, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
@@ -89,7 +89,13 @@ import { useChatCapabilities } from '@/components/chat-ui/chat-capabilities';
 import { AppContextStrip } from '@/components/chat-ui/references/app-context-strip';
 import { useAppPromptPicker } from '@/components/chat-ui/app-prompts/use-app-prompt-picker';
 import { useConnectedContextGroups } from '@/hooks/use-connected-context';
-import { MessageQueueStrip } from '@/components/chat-ui/queue/message-queue-strip';
+import { MessageQueueStrip, queuedMessagePreview, type UpNextHistoryItem, type UpNextSchedule } from '@/components/chat-ui/queue/message-queue-strip';
+import { describeRepeat, type RepeatChoice, type SendLaterChoice } from '@/components/chat-ui/queue/send-later-repeat';
+import { useCreateTrigger, useDeleteTrigger, useTriggers, useUpdateTrigger } from '@/hooks/use-triggers';
+import { chatRepeatInput, CHECK_IN_MESSAGE } from '@/lib/triggers/chat-schedule';
+import { openSchedulesWindow } from '@/lib/client/schedules-window';
+import { withoutScheduleHeader } from '@/lib/sessions/schedule-message';
+import { apiErrorText } from '@/lib/api/client';
 import { appendDraft, composerSendRoute, limitPlaceholder, queuePlaceholder } from './composer-send-route';
 import { ComposerSendControl } from './composer-send-control';
 import { engineName, whenSentence } from '@/components/chat-ui/queue/send-later-time';
@@ -283,10 +289,39 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // Send later from the + menu: the time the next message goes at, shown
     // as a band over the box until it's sent or set aside.
     // Kept with the chat it was set in, so it never follows the box to another chat.
-    const [armed, setArmed] = useState<{ sessionId: string; at: string } | null>(null);
-    const armedAt = armed && armed.sessionId === sessionId ? armed.at : null;
-    const setArmedAt = useCallback((at: string | null) => setArmed(at ? { sessionId, at } : null), [sessionId]);
+    const [armed, setArmed] = useState<{ sessionId: string; choice: SendLaterChoice } | null>(null);
+    const armedChoice = armed && armed.sessionId === sessionId ? armed.choice : null;
+    const armedAt = armedChoice?.kind === 'once' ? armedChoice.at.toISOString() : null;
+    const armedRepeat = armedChoice?.kind === 'repeat' ? armedChoice.repeat : null;
+    const setArmedChoice = useCallback((choice: SendLaterChoice | null) => setArmed(choice ? { sessionId, choice } : null), [sessionId]);
+    const setArmedAt = useCallback((at: string | null) => setArmedChoice(at ? { kind: 'once', at: new Date(at) } : null), [setArmedChoice]);
     const [changingArmedAt, setChangingArmedAt] = useState(false);
+
+    // Up next (docs/send-later.md): the schedules that send into this chat,
+    // beside the queue, and what already arrived by time, for History.
+    const { data: chatSchedules } = useTriggers({ targetKind: 'session' }, queueAvailable);
+    const upNextSchedules = useMemo<UpNextSchedule[]>(() => (chatSchedules ?? [])
+      .filter((trigger) => trigger.targetSessionId === sessionId && (trigger.kind === 'at' || trigger.kind === 'every' || trigger.kind === 'cron'))
+      .map((trigger) => ({
+        id: trigger.id,
+        prompt: trigger.prompt,
+        kind: trigger.kind as UpNextSchedule['kind'],
+        intervalSeconds: trigger.intervalSeconds ?? null,
+        cronExpression: trigger.cronExpression ?? null,
+        timezone: trigger.timezone ?? null,
+        nextRunAt: trigger.nextRunAt ?? null,
+        enabled: trigger.enabled,
+      })), [chatSchedules, sessionId]);
+    const createTrigger = useCreateTrigger();
+    const updateTrigger = useUpdateTrigger();
+    const deleteTrigger = useDeleteTrigger();
+    const scheduleFailed = useCallback((error: unknown) => {
+      toast.error("Couldn't change that schedule", { description: apiErrorText(error) });
+    }, []);
+    /** History's Show: bring the message into view in the transcript. */
+    const showTranscriptEvent = useCallback((eventId: string) => {
+      document.querySelector(`[data-event-id="${CSS.escape(eventId)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, []);
     // Send now goes into the turn under way only where the harness takes
     // messages mid-turn. Elsewhere it stops the turn first.
     const takesMessagesMidTurn = harnessDefinition(harness ?? DEFAULT_HARNESS).maximumCapabilities.concurrentSend;
@@ -449,6 +484,18 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       () => buildRecallHistory(sessionEvents ?? []),
       [sessionEvents],
     );
+    // Up next's History: what already arrived by time (sent later, the
+    // limit's Continue, a schedule's message), newest first, from the
+    // transcript already loaded.
+    const upNextHistory = useMemo<UpNextHistoryItem[]>(() => (sessionEvents ?? [])
+      .filter((event) => event.source === 'user' && (event.sentLaterAt || event.fromSchedule))
+      .map((event) => ({
+        eventId: event.id,
+        text: queuedMessagePreview(event.fromSchedule ? withoutScheduleHeader(event.content ?? '') : event.content ?? '', event.attachments ?? []) || 'Message',
+        how: event.sentAfterLimit ? 'limit' as const : event.fromSchedule ? 'schedule' as const : 'later' as const,
+        at: event.createdAt,
+      }))
+      .reverse(), [sessionEvents]);
 
     // The chip shows the explicit user selection, never what last ran. Claude
     // tier aliases (`opus`/`sonnet`/`haiku`/`fable`) stay generic because the precise
@@ -586,7 +633,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const handleSend = useCallback(
       async (
         override?: { text: string; attachments: Attachment[] },
-        opts?: { viaVoice?: boolean; mode?: 'auto' | 'queue' | 'now'; sendAt?: string },
+        opts?: { viaVoice?: boolean; mode?: 'auto' | 'queue' | 'now'; sendAt?: string; repeat?: RepeatChoice },
       ) => {
         const editor = editorRef.current;
         const out = override ??
@@ -624,6 +671,47 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           editor.clear();
           editor.focus();
           setHasContent(false);
+        }
+
+        // Repeat: picked from the send button's menu, or set from the + menu.
+        // It becomes a schedule that sends this message into this chat.
+        const repeat = queueAvailable && sessionId ? opts?.repeat ?? (opts?.sendAt ? undefined : armedRepeat ?? undefined) : undefined;
+        if (repeat) {
+          const restore = () => {
+            if (!snapshot) return;
+            editor?.restore(snapshot);
+            setHasContent(true);
+          };
+          if (out.attachments.length > 0) {
+            restore();
+            toast.error("A repeating message can't carry files yet", { description: 'Send the files once, then repeat the words.' });
+            return;
+          }
+          const wasArmedRepeat = !opts?.repeat;
+          setSending(true);
+          try {
+            const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+            const { trigger } = await createTrigger.mutateAsync(chatRepeatInput(sessionId, text, repeat, zone));
+            if (wasArmedRepeat) setArmedChoice(null);
+            toast(`Repeats ${describeRepeat(repeat).toLowerCase()}`, {
+              description: 'It shows in Up next above the message box.',
+              action: {
+                label: 'Undo',
+                onClick: () => deleteTrigger.mutate(trigger.id, {
+                  onSuccess: () => {
+                    restore();
+                    if (wasArmedRepeat) setArmedChoice({ kind: 'repeat', repeat });
+                  },
+                }),
+              },
+            });
+          } catch (error) {
+            restore();
+            toast.error("Couldn't set that to repeat", { description: apiErrorText(error) });
+          } finally {
+            setSending(false);
+          }
+          return;
         }
 
         // Send later: picked from the send button's menu, or set from the + menu.
@@ -705,7 +793,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           setSending(false);
         }
       },
-      [sending, disabled, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, armedAt, setArmedAt, removeQueued],
+      [sending, disabled, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**
@@ -838,6 +926,20 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
             onEdit={(message) => void editQueued(message as QueuedMessage)}
             onDelete={(message) => removeQueued.mutate(message as QueuedMessage)}
             onReschedule={(message, at) => rescheduleQueued.mutate({ message: message as QueuedMessage, sendAt: at.toISOString() })}
+            schedules={upNextSchedules}
+            history={upNextHistory}
+            onPauseSchedule={(schedule, pause) => updateTrigger.mutate({ id: schedule.id, enabled: !pause }, { onError: scheduleFailed })}
+            onRepeatSchedule={(schedule, repeat) => updateTrigger.mutate({
+              id: schedule.id,
+              kind: repeat.kind,
+              intervalSeconds: repeat.kind === 'every' ? repeat.intervalSeconds : null,
+              cronExpression: repeat.kind === 'cron' ? repeat.cronExpression : null,
+              timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+            }, { onError: scheduleFailed })}
+            onMoveCheckIn={(schedule, at) => updateTrigger.mutate({ id: schedule.id, runAt: at.toISOString() }, { onError: scheduleFailed })}
+            onEditSchedule={(schedule) => openSchedulesWindow({ triggerId: schedule.id })}
+            onDeleteSchedule={(schedule) => deleteTrigger.mutate(schedule.id, { onError: scheduleFailed })}
+            onShowHistory={showTranscriptEvent}
             limit={limited ? chatLimit : null}
           />
         )}
@@ -849,11 +951,15 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               {externalConversation.team && ' Visible to the Ri team.'}
             </p>}
             <CoordinationControls sessionId={sessionId} />
-            {armedAt && (
-              // Send later from the + menu: the next message goes at this time.
+            {armedChoice && (
+              // Send later from the + menu: the next message goes at this time, or on repeat.
               <div data-slot="composer-band" className="flex items-center gap-2">
-                <ClockArrowUp size={13} aria-hidden className="shrink-0" />
-                <span className="min-w-0 flex-1 truncate">Sends <span className="font-medium text-foreground">{whenSentence(armedAt)}</span></span>
+                {armedRepeat ? <Repeat size={13} aria-hidden className="shrink-0" /> : <ClockArrowUp size={13} aria-hidden className="shrink-0" />}
+                <span className="min-w-0 flex-1 truncate">
+                  {armedRepeat
+                    ? <>Repeats <span className="font-medium text-foreground">{describeRepeat(armedRepeat).toLowerCase()}</span></>
+                    : <>Sends <span className="font-medium text-foreground">{whenSentence(armedAt!)}</span></>}
+                </span>
                 <Popover open={changingArmedAt} onOpenChange={setChangingArmedAt}>
                   <PopoverTrigger asChild>
                     <Button type="button" size="xs" variant="ghost">Change</Button>
@@ -863,9 +969,15 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                       limit={limited ? chatLimit : null}
                       touch={touchFirst}
                       autoFocus={!touchFirst}
+                      startOn={armedRepeat ? 'repeat' : 'once'}
                       onPick={(at) => {
                         setChangingArmedAt(false);
                         setArmedAt(at.toISOString());
+                        editorRef.current?.focus();
+                      }}
+                      onRepeat={(repeat) => {
+                        setChangingArmedAt(false);
+                        setArmedChoice({ kind: 'repeat', repeat });
                         editorRef.current?.focus();
                       }}
                     />
@@ -936,7 +1048,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                 <ChatInputEditor
                   sourceChatId={sessionId ?? undefined}
                   ref={editorRef}
-                  placeholder={armedAt
+                  placeholder={armedRepeat
+                    ? `Write the message to send ${describeRepeat(armedRepeat).toLowerCase()}`
+                    : armedAt
                     ? `Write the message to send ${whenSentence(armedAt)}`
                     : limited && !isRunning && chatLimit
                       ? limitPlaceholder(engineName(chatLimit.harness), chatLimit.resetAt ?? limitWaitUntil!)
@@ -1009,9 +1123,15 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   {/* ─── Left: add · mode ─────────────────── */}
                   <ChatAddMenu
                     sessionId={sessionId}
-                    onSendLater={queueAvailable ? (at) => {
-                      setArmedAt(at.toISOString());
-                      editorRef.current?.focus();
+                    onSendLater={queueAvailable ? (choice) => {
+                      setArmedChoice(choice);
+                      const editor = editorRef.current;
+                      // A repeat with nothing written yet starts from the usual check-in.
+                      if (choice.kind === 'repeat' && editor && !hasContent) {
+                        editor.insertTextAtCursor(CHECK_IN_MESSAGE);
+                        setHasContent(true);
+                      }
+                      editor?.focus();
                     } : undefined}
                     editor={editorRef}
                     onPick={(file) => {
@@ -1135,20 +1255,20 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                       <Square size={10} className="fill-current" />
                     )}
                   </IconButton>
-              ) : !voiceActive && armedAt ? (
-                  // Set from the + menu: the button schedules for the band's time.
+              ) : !voiceActive && armedChoice ? (
+                  // Set from the + menu: the button schedules for the band's time, or sets the repeat.
                   <IconButton
                     type="button"
                     onClick={() => handleSend()}
                     disabled={!canSend}
-                    label={`Schedule for ${whenSentence(armedAt)}`}
-                    tooltip={hasPendingUploads ? 'Waiting for upload to finish…' : `Sends ${whenSentence(armedAt)}`}
+                    label={armedRepeat ? `Repeat ${describeRepeat(armedRepeat).toLowerCase()}` : `Schedule for ${whenSentence(armedAt!)}`}
+                    tooltip={hasPendingUploads ? 'Waiting for upload to finish…' : armedRepeat ? `Repeats ${describeRepeat(armedRepeat).toLowerCase()}` : `Sends ${whenSentence(armedAt!)}`}
                     shortcut={hasPendingUploads ? undefined : touchFirst ? HOTKEYS.sendMessageAnywhere.label : HOTKEYS.sendMessage.label}
                     variant="primary"
                     tone="working"
                     size={touchFirst ? "touch" : "sm"}
                   >
-                    {sending ? <Loader2 size={13} className="animate-spin" /> : <ClockArrowUp size={13} />}
+                    {sending ? <Loader2 size={13} className="animate-spin" /> : armedRepeat ? <Repeat size={13} /> : <ClockArrowUp size={13} />}
                   </IconButton>
               ) : !voiceActive ? (
                   <ComposerSendControl
@@ -1161,7 +1281,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     limit={limited ? chatLimit : null}
                     waitUntil={limitWaitUntil}
                     onSend={(mode) => handleSend(undefined, { mode })}
-                    onSendLater={queueAvailable ? (at) => handleSend(undefined, { sendAt: at.toISOString() }) : undefined}
+                    onSendLater={queueAvailable ? (choice) => handleSend(undefined, choice.kind === 'once' ? { sendAt: choice.at.toISOString() } : { repeat: choice.repeat }) : undefined}
                   />
               ) : null}
             </>}</ComposerControls>

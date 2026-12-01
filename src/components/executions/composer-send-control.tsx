@@ -23,6 +23,7 @@ import { Tip } from '@/components/ui/tip';
 import { SendLaterPicker } from '@/components/chat-ui/queue/send-later-picker';
 import { sendNowHint } from '@/components/chat-ui/queue/message-queue-strip';
 import { whenAt } from '@/components/chat-ui/queue/send-later-time';
+import type { SendLaterChoice } from '@/components/chat-ui/queue/send-later-repeat';
 import { HOTKEYS } from '@/constants/commands';
 import type { HarnessId } from '@/lib/harness/registry';
 
@@ -55,8 +56,8 @@ export function ComposerSendControl({
   /** When a waiting chat's queued message goes. */
   waitUntil?: string | null;
   onSend: (mode: 'auto' | 'queue' | 'now') => void;
-  /** Send later. Without it the menu has no Send later, and an idle button has no menu. */
-  onSendLater?: (at: Date) => void;
+  /** Send later, once or on repeat. Without it the menu has no Send later, and an idle button has no menu. */
+  onSendLater?: (choice: SendLaterChoice) => void;
 }) {
   const [page, setPage] = useState<Page | null>(null);
   const [hovering, setHovering] = useState(false);
@@ -205,7 +206,11 @@ export function ComposerSendControl({
             onBack={() => setPage('menu')}
             onPick={(at) => {
               close();
-              onSendLater?.(at);
+              onSendLater?.({ kind: 'once', at });
+            }}
+            onRepeat={(repeat) => {
+              close();
+              onSendLater?.({ kind: 'repeat', repeat });
             }}
           />
         ) : (

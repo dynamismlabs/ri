@@ -42,12 +42,12 @@ beforeAll(async () => {
 
 afterAll(async () => { await fixture?.close(); });
 
-interface Home { adds: Record<string, unknown>[]; removes: Record<string, unknown>[] }
+interface Home { adds: Record<string, unknown>[]; removes: Record<string, unknown>[]; schedules: Record<string, unknown>[] }
 
 /** Open the composer with the home's queue procedures answered, recording what was asked. */
-async function open(options: { harness: string; running: boolean; queued?: unknown[]; limit?: unknown }): Promise<{ page: Page; home: Home }> {
+async function open(options: { harness: string; running: boolean; queued?: unknown[]; limit?: unknown; triggers?: unknown[] }): Promise<{ page: Page; home: Home }> {
   const page = await fixture.browser.newPage({ viewport: { width: 1000, height: 700 } });
-  const home: Home = { adds: [], removes: [] };
+  const home: Home = { adds: [], removes: [], schedules: [] };
   const body = (request: Request) => JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
   await page.route('**/api/trpc/messageQueue.add**', async (route) => {
     const input = body(route.request());
@@ -59,6 +59,15 @@ async function open(options: { harness: string; running: boolean; queued?: unkno
     home.removes.push(input);
     const message = (options.queued as { id: string }[] | undefined)?.find((item) => item.id === input.id) ?? null;
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: message } }) });
+  });
+  // Schedules that send into chats, for Up next, and Repeat's new one.
+  await page.route('**/api/trpc/triggers.list**', async (route) => {
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: options.triggers ?? [] } }) });
+  });
+  await page.route('**/api/trpc/triggers.create**', async (route) => {
+    const input = (body(route.request()) as { body: Record<string, unknown> }).body;
+    home.schedules.push(input);
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: { id: 'new-trigger', enabled: true, nextRunAt: null, ...input } } }) });
   });
   const queued = encodeURIComponent(JSON.stringify(options.queued ?? []));
   const limit = encodeURIComponent(JSON.stringify(options.limit ?? null));
@@ -235,5 +244,56 @@ it('waits out a usage limit like a working chat: the box says when it resets, En
     await page.keyboard.press(modEnter);
     await expect.poll(() => sends(page)).toEqual(['try it now']);
     expect(home.adds).toHaveLength(1);
+  } finally { await page.close(); }
+});
+
+// Repeat and Up next (docs/send-later.md).
+
+it('repeats a message from Send later: a schedule that sends into this chat', async () => {
+  const { page, home } = await open({ harness: 'claude', running: false });
+  try {
+    await type(page, 'check on the deploy and keep going');
+    await page.getByRole('button', { name: 'Send message' }).click({ button: 'right' });
+    await page.getByRole('button', { name: /^Send later/ }).click();
+    await page.getByRole('button', { name: /^Repeat/ }).click();
+    await page.getByRole('button', { name: /^Every hour/ }).click();
+    await expect.poll(() => home.schedules.length).toBe(1);
+    expect(home.schedules[0]).toMatchObject({
+      prompt: 'check on the deploy and keep going', targetKind: 'session', targetSessionId: 'chat-queue',
+      kind: 'every', intervalSeconds: 3600, cronExpression: null, runAt: null,
+    });
+    expect(home.schedules[0]!.timezone).toEqual(expect.any(String));
+    // Nothing sent now, nothing queued, and the box is empty.
+    expect(await sends(page)).toEqual([]);
+    expect(home.adds).toEqual([]);
+    await expect.poll(() => page.locator('.ProseMirror').textContent()).toBe('');
+  } finally { await page.close(); }
+});
+
+it('reads "every 2 hours" typed in the picker as a repeat', async () => {
+  const { page, home } = await open({ harness: 'claude', running: false });
+  try {
+    await type(page, 'look for new review comments');
+    await page.getByRole('button', { name: 'Send message' }).click({ button: 'right' });
+    await page.getByRole('button', { name: /^Send later/ }).click();
+    await page.getByLabel('Type a time').fill('every 2 hours');
+    await expect.poll(() => page.locator('[data-slot="send-later-picker"] [role="status"]').textContent()).toContain('to repeat every 2 hours');
+    await page.getByLabel('Type a time').press('Enter');
+    await expect.poll(() => home.schedules.length).toBe(1);
+    expect(home.schedules[0]).toMatchObject({ kind: 'every', intervalSeconds: 7200 });
+  } finally { await page.close(); }
+});
+
+it("lists this chat's schedules in Up next, and only this chat's", async () => {
+  const next = new Date(Date.now() + 40 * 60_000).toISOString();
+  const trigger = (id: string, chat: string, prompt: string) => ({ id, name: prompt, prompt, targetKind: 'session', targetSessionId: chat, kind: 'every', intervalSeconds: 3600, cronExpression: null, runAt: null, timezone: null, nextRunAt: next, enabled: true });
+  const { page } = await open({ harness: 'claude', running: false, triggers: [trigger('mine', 'chat-queue', 'Check on progress'), trigger('theirs', 'another-chat', 'Not this one')] });
+  try {
+    const strip = page.locator('[data-slot="message-queue"]');
+    await strip.waitFor();
+    await expect.poll(() => strip.textContent()).toContain('Check on progress');
+    expect(await strip.textContent()).toContain('Every hour, next');
+    expect(await strip.textContent()).not.toContain('Not this one');
+    expect(await strip.getByRole('button', { name: 'Pause' }).count()).toBe(1);
   } finally { await page.close(); }
 });

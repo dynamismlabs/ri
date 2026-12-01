@@ -203,7 +203,7 @@ export function ChatTranscript({ session, events: rawEvents, isLoading, clientSt
           const event = node.event;
           const idx = eventIndex.get(event.id) ?? -1;
           return (
-            <div key={event.id}>
+            <div key={event.id} data-event-id={event.id}>
               {eventHeader?.(event)}
               {event.limitFailure ? <LimitLine event={event} /> : <ExecutionEvent
               event={event}

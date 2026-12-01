@@ -240,8 +240,9 @@ function IntervalField({ seconds, onChange }: { seconds: number; onChange: (seco
           setUnit(next);
           onChange(Math.max(1, Math.round(seconds / unit)) * next);
         }}
-        controlClassName="block w-full"
-        className="w-auto"
+        // A fixed width: with "w-full" the select took the whole row and
+        // squashed the number beside it to a sliver.
+        className="w-28 shrink-0"
       >
         {units.map((u) => (
           <option key={u.label} value={u.seconds}>
