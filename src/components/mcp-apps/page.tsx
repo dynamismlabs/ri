@@ -58,7 +58,9 @@ export function ConnectedAppPage({serverId, navigate, resultId, screenId, launch
     navigate(`${page}?screen=${encodeURIComponent(captureId)}${link ? `&path=${encodeURIComponent(link)}` : ''}`, {replace: true});
     void queryClient.invalidateQueries({queryKey: trpc.connectedApps.catalog.queryKey()});
   }, [navigate, page, queryClient]);
-  const screen = useScreenLaunch(app, onScreen);
+  // A launch asked for in the URL (Open, the flyout, ⌘K) fills the window with its progress from the
+  // first render, rather than showing the page until the request starts.
+  const screen = useScreenLaunch(app, onScreen, !!launch && !screenId);
   // A click on the flyout row, ⌘K or a deep link is the person asking to open it, once per request.
   const handled = useRef<string | null>(null);
   useEffect(() => { if (!launch) handled.current = null; }, [launch]);
@@ -193,7 +195,7 @@ function NoScreen({serverId, navigate, loading, error}: {serverId: string; navig
   };
   let body: React.ReactNode;
   if (error) body = <p role="alert" className="text-destructive">{error}</p>;
-  else if (loading || apps.isPending) body = <p role="status" className="text-muted-foreground">Loading app…</p>;
+  else if (loading || apps.isPending) body = <p role="status" className="flex items-center gap-2 text-muted-foreground"><Loader2 size={14} className="animate-spin"/>Loading app…</p>;
   else if (personal && place && place.status !== 'connected') body = <>
     <h1 className="text-lg font-semibold">{place.label} isn’t allowed in {personal.name} yet</h1>
     <p className="text-muted-foreground">{place.status === 'unavailable' && place.error ? `${place.error} ` : ''}Allow {place.label} in {personal.name} to open it here and use it in chat.</p>
@@ -341,6 +343,8 @@ function TryInChat({app}: {app: App}) {
 
 type ScreenState =
   | {kind: 'idle'}
+  /** Asked for in the URL, before the request starts (the app may still be loading). */
+  | {kind: 'pending'}
   | {kind: 'opening'; entry: Entrypoint}
   | {kind: 'approval'; entry: Entrypoint; viewId: string; invocationId: string; ids: string[]; preview?: unknown; deepLink?: string}
   | {kind: 'error'; entry?: Entrypoint; message: string};
@@ -351,11 +355,13 @@ type ScreenLaunch = ReturnType<typeof useScreenLaunch>;
  * ordinary approval gate. Leaving cancels an unanswered launch. A failure shows
  * as it is, and trying again is a new request rather than a replay.
  */
-function useScreenLaunch(app: App | undefined, onScreen: (captureId: string, deepLink?: string | null) => void) {
-  const [state, setState] = useState<ScreenState>({kind: 'idle'});
+function useScreenLaunch(app: App | undefined, onScreen: (captureId: string, deepLink?: string | null) => void, pending = false) {
+  const [state, setState] = useState<ScreenState>(pending ? {kind: 'pending'} : {kind: 'idle'});
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
   const active = useRef<{viewId: string; invocationId: string} | null>(null);
+  // Each open, and each time the person leaves, starts a new attempt. An answer for an earlier one is dropped.
+  const attempt = useRef(0);
   const serverId = app?.id;
   useEffect(() => {
     alive.current = true;
@@ -366,8 +372,9 @@ function useScreenLaunch(app: App | undefined, onScreen: (captureId: string, dee
   }, []);
   const launch = useCallback(async (entry: Entrypoint, request: {viewId: string; invocationId: string}, link?: string) => {
     active.current = request;
+    const mine = attempt.current;
     const result = await trpcClient.connectedApps.launch.mutate({viewId: request.viewId});
-    if (!alive.current) return;
+    if (!alive.current || attempt.current !== mine) return;
     if (result.kind === 'approval') { setState({kind: 'approval', entry, viewId: result.viewId, invocationId: request.invocationId, ids: result.ids, preview: result.preview, deepLink: link}); return; }
     active.current = null;
     setState({kind: 'idle'});
@@ -375,16 +382,20 @@ function useScreenLaunch(app: App | undefined, onScreen: (captureId: string, dee
   }, [onScreen]);
   const open = useCallback(async (entry: Entrypoint, options: {deepLink?: string; fresh?: boolean} = {}) => {
     if (!serverId) return;
+    const mine = ++attempt.current;
+    const current = () => alive.current && attempt.current === mine;
     setBusy(true);
+    // Say it's opening now. Asking the app can take a while when it's starting up.
+    setState({kind: 'opening', entry});
     try {
       const prepared = await trpcClient.connectedApps.prepare.mutate({serverId, name: entry.name, ...(options.deepLink ? {deepLink: options.deepLink} : {}), ...(options.fresh ? {fresh: true} : {})});
       // The screen is already open: return to it, with the deep link if any, rather than calling the entrypoint again.
-      if (prepared.kind === 'open') { if (alive.current) { setState({kind: 'idle'}); onScreen(prepared.captureId, prepared.deepLink); } return; }
-      setState({kind: 'opening', entry});
+      if (prepared.kind === 'open') { if (current()) { setState({kind: 'idle'}); onScreen(prepared.captureId, prepared.deepLink); } return; }
       const request = {viewId: prepared.viewId, invocationId: prepared.invocationId};
-      if (!alive.current) { await trpcClient.connectedApps.cancel.mutate(request); return; }
+      // Left (or gone) while the app answered: don't open it after all.
+      if (!current()) { await trpcClient.connectedApps.cancel.mutate(request); return; }
       await launch(entry, request, options.deepLink);
-    } catch (e) { if (alive.current) { active.current = null; setState({kind: 'error', entry, message: e instanceof Error ? e.message : 'The app could not open'}); } }
+    } catch (e) { if (current()) { active.current = null; setState({kind: 'error', entry, message: e instanceof Error ? e.message : 'The app could not open'}); } }
     finally { if (alive.current) setBusy(false); }
   }, [serverId, launch, onScreen]);
   const decide = useCallback(async (approve: boolean) => {
@@ -404,6 +415,7 @@ function useScreenLaunch(app: App | undefined, onScreen: (captureId: string, dee
     finally { if (alive.current) setBusy(false); }
   }, [state, busy, launch]);
   const reset = useCallback(() => {
+    attempt.current++;
     if (active.current) void trpcClient.connectedApps.cancel.mutate(active.current).catch(() => {});
     active.current = null; setState({kind: 'idle'});
   }, []);
@@ -411,12 +423,35 @@ function useScreenLaunch(app: App | undefined, onScreen: (captureId: string, dee
   return {state, busy, open, decide, reset, fail};
 }
 
+/** Opening, and after a while that it's still going, with a way back. Mounted as opening starts, so each attempt starts the wait over. */
+function Opening({name, onBack}: {name: string; onBack: () => void}) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_OPEN_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return <div className="space-y-3">
+    <p role="status" className="flex items-center justify-center gap-2 text-muted-foreground"><Loader2 size={14} className="animate-spin"/>Opening {name}…</p>
+    {slow && <>
+      <p className="text-muted-foreground">Still opening. {name} may be starting up, which can take a minute.</p>
+      <Button
+        onClick={onBack}
+        variant="ghost"
+        size="sm"
+      >Back to {name}</Button>
+    </>}
+  </div>;
+}
+
 /** What fills the screen while it opens: progress, the approval it needs, or why it could not open. */
+/** How long opening may take before the screen says it's still going and offers a way back. */
+const SLOW_OPEN_MS = 6000;
+
 function ScreenStatus({app, screen, onBack}: {app: App; screen: ScreenLaunch; onBack: () => void}) {
   const {state, busy} = screen;
   return <div className="flex flex-1 items-center justify-center p-8">
     <div className="w-full max-w-md space-y-4 text-center text-sm">
-      {state.kind === 'opening' && <p role="status" className="flex items-center justify-center gap-2 text-muted-foreground"><Loader2 size={14} className="animate-spin"/>Opening {app.toolkitName}…</p>}
+      {(state.kind === 'opening' || state.kind === 'pending') && <Opening name={app.toolkitName} onBack={onBack}/>}
       {state.kind === 'approval' && <div role="group" aria-label={`Allow ${app.toolkitName} to open`} className="space-y-3 rounded-xl bg-amber-500/10 p-4 text-left">
         <p>Allow {app.toolkitName} to open {state.entry.title}?</p>
         {state.preview != null && <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(state.preview, null, 2)}</pre>}
