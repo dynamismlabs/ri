@@ -226,8 +226,12 @@ function DateGroups({
                 // you are. That doesn't change what this browser keeps open.
                 open={openGroups.has(entry.key) || entry.children.some((c) => c.id === activeSessionId)}
                 onToggle={() => toggleGroup(entry.key)}
-                onOpenWorkspaceSettings={onOpenWorkspaceSettings}
-                onOpenLauncher={openLauncher}
+                renderRow={(session, groupAddress) => <HistoryRow
+                  session={session}
+                  groupAddress={groupAddress}
+                  onOpenWorkspaceSettings={onOpenWorkspaceSettings}
+                  onOpenLauncher={openLauncher}
+                />}
               />
             ))}
           </div>

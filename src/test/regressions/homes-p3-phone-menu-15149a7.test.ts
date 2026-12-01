@@ -34,6 +34,7 @@ it('returns focus and pointer input after selecting or dismissing the agent devi
     export const useDefaultSelection=()=>({harness:'codex',model:'fixture-model',variant:null,effort:null});
     export const useOptionalHomeContext=()=>null;
     export const useCoordinatorName=()=>'Ri';
+    export const useCoordinatorIdentity=()=>({name:'Ri',emoji:null,imageUrl:null,color:null});
     export const useWorkNavigation=()=>({openAgent:(id,tab)=>record('open',tab),openExecution:()=>{}});
     export const useWorkActivity=()=>({activeSessionId:null,streamingSessionIds:new Set(),backgroundSessionIds:new Set(),pendingInputSessionIds:new Set()});
     export const useDashboard=()=>({streamingSessionIds:new Set(),pendingInputSessionIds:new Set(),setActiveView:()=>{},setMobileTab:()=>{},openAgent:(id,tab)=>record('open',tab)});

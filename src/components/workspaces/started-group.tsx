@@ -10,7 +10,7 @@ import { isSessionUnread } from '@/lib/utils/session-sort';
 import { entryNewest, groupRecentSessions, startedByTitle, type StartedBy } from '@/lib/sessions/started-by';
 import { cn } from '@/lib/utils';
 import { CoordinatorAvatar } from '@/components/shared/coordinator-mark';
-import { HistoryRow, sessionRankedAt, WorkspaceAvatar } from './history-row';
+import { WorkspaceAvatar } from './workspace-avatar';
 import { StartedDisclosure } from './started-group-heading';
 import { useOpenStartedParent } from './started-mark';
 import { useOpenStartedGroups } from '@/lib/client/started-folds';
@@ -104,7 +104,7 @@ function StarterRow({ startedBy, newest, touch }: { startedBy: StartedBy; newest
       <span className="min-w-0 flex-1 leading-tight">
         <span className="flex items-baseline gap-1.5">
           <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-foreground/90">{title}</span>
-          <span className="flex-shrink-0 text-[9px] text-muted-foreground/60">{formatCompactRelative(sessionRankedAt(newest))}</span>
+          <span className="flex-shrink-0 text-[9px] text-muted-foreground/60">{formatCompactRelative(newest.lastActivityAt ?? newest.lastOutcomeEventAt ?? newest.startedAt)}</span>
         </span>
         <span className="mt-0.5 block truncate text-[9.5px] text-muted-foreground/70">{startedBy.kind === 'home' ? 'Main chat' : startedBy.workspaceName}</span>
       </span>
@@ -120,8 +120,6 @@ export function RecentGroup({
   newest,
   open,
   onToggle,
-  onOpenWorkspaceSettings,
-  onOpenLauncher,
   renderRow,
   touch,
 }: {
@@ -131,19 +129,16 @@ export function RecentGroup({
   newest: RailSession;
   open: boolean;
   onToggle: () => void;
-  onOpenWorkspaceSettings?: (workspaceId: string) => void;
-  onOpenLauncher?: (workspaceId: string) => void;
-  renderRow?: (session: RailSession, groupAddress?: string) => ReactNode;
+  renderRow: (session: RailSession, groupAddress?: string) => ReactNode;
   touch?: boolean;
 }) {
   const { pendingInputSessionIds, streamingSessionIds } = useWorkActivity();
   const counts = startedGroupCounts(childSessions, pendingInputSessionIds, streamingSessionIds);
   const title = startedByTitle(startedBy, useCoordinatorName());
-  const row = renderRow ?? ((session: RailSession, groupAddress?: string) => <HistoryRow session={session} groupAddress={groupAddress} onOpenWorkspaceSettings={onOpenWorkspaceSettings} onOpenLauncher={onOpenLauncher} />);
   return (
     <div className="flex flex-col" data-started-group={startedBy.address}>
       {parent ? (
-        row(parent)
+        renderRow(parent)
       ) : (
         <StarterRow startedBy={startedBy} newest={newest} touch={touch} />
       )}
@@ -158,7 +153,7 @@ export function RecentGroup({
       />
       {open && (
         <div className="mb-1 ml-[18px] mt-0.5 border-l border-border pl-1">
-          {childSessions.map((s) => <div key={s.id}>{row(s, startedBy.address)}</div>)}
+          {childSessions.map((s) => <div key={s.id}>{renderRow(s, startedBy.address)}</div>)}
         </div>
       )}
     </div>
