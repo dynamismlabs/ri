@@ -13499,7 +13499,7 @@ export function listRemovedAppSources(): AppSourceRecord[] {
   return getDb().select().from(appSources).where(isNotNull(appSources.removedAt)).orderBy(desc(appSources.removedAt)).all();
 }
 
-export function updateAppSource(id: string, patch: Partial<Pick<AppSourceRecord, 'name' | 'folder' | 'gitUrl' | 'notes' | 'personalAppId' | 'url' | 'changeFolder' | 'changeBranch' | 'catalogVersion' | 'catalogCommit' | 'removedAt'>>): AppSourceRecord | undefined {
+export function updateAppSource(id: string, patch: Partial<Pick<AppSourceRecord, 'name' | 'folder' | 'gitUrl' | 'notes' | 'personalAppId' | 'url' | 'changeFolder' | 'changeBranch' | 'changeUpdateCommit' | 'catalogVersion' | 'catalogCommit' | 'removedAt'>>): AppSourceRecord | undefined {
   return getDb().update(appSources).set({ ...patch, updatedAt: new Date().toISOString() }).where(eq(appSources.id, id)).returning().get();
 }
 

@@ -162,18 +162,39 @@ async function addOnce(entry: CatalogEntry, request?: RequestLike, returnTo?: st
 export type CatalogUpdate =
   /** Already at the catalog's version, or the running app already includes it. */
   | { mode: 'current'; version: string }
-  /** The person never changed the app: the kit switches straight to the new version. */
+  /**
+   * The kit switches to the new version: straight to it when the person never changed the app, or to
+   * Ri's merge of it with their changes when the two don't conflict.
+   */
   | { mode: 'switch'; version: string; job: AppJob }
-  /** The person changed it: a change is open, and the builder merges the update there first. */
+  /**
+   * The update conflicts with the person's changes: a change is open, the builder merges it there,
+   * and Ri applies it once the builder's turn finishes with the merge committed (update-apply.ts).
+   */
   | { mode: 'merge'; version: string; commit: string; source: AppSourceRecord; message: string };
 
-/** What the builder is asked to do when the person changed an app the catalog updated. */
+/** What the builder is asked to do when the update conflicts with the person's own changes. */
 export function mergeRequest(entry: Pick<CatalogEntry, 'name' | 'version'>, commit: string, previous: string | null): string {
   return [
-    `${entry.name} has an update in Ri's catalog: ${entry.version}${previous ? `, after ${previous}` : ''}. This app has changes of the person's own, so merge the update into this change first.`,
+    `${entry.name} has an update in Ri's catalog: ${entry.version}${previous ? `, after ${previous}` : ''}. It conflicts with changes of the person's own, so merge it into this change.`,
     `It's already fetched. Run git merge ${commit} here. Keep both the person's changes and the update. Where they conflict, keep what the person meant and take everything else from the update.`,
-    'Then run the checks, commit the merge, and tell me what changed and anything you had to decide. The person applies the change when they are ready.',
+    "Then run the checks and commit the merge. The person already asked for this update, so Ri applies it as soon as you finish, through the kit's checks. Don't install or switch it yourself. Tell me what changed and anything you had to decide.",
   ].join('\n\n');
+}
+
+/**
+ * Merge the update into the change's working copy. The commit it made, or null when it conflicts,
+ * in which case the working copy is left as it was.
+ */
+async function mergeUpdate(change: AppSourceRecord, entry: Pick<CatalogEntry, 'name' | 'version'>, commit: string, tools: Tools): Promise<string | null> {
+  const folder = change.changeFolder!;
+  await ensureCommitIdentity(folder, tools);
+  try { await git(folder, ['merge', '--no-edit', '-m', `Merge ${entry.name} ${entry.version} from Ri's catalog`, commit], tools); }
+  catch {
+    try { await git(folder, ['merge', '--abort'], tools); } catch { /* Nothing to abort. */ }
+    return null;
+  }
+  return (await git(folder, ['rev-parse', 'HEAD'], tools)).stdout.trim();
 }
 
 /** Whether `commit` includes `target`. */
@@ -203,7 +224,12 @@ export async function updateCatalogApp(sourceId: string): Promise<CatalogUpdate>
     // The person never changed the app: straight to the new version.
     if (head === source.catalogCommit) return { mode: 'switch', version: entry.version, job: switchTo(source, commit) };
   }
-  const changing = await startChange(source.id);
+  // The person changed it. The update goes into a change either way, recorded so that once it's
+  // merged Ri applies it (update-apply.ts): they already asked. Without conflicts there's nothing for
+  // the builder to decide, so Ri merges and the kit's change checks the merge and switches to it.
+  const changing = updateAppSource((await startChange(source.id)).id, { changeUpdateCommit: commit })!;
+  const merged = await mergeUpdate(changing, entry, commit, tools);
+  if (merged) return { mode: 'switch', version: entry.version, job: switchTo(changing, merged) };
   return { mode: 'merge', version: entry.version, commit, source: changing, message: mergeRequest(entry, commit, source.catalogVersion) };
 }
 

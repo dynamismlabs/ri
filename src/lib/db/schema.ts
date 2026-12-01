@@ -844,6 +844,12 @@ export const appSources = sqliteTable('app_sources', {
   /** A change in progress: its working copy and branch. */
   changeFolder: text(),
   changeBranch: text(),
+  /**
+   * A change Update opened to merge a catalog version into the person's own changes: that version's
+   * commit. The person already asked for the update, so Ri applies the change by itself once the
+   * builder's commit includes it (src/lib/apps/update-apply.ts).
+   */
+  changeUpdateCommit: text(),
   /** An app added from Ri's catalog (src/lib/apps/catalog.json): its entry's ID. */
   catalogId: text(),
   /** The catalog version the app includes, and the upstream commit it resolved to. */
