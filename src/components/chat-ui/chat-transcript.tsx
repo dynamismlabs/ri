@@ -29,7 +29,7 @@ import { ActivityGroup } from '@/components/chat-ui/activity/activity-group';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
 import { TurnFilesFooter } from '@/components/chat-ui/artifacts/file-chip';
 import { ThinkingState } from '@/components/executions/thinking-state';
-import { buildTranscriptNodes, handoffOfferEventId, handoffPlacements } from '@/components/chat-ui/activity/transcript-grouping';
+import { buildTranscriptNodes, handoffPlacements } from '@/components/chat-ui/activity/transcript-grouping';
 
 // Layout effect that no-ops to a passive effect during SSR — the
 // transcript is a client component but still renders once on the server,
@@ -124,7 +124,6 @@ export function ChatTranscript({ session, events: rawEvents, isLoading, clientSt
 
   // Each handoff card's fold, summary and next step depend on what came after it.
   const placements = useMemo(() => handoffPlacements(renderEvents, isRunning), [renderEvents, isRunning]);
-  const offerHandoffId = useMemo(() => handoffOfferEventId(renderEvents, isRunning), [renderEvents, isRunning]);
 
   // Index lookups for per-event flags (auth banner actionability, last row).
   const eventIndex = useMemo(() => {
@@ -230,7 +229,6 @@ export function ChatTranscript({ session, events: rawEvents, isLoading, clientSt
               clientStatus={clientStatus[event.id]}
               approvalGroup={approvalGroups.get(event.id)}
               handoff={placements.get(event.id)}
-              offerHandoff={event.id === offerHandoffId}
             />
               {eventFooter?.(event)}
             </div>

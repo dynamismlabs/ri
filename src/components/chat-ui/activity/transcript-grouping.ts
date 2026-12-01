@@ -233,23 +233,6 @@ export function handoffPlacements(events: ChatEventRecord[], isRunning: boolean)
 }
 
 /**
- * The message under which to offer "Prepare handoff": the final answer of the
- * chat's last turn, once it's done, when that turn did work (it called tools)
- * and saved no handoff. One place in the chat at most, so it never sits under
- * every message.
- */
-export function handoffOfferEventId(events: ChatEventRecord[], isRunning: boolean): string | null {
-  if (isRunning) return null;
-  const turns = turnsOf(events);
-  const last = turns.at(-1);
-  if (!last || last.start + last.events.length !== events.length) return null;
-  if (last.events.some((event) => event.source === 'work_result')) return null;
-  if (!last.events.some((event) => event.source === 'tool_call')) return null;
-  const answer = last.events.findLast(isAnswer);
-  return answer?.content?.trim() ? answer.id : null;
-}
-
-/**
  * Build the render list. In `full` density every event is its own node.
  * In `condensed`, completed turns collapse per the model above. Handoffs move
  * to the end of their turn in both.

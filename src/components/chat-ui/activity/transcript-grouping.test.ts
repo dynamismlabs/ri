@@ -1,7 +1,7 @@
 import type { ChatEventRecord } from '@/lib/api/dto/records';
 import { describe, expect, it } from 'vitest';
 
-import { buildTranscriptNodes, formatSpan, handoffOfferEventId, handoffPlacements, placeHandoffsLast, summarizeCounts, type TranscriptNode } from './transcript-grouping';
+import { buildTranscriptNodes, formatSpan, handoffPlacements, placeHandoffsLast, summarizeCounts, type TranscriptNode } from './transcript-grouping';
 
 let seq = 0;
 function ev(source: string, extra: Partial<ChatEventRecord> = {}): ChatEventRecord {
@@ -296,15 +296,5 @@ describe('handoffs in the transcript', () => {
     expect(done.get(progressOnly.id)).toEqual({ replaced: false, actionable: true, summarized: false });
     // While its turn still runs, the next step waits.
     expect(handoffPlacements(events, true).get(progressOnly.id)?.actionable).toBe(false);
-  });
-
-  it('offers Prepare handoff once, under the last answer of a finished turn that did work without one', () => {
-    const answer = ev('agent', { content: 'Opened PR #85.' });
-    const worked = [ev('user'), ev('tool_call'), ev('tool_result'), answer];
-    expect(handoffOfferEventId(worked, false)).toBe(answer.id);
-    expect(handoffOfferEventId(worked, true)).toBeNull();
-    expect(handoffOfferEventId([...worked, handoff('r1')], false)).toBeNull();
-    expect(handoffOfferEventId([ev('user'), ev('agent', { content: 'Just an answer.' })], false)).toBeNull();
-    expect(handoffOfferEventId([...worked, ev('user')], false)).toBeNull();
   });
 });

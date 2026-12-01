@@ -65,7 +65,7 @@ A chat that finishes something you'll check, use or decide on hands it off to yo
 
 Findings and research come the same way: the verdict first, then how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
 
-If a chat finishes work without a handoff, click **Prepare handoff** under its last message to ask for one. A handoff's menu opens it on a page of its own, and **Review with AI** has another agent check the work. A handoff never merges, ships or completes anything by itself.
+If a chat finishes work without a handoff, ask it for one in the chat. A handoff's menu opens it on a page of its own, and **Review with AI** has another agent check the work. A handoff never merges, ships or completes anything by itself.
 
 Handoffs and AI review are on by default. Turn them off in **Settings**, under **General**.
 

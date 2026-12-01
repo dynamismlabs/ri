@@ -43,18 +43,6 @@ function showError(error: unknown) {
   toast.error(apiErrorText(error));
 }
 
-export function usePrepareHandoff() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: workResultsApi.prepare,
-    onError: showError,
-    onSettled: (_data, _error, input) => {
-      void qc.invalidateQueries({ queryKey: ['session', input.sourceChatSessionId] });
-      void qc.invalidateQueries({ queryKey: ['results'] });
-    },
-  });
-}
-
 export function useRetryResultFeedback(id: string) {
   const qc = useQueryClient();
   return useMutation({

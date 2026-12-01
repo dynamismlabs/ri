@@ -133,5 +133,5 @@ function ReviewDetails({ review: snapshot }: { review: AiReviewDetail }) {
 function ReviewerActivity({ activity, loading }: { activity?: WorkResultReviewActivity; loading: boolean }) {
   if (loading) return <p className="text-muted-foreground">Loading available activity...</p>;
   if (!activity?.activityAvailable || !activity.events.length) return <p className="text-muted-foreground">{activity?.limitation ?? 'Activity is unavailable or has been pruned. The saved review remains readable.'}</p>;
-  return <Card padding="md" className="max-h-96 space-y-3 overflow-y-auto">{activity.events.map((event) => <ExecutionEvent key={event.id} event={event} sessionId={activity.session?.id} handoffActions={false} />)}</Card>;
+  return <Card padding="md" className="max-h-96 space-y-3 overflow-y-auto">{activity.events.map((event) => <ExecutionEvent key={event.id} event={event} sessionId={activity.session?.id} />)}</Card>;
 }

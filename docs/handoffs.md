@@ -40,7 +40,7 @@ The person reviews the work, not the report. The report is the shortest path to 
 
 **One current handoff per chat.** A handoff saved with `supersedes_id` records it on its chat event (`raw.supersedesId`), so the transcript folds the replaced one to a line before any card loads. Older events without that field fold once their saved successor is known.
 
-**Prepare handoff** appears at most once in a chat: under the last answer of a finished turn that called tools and saved no handoff (`handoffOfferEventId`). Save as handoff is gone from the UI.
+**No buttons under messages.** Save as handoff and Prepare handoff are gone. The owner couldn't tell when to use either one, so nobody else would. Agents hand off on their own, and when one doesn't, the person asks for it in the chat like anything else.
 
 **What agents are told** lives in `src/lib/work-results/instructions.ts`. Every turn carries a short rule. `get_handoff_context` returns the method: spend agent effort to make the check cheap, run the work and give a local address and, when `beamd` is installed, a Beamd link, capture screenshots (the agent browser can't open local addresses, so use the Beamd link or the agent's own browser tooling), write the steps and be honest about what wasn't checked.
 
@@ -48,7 +48,7 @@ The person reviews the work, not the report. The report is the shortest path to 
 
 ## Removed
 
-The card's Accept, Dismiss, Request changes, Update handoff, Accept and complete, reviewer picker, review focus field, "Saved by" line and provenance block, and the per-message Save as handoff button. The client code behind them (`result-feedback.tsx`, `result-completion-action.tsx`, `completion-retry.ts` and their hooks) is deleted. The server routes and tables for decisions and completion remain, so earlier decisions stay readable on a handoff's page, with feedback delivery retry. Removing those routes is a separate cleanup.
+The card's Accept, Dismiss, Request changes, Update handoff, Accept and complete, reviewer picker, review focus field, "Saved by" line and provenance block, and the per-message Save as handoff and Prepare handoff buttons. The client code behind them (`result-feedback.tsx`, `result-completion-action.tsx`, `completion-retry.ts`, `output-handoff-actions.tsx` and their hooks) is deleted. The server routes and tables for decisions, completion and preparing a handoff remain, so earlier decisions stay readable on a handoff's page, with feedback delivery retry. Removing those routes is a separate cleanup.
 
 ## Checking it
 
