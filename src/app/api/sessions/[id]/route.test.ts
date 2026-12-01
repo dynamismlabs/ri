@@ -12,6 +12,7 @@ const resolveCwd = vi.fn();
 const recycleForModeChange = vi.fn<(id: string) => Promise<void>>().mockResolvedValue(undefined);
 const getHarnessModelCatalog = vi.fn();
 const getHarnessRuntime = vi.fn();
+const syncSessionTitle = vi.fn<(id: string) => Promise<void>>().mockResolvedValue(undefined);
 
 vi.mock('@/lib/db/queries', () => ({
   getHome: () => ({ kind: 'personal' }),
@@ -44,6 +45,10 @@ vi.mock('@/lib/harness/runtime', () => ({
 // These selection tests exercise the human UI. Signed-agent authorization
 // has its own real-credential regression in coordination/session-permissions.
 vi.mock('@/lib/auth/actor', () => ({ actorFromRequest: () => ({ source: 'human', sessionId: null, apiKeyId: null }) }));
+
+// A rename syncs the title in the background. The real sync loads the runner, which would finish
+// loading after this file's tests had ended.
+vi.mock('@/lib/sessions/derive-label', () => ({ syncSessionTitle: (id: string) => syncSessionTitle(id) }));
 
 vi.mock('@/lib/config/paths', () => ({
   getAppRoot: () => '/tmp/ri-test',
@@ -180,6 +185,7 @@ describe('PATCH /api/sessions/[id] selection changes', () => {
     expect(response.status).toBe(200);
     expect(updateChatSession).toHaveBeenCalledWith(SESSION_ID, { label: 'Renamed' });
     expect(recycleForModeChange).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(syncSessionTitle).toHaveBeenCalledWith(SESSION_ID));
   });
 
   // A harness without a reasoning-effort axis (OpenCode) resolves effort to
