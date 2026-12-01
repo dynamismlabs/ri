@@ -127,8 +127,10 @@ export function AppBuildPage({ sourceId, navigate }: { sourceId: string; navigat
     onError: (e) => setError(e instanceof Error ? e.message : String(e)),
   });
   const [notice, setNotice] = useState<string | null>(null);
-  const update = useCatalogUpdate(sourceId, (mode) => {
+  const update = useCatalogUpdate(sourceId, (mode, movedTo) => {
     setError(null);
+    // A renamed app: the new one is installing with this one's data, on its own page.
+    if (mode === 'moved' && movedTo) { void queryClient.invalidateQueries({ queryKey: trpc.appBuilds.pathKey() }); navigate(`build/${movedTo}`); return; }
     setNotice(mode === 'merge' ? 'The update conflicts with your changes to this app, so the builder is merging the two. Ri applies it as soon as the builder is done.' : mode === 'current' ? 'It already has this version.' : null);
     void queryClient.invalidateQueries({ queryKey: ['app-builder-chat', sourceId] });
   });
@@ -237,7 +239,7 @@ export function AppBuildPage({ sourceId, navigate }: { sourceId: string; navigat
             variant="secondary"
             size="sm"
           >
-            {update.isPending ? <Loader2 size={14} className="animate-spin" /> : <ArrowUpCircle size={14} aria-hidden />}Update to {versionLabel(catalogApp.version)}
+            {update.isPending ? <Loader2 size={14} className="animate-spin" /> : <ArrowUpCircle size={14} aria-hidden />}Update to {catalogApp.renamedFrom ? `${catalogApp.name} ` : ''}{versionLabel(catalogApp.version)}
           </Button>
         )}
         {data.createdByRi && <Button

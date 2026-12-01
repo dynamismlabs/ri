@@ -23,6 +23,13 @@ vi.mock('./builder', async (original) => {
   };
 });
 
+// Renames, set per test (catalog-renames.ts).
+const renames = vi.hoisted(() => ({} as Record<string, string>));
+vi.mock('./catalog-renames', async (original) => {
+  const actual = await original<typeof import('./catalog-renames')>();
+  return { ...actual, currentCatalogId: (id: string) => actual.currentCatalogId(id, renames) };
+});
+
 // What the kit's status says the app runs.
 const running = { commit: null as string | null };
 vi.mock('./status', () => ({ runningCommit: vi.fn(async () => running.commit) }));
@@ -75,6 +82,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const key of Object.keys(renames)) delete renames[key];
   vi.unstubAllEnvs();
   setAppBuildSettings({ appsDir: null });
   for (const source of [...q.listAppSources(), ...q.listRemovedAppSources()]) q.deleteAppSource(source.id);
@@ -296,6 +304,57 @@ describe('updating an app from the catalog', () => {
 
   it('asks in plain words', () => {
     expect(mergeRequest({ name: 'Tide Log', version: 'v2' }, 'abc', 'v1')).not.toMatch(/—|;/);
+  });
+});
+
+describe('an app the catalog renamed', () => {
+  /** Tide Log added and installed, then renamed to Tide Book in the catalog (the same repository here). */
+  async function renamed() {
+    await publish('v1.0.0');
+    const { source } = await addCatalogApp('tide-log');
+    await nowRunning(source.id, git(source.folder!, 'rev-parse', 'HEAD'));
+    commitUpstream('tides.md', 'High at noon\n', 'v1.1.0');
+    renames['tide-log'] = 'tide-book';
+    await publish('v1.1.0', { id: 'tide-book', name: 'Tide Book' });
+    return q.getAppSource(source.id)!;
+  }
+
+  it('offers the move as its update, and moves: the new app is added and installing, the old one removed with its folder kept', async () => {
+    const old = await renamed();
+    expect((await listCatalogApps()).apps).toEqual([expect.objectContaining({ id: 'tide-book', sourceId: old.id, installedVersion: 'v1.0.0', updateAvailable: true, renamedFrom: 'Tide Log' })]);
+
+    const update = await updateCatalogApp(old.id);
+    expect(update.mode).toBe('moved');
+    if (update.mode !== 'moved') return;
+    expect(update.version).toBe('v1.1.0');
+    expect(update.source).toMatchObject({ name: 'Tide Book', catalogId: 'tide-book', folder: path.join(apps, 'tide-book') });
+    expect(fs.readFileSync(path.join(apps, 'tide-book', 'tides.md'), 'utf8')).toBe('High at noon\n');
+    // Installed last, after the old one is gone, so the kit can move its data (the app's formerIds).
+    expect(installed.at(-1)).toBe(update.source.id);
+    expect(q.getAppSource(old.id)?.removedAt).toBeTruthy();
+    expect(fs.existsSync(old.folder!)).toBe(true);
+    // The new app is the one the catalog lists now.
+    expect((await listCatalogApps()).apps[0]).toMatchObject({ id: 'tide-book', sourceId: update.source.id, renamedFrom: null });
+  });
+
+  it('updates under its old id until the catalog lists the new one', async () => {
+    await publish('v1.0.0');
+    const { source } = await addCatalogApp('tide-log');
+    await nowRunning(source.id, git(source.folder!, 'rev-parse', 'HEAD'));
+    renames['tide-log'] = 'tide-book';
+    const next = commitUpstream('tides.md', 'High at noon\n', 'v1.1.0');
+    await publish('v1.1.0');
+    expect(await updateCatalogApp(source.id)).toMatchObject({ mode: 'switch', version: 'v1.1.0' });
+    expect(switched).toEqual([{ sourceId: source.id, commit: next }]);
+    expect(q.getAppSource(source.id)?.removedAt).toBeNull();
+  });
+
+  it('leaves the old app as it was when the new one can\'t be had', async () => {
+    const old = await renamed();
+    await publish('v1.1.0', { id: 'tide-book', name: 'Tide Book', checksum: `sha256-${'1'.repeat(64)}` });
+    await expect(updateCatalogApp(old.id)).rejects.toThrow(/doesn’t match/);
+    expect(q.getAppSource(old.id)).toMatchObject({ removedAt: null, catalogId: 'tide-log' });
+    expect(fs.existsSync(path.join(apps, 'tide-book'))).toBe(false);
   });
 });
 

@@ -1,9 +1,9 @@
 {
-  "serial": 20,
+  "serial": 23,
   "apps": [
     {
-      "id": "people",
-      "name": "People",
+      "id": "crm",
+      "name": "CRM",
       "description": "Your relationships, conversations and follow-ups in one place: people, companies, meetings, lists and keep-in-touch reminders.",
       "reaches": [
         "your Gmail through Ri (read only)",
@@ -11,9 +11,9 @@
         "Ri's tasks",
         "Ri's AI model"
       ],
-      "git": "https://github.com/dynamismlabs/app-people.git",
-      "version": "v0.1.10",
-      "checksum": "sha256-c46b68fce0919da888c2836096eac7488f47642d12201d6d203e78994655f228"
+      "git": "https://github.com/dynamismlabs/app-crm.git",
+      "version": "v0.2.1",
+      "checksum": "sha256-859a0e8ff721a86716fcc9d3c5d0b611c9dacee832297b4fe6e46c040cb93113"
     },
     {
       "id": "bookmarks",

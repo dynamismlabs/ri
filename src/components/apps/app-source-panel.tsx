@@ -50,7 +50,7 @@ export function AppSourcePanel({ appId, appName, onOpenBuild }: { appId: string;
           {catalogApp && (
             <p className="text-muted-foreground">
               From {APP_NAME}&apos;s catalog, {catalogApp.installedVersion ?? 'unknown version'}.
-              {catalogApp.updateAvailable && <> {catalogApp.version} is available. <Button
+              {catalogApp.updateAvailable && <> {catalogApp.renamedFrom ? `${data.name} is now ${catalogApp.name}, ${catalogApp.version}.` : `${catalogApp.version} is available.`} <Button
                 type="button"
                 onClick={() => onOpenBuild(data.id)}
                 variant="link"
