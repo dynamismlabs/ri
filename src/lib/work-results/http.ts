@@ -25,7 +25,7 @@ export function workResultActorFromContext(context: ActionContext, requireAgent 
     return { userId: session?.userId ?? 'local', source: 'ai', sessionId, executionId: session?.executionId ?? null, runId: context.actor?.runId ?? null };
   }
   if (requireAgent || context.actor?.source === 'ai' || context.remote) {
-    throw new ActionError('unsupported', 'This action requires a signed Ri harness session. Use Save as handoff in the app for existing output.');
+    throw new ActionError('unsupported', 'This action requires a signed Ri harness session. Use Prepare handoff in the chat to ask for one.');
   }
   return { userId: 'local', source: 'human' };
 }

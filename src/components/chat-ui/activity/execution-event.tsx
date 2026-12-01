@@ -88,6 +88,7 @@ import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection
 import { IntegrationApprovalCard } from '@/components/chat-ui/approvals/integration-approval-card';
 import { DiffLines, FileChip } from '@/components/chat-ui/artifacts/file-chip';
 import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
+import type { HandoffPlacement } from '@/components/chat-ui/activity/transcript-grouping';
 import { OutputHandoffActions } from '@/components/chat-ui/handoffs/output-handoff-actions';
 import { resultEventId } from '@/components/chat-ui/handoffs/presentation';
 import { PreparationStatus } from '@/components/chat-ui/handoffs/preparation-status';
@@ -149,6 +150,10 @@ interface ExecutionEventProps {
   approvalGroup?: readonly ChatEventRecord[];
   /** Internal reviewer activity remains inspectable without packaging actions. */
   handoffActions?: boolean;
+  /** For a handoff row: how it shows given what came after it (transcript-grouping.ts). */
+  handoff?: HandoffPlacement;
+  /** This answer ends a finished turn that did work and saved no handoff, so it offers one. */
+  offerHandoff?: boolean;
 }
 
 /** The small line above a message the main agent sent from a check-in's note. */
@@ -171,7 +176,7 @@ function CheckInOrigin({ sessionId, at }: { sessionId: string; at: string }) {
  *   - tool_call / tool_result — collapsible cards, paired visually.
  *   - system / result / background_task / recap / rate_limit / error / unknown — bespoke.
  */
-export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoffActions }: ExecutionEventProps) {
+export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoffActions, handoff, offerHandoff }: ExecutionEventProps) {
   hot(`render ExecutionEvent[${event.source}]`);
   const [expanded, setExpanded] = useState(false);
   const capabilities = useChatCapabilities();
@@ -188,7 +193,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
     }
     case 'work_result': {
       const id = resultEventId(event);
-      return id ? <ResultRenderer resultId={id} /> : <p className="text-xs text-muted-foreground">Saved handoff reference is unavailable.</p>;
+      return id ? <ResultRenderer resultId={id} placement={handoff} sessionId={sessionId} /> : <p className="text-xs text-muted-foreground">Saved handoff reference is unavailable.</p>;
     }
     case 'user': {
       const metadata = coordinationMessage;
@@ -280,7 +285,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
             />
           )}
           {/* A progress note is what the agent was doing, not a result to hand on. */}
-          {canPrepareResult && sessionId && !event.externalParentToolCallId && !isProgressNote(event) && <OutputHandoffActions event={event} sessionId={sessionId} />}
+          {canPrepareResult && offerHandoff && sessionId && !event.externalParentToolCallId && !isProgressNote(event) && <OutputHandoffActions event={event} sessionId={sessionId} />}
         </div>
       );
 

@@ -22,6 +22,30 @@ const linkWireSchema = z.union([
 const reportContentShape = {
   body: workResultBodySchema, title: z.string().optional(), attachments: z.array(attachmentWireSchema).optional(), links: z.array(linkWireSchema).optional(),
 };
+const walkthroughLine = z.string().trim().min(1).max(500);
+/** The parts of a handoff that make checking it cheap, flat on the wire so an agent fills them like any other param. */
+const walkthroughShape = {
+  try_it: z.array(linkWireSchema).max(6).optional()
+    .describe('Where the person can use the work right now, best first: the app running locally (http://localhost:<port>), a beamd link, a preview, or the staging or live site. Each is {"kind":"url","label":"Open locally","url":"http://localhost:3000/tasks"}. Start what needs starting before you hand off.'),
+  steps: z.array(z.object({ step: walkthroughLine, expect: walkthroughLine.optional() }).strict()).max(8).optional()
+    .describe('Two to four things the person does to check the work, each with what they should see: {"step":"Open a task and set Repeat to Weekly","expect":"Next: Mon Dec 1 appears under the date"}.'),
+  checked: z.array(walkthroughLine).max(12).optional().describe('What you verified yourself, concretely: "Clicked through it at phone width", "All 214 tests pass".'),
+  not_checked: z.array(walkthroughLine).max(12).optional().describe('What you could not verify, so the person knows where to look.'),
+  next_step: z.object({ label: z.string().trim().min(1).max(60), message: z.string().trim().min(1).max(2000) }).strict().optional()
+    .describe('The one thing you will do when they say go, as a button. label is short ("Merge PR #80"). message is sent to this chat as the person\'s reply ("Looks good. Merge PR #80.").'),
+  details: z.string().max(100_000).optional().describe('Markdown for the technical record: commits, branches, files, test counts, IDs. Shown folded.'),
+};
+type WalkthroughWire = { [K in keyof typeof walkthroughShape]?: z.infer<(typeof walkthroughShape)[K]> };
+
+/** The stored walkthrough, or undefined when the agent sent none of its parts (keeps old retry hashes stable). */
+export function walkthroughFromWire(input: WalkthroughWire) {
+  const walkthrough = {
+    tryIt: input.try_it, steps: input.steps, checked: input.checked, notChecked: input.not_checked,
+    nextStep: input.next_step, details: input.details,
+  };
+  return Object.values(walkthrough).some((part) => part !== undefined) ? walkthrough : undefined;
+}
+
 export const independentReviewSchema = z.object({
   ...reportContentShape,
   scope: workResultReviewScopeSchema.extend({ requested: workResultReviewScopeSchema.shape.requested.omit({ resultId: true }) }).optional(),
@@ -66,12 +90,12 @@ export const resultActions = [
   }),
   defineAction({
     name: 'report_result',
-    description: 'Save a durable handoff for useful work after reading get_handoff_context and preparing the handoff with its applicable guidance. Requires a signed producing Ri chat. Use ordinary chat for progress, questions and confirmations. Uploaded files, labeled HTTP(S) URLs and preview references are retained. Saving never accepts, completes or ships work. Retry identical intent with the same request_id.',
-    params: { request_id: z.string().min(1).max(200), ...reportContentShape, attention: z.string().optional(), task_ids: z.array(z.string().min(1)).optional(), supersedes_id: z.string().optional(), independent_review: independentReviewSchema.optional() },
+    description: 'Hand finished work to the person so checking it is quick, after reading get_handoff_context. It shows under your final message in the chat: where to try it, screenshots, steps to check it, what you checked and couldn\'t, a button for your next step, and folded details. title and body are plain English for the person. Requires a signed producing Ri chat. Use ordinary chat for progress, questions and confirmations. Saving never accepts, completes or ships work. Retry identical intent with the same request_id.',
+    params: { request_id: z.string().min(1).max(200), ...reportContentShape, ...walkthroughShape, attention: z.string().optional(), task_ids: z.array(z.string().min(1)).optional(), supersedes_id: z.string().optional(), independent_review: independentReviewSchema.optional() },
     mutating: true,
     handler: async (context, input) => {
       if (!context.actor?.sessionId) throw new ActionError('unsupported', 'Reporting requires a signed producing Ri chat.');
-      return resultServerFetch('/results/reports', { requestId: input.request_id, body: input.body, title: input.title, attachments: input.attachments, links: input.links, attention: input.attention, taskIds: input.task_ids, supersedesId: input.supersedes_id, independentReview: input.independent_review }, context);
+      return resultServerFetch('/results/reports', { requestId: input.request_id, body: input.body, title: input.title, attachments: input.attachments, links: input.links, walkthrough: walkthroughFromWire(input), attention: input.attention, taskIds: input.task_ids, supersedesId: input.supersedes_id, independentReview: input.independent_review }, context);
     },
   }),
   defineAction({

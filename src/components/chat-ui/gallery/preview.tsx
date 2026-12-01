@@ -61,7 +61,7 @@ import { ModelMenuPreview } from './model-menu-preview';
 import { galleryExample, type ChatUiExampleId } from './catalog';
 
 declare const __GALLERY_EXAMPLE__: ChatUiExampleId;
-import { CHAT_ID, DRAFT_ID, event, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState } from './fixtures';
+import { CHAT_ID, DRAFT_ID, event, HANDOFF_EARLIER_ID, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState } from './fixtures';
 import { fixtureConfig as config, fixtureQueryClient as client, fixtureRuntime as runtime } from './fixture-client';
 
 document.documentElement.classList.toggle('dark', config.theme === 'dark');
@@ -343,6 +343,39 @@ function ArtifactCollection() {
   </div>;
 }
 
+/**
+ * A finished turn as a person meets it: the agent's short answer, its handoff
+ * under it, and the message box a step's "Didn't work" writes into.
+ */
+function Handoffs() {
+  if (config.state === 'page') return <ResultRenderer resultId={RECORD_ID} exact />;
+  const answer = config.state === 'findings'
+    ? 'I finished the release check. One bug blocks today\'s release. Everything else is ready.'
+    : 'Weekly repeat is done. It\'s running locally, and on a beamd link so you can try it on your phone.';
+  const placement = { replaced: false, actionable: true, summarized: true };
+  return <div className="space-y-4">
+    {config.state === 'replaced' && <ResultRenderer resultId={HANDOFF_EARLIER_ID} placement={{ ...placement, replaced: true }} sessionId={CHAT_ID} />}
+    <ExecutionEvent event={event('agent', { content: answer })} sessionId={CHAT_ID} handoffActions={false} />
+    <ResultRenderer resultId={RECORD_ID} placement={placement} sessionId={CHAT_ID} />
+    <HandoffComposer />
+  </div>;
+}
+
+function HandoffComposer() {
+  const editor = useRef<ChatInputEditorHandle | null>(null);
+  const [hasContent, setHasContent] = useState(false);
+  const send = () => {
+    const content = editor.current?.getMarkerOutput().text.trim();
+    if (!content) return;
+    void runtime.invoke('sessions.messagesPost', { body: { content } });
+    editor.current?.clear();
+  };
+  return <ChatComposer>
+    <ChatInputEditor ref={editor} ariaLabel="Example message" placeholder="Message your agent" attachmentsEnabled={false} onContentChange={setHasContent} onSubmit={send} />
+    <div className="flex justify-end px-2 pb-2"><Button type="button" onClick={send} disabled={!hasContent} variant="primary" size="xs">Send example</Button></div>
+  </ChatComposer>;
+}
+
 /** Keep status in the real composer card, so the preview covers its placement. */
 function CoordinationComposer() {
   const editor = useRef<ChatInputEditorHandle | null>(null);
@@ -530,7 +563,7 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'edits' && <div className="space-y-4 text-sm"><p>I clarified the agenda and made the next steps easier to scan.</p><EntityEditChip entityType="note" entityId={RECORD_ID} /></div>}
     {__GALLERY_EXAMPLE__ === 'files' && (config.state === 'beside' ? <FilesBeside /> : config.state === 'sent' ? <SentFiles /> : <FileChips />)}
     {__GALLERY_EXAMPLE__ === 'html' && <HtmlPreviewLink sessionId={CHAT_ID} path="review-plan.html">An interactive plan for the Friday review</HtmlPreviewLink>}
-    {__GALLERY_EXAMPLE__ === 'handoffs' && <ResultRenderer resultId={RECORD_ID} />}
+    {__GALLERY_EXAMPLE__ === 'handoffs' && <Handoffs />}
     {__GALLERY_EXAMPLE__ === 'activity' && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} handoffActions={false} /></div>}
     {__GALLERY_EXAMPLE__ === 'connected-app' && <div className="h-[580px]"><ConnectedCompanion chatId={CHAT_ID}>{() => <div className="p-2"><p className="text-sm text-muted-foreground">The estimate is $960 for eight hours. Try changing the hours in the app.</p><ConnectedView captureId={DRAFT_ID} chatId={CHAT_ID} /></div>}</ConnectedCompanion></div>}
     {runtime.logs.length > 0 && <Card padding="md" className="mt-6 space-y-1" aria-live="polite" key={`log-${revision}`}><p className="font-medium text-foreground">In this example</p>{runtime.logs.map((line, index) => <p key={index}>{line}</p>)}</Card>}

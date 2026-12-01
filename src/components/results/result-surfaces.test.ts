@@ -2,15 +2,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkResultRecord } from '@/db/types';
-import type { WorkResultDetailResponse } from '@/lib/api/results';
 
 const state = vi.hoisted(() => ({ enabled: false, current: [] as WorkResultRecord[], history: [] as WorkResultRecord[], pages: [] as WorkResultRecord[][] }));
-const lists = vi.hoisted(() => ({ query: vi.fn(), pages: vi.fn(), complete: vi.fn() }));
+const lists = vi.hoisted(() => ({ query: vi.fn(), pages: vi.fn() }));
 vi.mock('@/hooks/use-results', () => ({
   useResultCapabilities: () => ({ data: { handoffsEnabled: state.enabled } }),
   useResults: (input: { includeSuperseded?: boolean }) => { lists.query(input); return { data: input.includeSuperseded ? state.history : state.current }; },
   useInfiniteResults: (input: unknown) => { lists.pages(input); return { data: { pages: state.pages }, isPending: false, error: null }; },
-  useAcceptResultComplete: () => ({ isPending: false, mutate: lists.complete }),
 }));
 vi.mock('@/components/chat-ui/handoffs/result-renderer', () => ({ ResultRenderer: () => createElement('span', null, 'Shared handoff renderer') }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -22,14 +20,11 @@ vi.mock('@/components/calendar/calendar-panel', () => ({ CalendarPanel: () => nu
 import { ResultList } from './result-list';
 import { TaskResults } from './task-results';
 import { ExecutionResultsShortcut } from './execution-results-shortcut';
-import { ResultCompletionAction } from '@/components/chat-ui/handoffs/result-completion-action';
 import { MobileMoreView } from '@/components/mobile/mobile-more-view';
 import { SAVED_RESULTS_COMMAND, PALETTE_COMMANDS } from '@/constants/commands';
 import { resultListTitle, uniqueResultPages } from './result-list-presentation';
-import { clearPendingResultCompletion, pendingResultCompletion, retainResultCompletion } from '@/components/chat-ui/handoffs/completion-retry';
 
 const result = { id: 'taskless-pruned', title: 'Retained research', body: 'Original durable body', createdAt: '2026-10-07', sourceChatSessionId: null, sourceExecutionId: null, supersedesId: null, attachments: [] } as unknown as WorkResultRecord;
-const choice = { id: 'task-1', title: 'Ship work', status: 'todo', statusChangedCount: 7, recurrence: null } as const;
 beforeEach(() => { vi.clearAllMocks(); state.enabled = false; state.current = []; state.history = []; state.pages = []; });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -42,7 +37,6 @@ describe('saved result rediscovery', () => {
     expect(html).toContain('Filter saved results');
     expect(html).toContain('Current saved snapshots');
     expect(lists.pages).toHaveBeenCalledWith(expect.objectContaining({ includeSuperseded: false }));
-    expect(lists.complete).not.toHaveBeenCalled();
   });
   it('exposes exact replacement history without claiming paged rows are current', () => {
     state.pages = [[{ ...result, supersedesId: 'earlier-snapshot' }]];
@@ -92,42 +86,5 @@ describe('linked result surfaces', () => {
     expect(html).not.toContain('tab');
     state.history = [];
     expect(renderToStaticMarkup(createElement(ExecutionResultsShortcut, { executionId: 'work' }))).toBe('');
-  });
-});
-
-describe('explicit acceptance and completion controls', () => {
-  const options = (choices: NonNullable<WorkResultDetailResponse['completionOptions']>['choices']): NonNullable<WorkResultDetailResponse['completionOptions']> => ({ choices, completedTaskIds: [], staleReason: null, codeFreshness: 'not_code' });
-  it('requires a deliberate task choice when multiple linked tasks qualify', () => {
-    const html = renderToStaticMarkup(createElement(ResultCompletionAction, { resultId: 'saved', options: options([choice, { ...choice, id: 'task-2', title: 'Second task' }]) }));
-    expect(html).toContain('Select a linked task');
-    expect(html).toContain('Second task');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>/);
-    expect(lists.complete).not.toHaveBeenCalled();
-  });
-  it('does not offer taskless completion and disables a superseded snapshot', () => {
-    expect(renderToStaticMarkup(createElement(ResultCompletionAction, { resultId: 'saved', options: options([]) }))).toBe('');
-    const html = renderToStaticMarkup(createElement(ResultCompletionAction, { resultId: 'saved', options: { ...options([choice]), staleReason: 'superseded' } }));
-    expect(html).toContain('newer snapshot');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>/);
-  });
-  it('keeps unknown code freshness visible without turning it into a verified claim', () => {
-    const html = renderToStaticMarkup(createElement(ResultCompletionAction, { resultId: 'saved', options: { ...options([choice]), codeFreshness: 'unknown' } }));
-    expect(html).toContain('Code identity is unknown');
-    expect(html).toContain('Accept and complete');
-    expect(html).not.toContain('verified');
-  });
-  it('retains the complete uncertain submission for replay after the task count changed or choices disappear', () => {
-    const items = new Map<string, string>();
-    vi.stubGlobal('sessionStorage', { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => items.set(key, value), removeItem: (key: string) => items.delete(key) });
-    const submitted = { requestId: 'same-request', taskId: 'task-1', expectedStatusChangedCount: 7, runtimeChoice: 'stop_running_agent' as const, acknowledgedChildIds: ['child'], acknowledgedExecutionIds: ['work'] };
-    retainResultCompletion('saved', submitted);
-    expect(pendingResultCompletion('saved')).toEqual(submitted);
-    const html = renderToStaticMarkup(createElement(ResultCompletionAction, { resultId: 'saved', options: { ...options([]), completedTaskIds: ['task-1'] } }));
-    expect(html).toContain('Retry acceptance and completion');
-    expect(html).toContain('outcome is uncertain');
-    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>/);
-    expect(lists.complete).not.toHaveBeenCalled();
-    clearPendingResultCompletion('saved');
-    expect(pendingResultCompletion('saved')).toBeNull();
   });
 });

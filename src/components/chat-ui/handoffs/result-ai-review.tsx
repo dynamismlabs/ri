@@ -82,7 +82,7 @@ export function ResultAiReview({ review, result, hasSuccessor, canFeedback, onFe
   );
 }
 
-function ReviewerAttention({ sessionId }: { sessionId: string }) {
+export function ReviewerAttention({ sessionId }: { sessionId: string }) {
   useSessionStream(sessionId);
   const { data: runtime } = useRuntimeStatus(sessionId);
   return (

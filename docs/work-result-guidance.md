@@ -1,5 +1,7 @@
 # Handoff and review preferences
 
+> **Current guidance:** the built-in method changed in December 2026 to ask for try-it links, screenshots, steps, checked and not checked, a next step and details. See [Handoffs](handoffs.md).
+
 Ri supplies the built-in method for preparing a durable handoff and independently reviewing saved work. Optional preferences customize those two operations. They are loaded at the workflow boundary, rather than injected into every conversation or background job. Existing agent standing instructions remain in `workspaces.instructions`.
 
 ## Storage and editing

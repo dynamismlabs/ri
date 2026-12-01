@@ -1831,7 +1831,7 @@ ri agent reply_agent_request [--param value]
 
 ## report_result
 
-Save a durable handoff for useful work after reading get_handoff_context and preparing the handoff with its applicable guidance. Requires a signed producing Ri chat. Use ordinary chat for progress, questions and confirmations. Uploaded files, labeled HTTP(S) URLs and preview references are retained. Saving never accepts, completes or ships work. Retry identical intent with the same request_id.
+Hand finished work to the person so checking it is quick, after reading get_handoff_context. It shows under your final message in the chat: where to try it, screenshots, steps to check it, what you checked and couldn't, a button for your next step, and folded details. title and body are plain English for the person. Requires a signed producing Ri chat. Use ordinary chat for progress, questions and confirmations. Saving never accepts, completes or ships work. Retry identical intent with the same request_id.
 
 Changes data.
 
@@ -1842,6 +1842,12 @@ Changes data.
 | `title` | string | no |   |
 | `attachments` | list of object | no |   |
 | `links` | list of object | no |   |
+| `try_it` | list of object | no | Where the person can use the work right now, best first: the app running locally (`http://localhost:<port>`), a beamd link, a preview, or the staging or live site. Each is `{"kind":"url","label":"Open locally","url":"http://localhost:3000/tasks"}`. Start what needs starting before you hand off. |
+| `steps` | list of object | no | Two to four things the person does to check the work, each with what they should see: `{"step":"Open a task and set Repeat to Weekly","expect":"Next: Mon Dec 1 appears under the date"}`. |
+| `checked` | list of string | no | What you verified yourself, concretely: "Clicked through it at phone width", "All 214 tests pass". |
+| `not_checked` | list of string | no | What you could not verify, so the person knows where to look. |
+| `next_step` | object | no | The one thing you will do when they say go, as a button. label is short ("Merge PR #80"). message is sent to this chat as the person's reply ("Looks good. Merge PR #80."). |
+| `details` | string | no | Markdown for the technical record: commits, branches, files, test counts, IDs. Shown folded. |
 | `attention` | string | no |   |
 | `task_ids` | list of string | no |   |
 | `supersedes_id` | string | no |   |

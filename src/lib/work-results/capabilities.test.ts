@@ -18,29 +18,31 @@ describe('result pilot admission and instruction discovery', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('requires explicit independent opt-ins and never makes review available without handoffs', async () => {
+  it('is on until turned off, and never makes review available without handoffs', async () => {
     const gates = await import('./capabilities');
+    expect(gates.getWorkResultCapabilities()).toEqual({ handoffsEnabled: true, aiReviewEnabled: true });
+    gates.setWorkResultCapabilities({ handoffsEnabled: false });
     expect(gates.getWorkResultCapabilities()).toEqual({ handoffsEnabled: false, aiReviewEnabled: false });
     expect(() => gates.assertHandoffsEnabled()).toThrow(/disabled/);
-    gates.setWorkResultCapabilities({ aiReviewEnabled: true });
-    expect(gates.getWorkResultCapabilities()).toEqual({ handoffsEnabled: false, aiReviewEnabled: false });
-    gates.setWorkResultCapabilities({ handoffsEnabled: true });
-    expect(gates.getWorkResultCapabilities()).toEqual({ handoffsEnabled: true, aiReviewEnabled: true });
-    gates.setWorkResultCapabilities({ aiReviewEnabled: false });
+    expect(() => gates.assertAiReviewEnabled()).toThrow(/disabled/);
+    gates.setWorkResultCapabilities({ handoffsEnabled: true, aiReviewEnabled: false });
     expect(gates.getWorkResultCapabilities()).toEqual({ handoffsEnabled: true, aiReviewEnabled: false });
     expect(() => gates.assertAiReviewEnabled()).toThrow(/disabled/);
+    gates.setWorkResultCapabilities({ aiReviewEnabled: true });
+    expect(gates.getWorkResultCapabilities()).toEqual({ handoffsEnabled: true, aiReviewEnabled: true });
   });
 
   it('delivers current enabled guidance to resumed sessions without treating normal messages as results', async () => {
     const gates = await import('./capabilities');
     const instructions = await import('./instructions');
+    gates.setWorkResultCapabilities({ handoffsEnabled: false });
     expect(instructions.workResultSessionInstructions('ri')).toBe('');
     expect(instructions.withWorkResultSessionInstructions('What changed?', null)).toBe('What changed?');
-    gates.setWorkResultCapabilities({ handoffsEnabled: true });
+    gates.setWorkResultCapabilities({ handoffsEnabled: true, aiReviewEnabled: false });
     const handoff = instructions.workResultSessionInstructions('ri');
     expect(handoff).toContain('ri agent get_handoff_context');
-    expect(handoff).toContain('Use ordinary chat for progress');
-    expect(handoff).not.toContain('Upload an existing local screenshot');
+    expect(handoff).toContain('stay ordinary chat');
+    expect(handoff).not.toContain('attachment upload');
     expect(handoff).not.toContain('request_result_review');
     gates.setWorkResultCapabilities({ aiReviewEnabled: true });
     expect(instructions.workResultSessionInstructions('ri')).not.toContain('request_result_review');

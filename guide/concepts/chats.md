@@ -52,6 +52,23 @@ When a chat ends a turn, it writes one line under its title: what it did and wha
 
 The rail and the top bar sort your chats so you can see at a glance what needs you: **Needs approval**, **Unread**, **Waiting response** and **Working**. A chat counts as read once you engage with it or leave it.
 
+## When a chat finishes work
+
+A chat that finishes something you'll check, use or decide on hands it off to you. That way checking it takes a minute, and you don't have to read back through the chat. The handoff sits under the chat's last message:
+
+- **Try it.** Links to the work itself: the app running on your computer, a Beamd address that opens on any device, or the staging or live site. Point at a link that opens only on the computer running the app, and it says so.
+- **Screenshots** of anything you'd see, and any files the chat made.
+- **How to check.** Two to four steps, each with what you should see. If a step doesn't match, click **Didn't work** to start a reply that names it.
+- **Checked.** What the agent verified itself, and what it couldn't, so you know where to look.
+- **The next step.** One button for what the agent does once you say go, like **Merge PR #81**. It sends that reply for you, and goes away once you write something else.
+- **Details.** The technical record, like the branch, commits and test results, folded away.
+
+Findings and research come the same way: the verdict first, then how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
+
+If a chat finishes work without a handoff, click **Prepare handoff** under its last message to ask for one. A handoff's menu opens it on a page of its own, and **Review with AI** has another agent check the work. A handoff never merges, ships or completes anything by itself.
+
+Handoffs and AI review are on by default. Turn them off in **Settings**, under **General**.
+
 ## Questions and permissions
 
 New chats start in **Auto**, the preferred mode unless you ask for another. Chats an agent starts inherit its mode, and agents are instructed to choose a different mode only when you request it. A read-only request belongs in the chat's instructions and does not require Ask mode. The mode control beside the message box lets you choose Auto, Ask or another mode your harness supports. Ask, Edits and Plan keep their labels visible on narrow screens.

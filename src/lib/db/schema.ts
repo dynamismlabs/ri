@@ -2010,6 +2010,24 @@ export type WorkResultLink =
   | { kind: 'url'; label: string; url: string }
   | { kind: 'preview'; label: string; previewTargetId: string };
 
+/**
+ * What helps a person check a handoff, shown under the chat's final message:
+ * where to try it, the steps to check it, what the agent checked and couldn't,
+ * the one next step it would take, and the technical details (folded).
+ */
+export interface WorkResultWalkthrough {
+  /** Where the person can use the work now: a running local app, a beamd link, a preview, staging. */
+  tryIt?: WorkResultLink[];
+  /** Two to four things to do, each with what they should see. */
+  steps?: { step: string; expect?: string }[];
+  checked?: string[];
+  notChecked?: string[];
+  /** The step the agent takes when the person says go. `message` is sent to the chat as theirs. */
+  nextStep?: { label: string; message: string };
+  /** Markdown for commits, files, tests and IDs. */
+  details?: string;
+}
+
 export interface WorkResultCodeRevision {
   commitSha: string | null;
   workingTreeState: 'clean' | 'dirty' | 'unknown';
@@ -2099,6 +2117,7 @@ export const workResults = sqliteTable('work_results', {
   links: text({ mode: 'json' }).$type<WorkResultLink[]>().notNull().default([]),
   codeRevision: text({ mode: 'json' }).$type<WorkResultCodeRevision>(),
   supersedesId: text().references((): AnySQLiteColumn => workResults.id, { onDelete: 'restrict' }),
+  walkthrough: text({ mode: 'json' }).$type<WorkResultWalkthrough>(),
 }, (table) => [
   index('idx_work_results_source_chat').on(table.sourceChatSessionId, table.createdAt, table.id),
   index('idx_work_results_source_execution').on(table.sourceExecutionId, table.createdAt, table.id),
