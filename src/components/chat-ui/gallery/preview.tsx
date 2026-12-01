@@ -61,7 +61,7 @@ import { ModelMenuPreview } from './model-menu-preview';
 import { galleryExample, type ChatUiExampleId } from './catalog';
 
 declare const __GALLERY_EXAMPLE__: ChatUiExampleId;
-import { CHAT_ID, DRAFT_ID, event, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState } from './fixtures';
+import { CHAT_ID, DRAFT_ID, event, HANDOFF_EARLIER_ID, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState } from './fixtures';
 import { fixtureConfig as config, fixtureQueryClient as client, fixtureRuntime as runtime } from './fixture-client';
 
 document.documentElement.classList.toggle('dark', config.theme === 'dark');
@@ -135,7 +135,7 @@ function Mentions() {
       </div>
     </section>
     <section aria-label="Sent message"><p className="mb-2 text-xs text-muted-foreground">Once sent</p>
-      <ExecutionEvent event={event('user', { id: 'mention-message', role: 'user', content: message })} sessionId={CHAT_ID} handoffActions={false} />
+      <ExecutionEvent event={event('user', { id: 'mention-message', role: 'user', content: message })} sessionId={CHAT_ID} />
     </section>
   </div>;
 }
@@ -160,7 +160,7 @@ function SharedConversation() {
     setEvents(current => [...current, toChatEventDTO(event('user', { id: `shared-maya-${current.length}`, role: 'user', authorMemberId: 'maya', content: text }))]);
     editor.current?.clear();
   };
-  return <ChatCapabilities.Provider value={{ deliveryReceipts: false, prepareResults: false }}>
+  return <ChatCapabilities.Provider value={{ deliveryReceipts: false }}>
     <div className="flex h-[460px] flex-col rounded-xl border border-border">
       <p className="border-b px-4 py-2 text-xs text-muted-foreground">Everyone in Acme can read this chat.{config.state === 'off' ? ' AI is off. Saved history remains readable.' : ''}</p>
       <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={false} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} eventHeader={item => item.source === 'user' ? <p className="mb-1 text-xs font-semibold">{item.id.startsWith('shared-maya') ? 'Maya' : 'Sam'}</p> : null} />
@@ -297,13 +297,13 @@ function ChatMessages() {
   return <WorkContext navigation={GALLERY_NAVIGATION} activity={activity}><div className="space-y-7">
     <section aria-label="Receiving chat" className="space-y-3">
       <p className="text-xs text-muted-foreground">In the receiving chat</p>
-      <ExecutionEvent event={received} handoffActions={false} />
+      <ExecutionEvent event={received} />
       <p className="text-[12.5px] leading-relaxed">{isReturnedAnswerState(config.state) ? 'I’ll include these findings in the handoff.' : 'I’ll check the boundary cases and report back with the results.'}</p>
     </section>
     <section aria-label="Sending chat" className="space-y-3">
       <p className="text-xs text-muted-foreground">In the sending chat</p>
       <p className="text-[12.5px] leading-relaxed">{isReturnedAnswerState(config.state) ? 'The review is complete. I’m sending the findings back.' : 'I’m asking the date handling chat to review this before the handoff.'}</p>
-      <ExecutionEvent event={sent} handoffActions={false} />
+      <ExecutionEvent event={sent} />
     </section>
   </div></WorkContext>;
 }
@@ -341,6 +341,39 @@ function ArtifactCollection() {
     /></label>
     <ArtifactList items={items} query={query} />
   </div>;
+}
+
+/**
+ * A finished turn as a person meets it: the agent's short answer, its handoff
+ * under it, and the message box a step's "Didn't work" writes into.
+ */
+function Handoffs() {
+  if (config.state === 'page') return <ResultRenderer resultId={RECORD_ID} exact />;
+  const answer = config.state === 'findings'
+    ? 'I finished the release check. One bug blocks today\'s release. Everything else is ready.'
+    : 'Weekly repeat is done. It\'s running locally, and on a beamd link so you can try it on your phone.';
+  const placement = { replaced: false, actionable: true, summarized: true };
+  return <div className="space-y-4">
+    {config.state === 'replaced' && <ResultRenderer resultId={HANDOFF_EARLIER_ID} placement={{ ...placement, replaced: true }} sessionId={CHAT_ID} />}
+    <ExecutionEvent event={event('agent', { content: answer })} sessionId={CHAT_ID} />
+    <ResultRenderer resultId={RECORD_ID} placement={placement} sessionId={CHAT_ID} />
+    <HandoffComposer />
+  </div>;
+}
+
+function HandoffComposer() {
+  const editor = useRef<ChatInputEditorHandle | null>(null);
+  const [hasContent, setHasContent] = useState(false);
+  const send = () => {
+    const content = editor.current?.getMarkerOutput().text.trim();
+    if (!content) return;
+    void runtime.invoke('sessions.messagesPost', { body: { content } });
+    editor.current?.clear();
+  };
+  return <ChatComposer>
+    <ChatInputEditor ref={editor} ariaLabel="Example message" placeholder="Message your agent" attachmentsEnabled={false} onContentChange={setHasContent} onSubmit={send} />
+    <div className="flex justify-end px-2 pb-2"><Button type="button" onClick={send} disabled={!hasContent} variant="primary" size="xs">Send example</Button></div>
+  </ChatComposer>;
 }
 
 /** Keep status in the real composer card, so the preview covers its placement. */
@@ -520,7 +553,7 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'references' && <References />}
     {__GALLERY_EXAMPLE__ === 'server-form' && <ServerForm />}
     {__GALLERY_EXAMPLE__ === 'chat-messages' && <ChatMessages />}
-    {__GALLERY_EXAMPLE__ === 'coordination' && <div className="space-y-5"><div className="flex justify-end"><ChatMenu sessionId={CHAT_ID} /></div>{config.state === 'forward-failed' ? <ExecutionEvent sessionId={CHAT_ID} handoffActions={false} event={event('system', {role:'system',content:'coordination_send_failed',raw:{agentCoordination:{deliveryId:'gallery-coordination-send'}}})} /> : config.state === 'shared' ? <ExecutionEvent sessionId={CHAT_ID} handoffActions={false} event={event('user', {id:'gallery-shared',role:'user',content:'Full original review content.',raw:{agentCoordination:{senderKind:'human',kind:'message',sourceSessionId:CHAT_ID,sourceEventId:'gallery-original',content:'Full original review content.',directions:'Compare this with your implementation.'}}})} /> : config.state === 'unavailable' ? <ExecutionEvent sessionId={CHAT_ID} handoffActions={false} event={event('error', {role:'system',content:'[Ri routing text remains saved]',raw:{agentCoordination:{senderKind:'system',kind:'failed',content:'The destination agent is unavailable. The assigned work did not start.',originalRequest:'Review the date boundary handling before we ship.'}}})} /> : ['idle', 'manager', 'active', 'finished', 'held'].includes(config.state) ? <p className="text-sm text-muted-foreground">{config.state === 'manager' ? 'This main chat manages work across other chats.' : config.state === 'idle' ? 'An ordinary chat, ready for your next message.' : config.state === 'finished' ? 'The review is complete. Its linked messages remain in the transcript.' : config.state === 'held' ? 'Incoming messages are queued until you resume.' : 'The other chat is reviewing the date handling.'}</p> : <CoordinationApproval deliveryId="gallery-coordination-send" sessionId={CHAT_ID} />}<CoordinationComposer /></div>}
+    {__GALLERY_EXAMPLE__ === 'coordination' && <div className="space-y-5"><div className="flex justify-end"><ChatMenu sessionId={CHAT_ID} /></div>{config.state === 'forward-failed' ? <ExecutionEvent sessionId={CHAT_ID} event={event('system', {role:'system',content:'coordination_send_failed',raw:{agentCoordination:{deliveryId:'gallery-coordination-send'}}})} /> : config.state === 'shared' ? <ExecutionEvent sessionId={CHAT_ID} event={event('user', {id:'gallery-shared',role:'user',content:'Full original review content.',raw:{agentCoordination:{senderKind:'human',kind:'message',sourceSessionId:CHAT_ID,sourceEventId:'gallery-original',content:'Full original review content.',directions:'Compare this with your implementation.'}}})} /> : config.state === 'unavailable' ? <ExecutionEvent sessionId={CHAT_ID} event={event('error', {role:'system',content:'[Ri routing text remains saved]',raw:{agentCoordination:{senderKind:'system',kind:'failed',content:'The destination agent is unavailable. The assigned work did not start.',originalRequest:'Review the date boundary handling before we ship.'}}})} /> : ['idle', 'manager', 'active', 'finished', 'held'].includes(config.state) ? <p className="text-sm text-muted-foreground">{config.state === 'manager' ? 'This main chat manages work across other chats.' : config.state === 'idle' ? 'An ordinary chat, ready for your next message.' : config.state === 'finished' ? 'The review is complete. Its linked messages remain in the transcript.' : config.state === 'held' ? 'Incoming messages are queued until you resume.' : 'The other chat is reviewing the date handling.'}</p> : <CoordinationApproval deliveryId="gallery-coordination-send" sessionId={CHAT_ID} />}<CoordinationComposer /></div>}
     {__GALLERY_EXAMPLE__ === 'app-context' && <AppContext />}
     {__GALLERY_EXAMPLE__ === 'app-prompts' && <AppPromptsExample />}
     {__GALLERY_EXAMPLE__ === 'model-menu' && <ModelMenuPreview state={config.state} />}
@@ -530,12 +563,12 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'edits' && <div className="space-y-4 text-sm"><p>I clarified the agenda and made the next steps easier to scan.</p><EntityEditChip entityType="note" entityId={RECORD_ID} /></div>}
     {__GALLERY_EXAMPLE__ === 'files' && (config.state === 'beside' ? <FilesBeside /> : config.state === 'sent' ? <SentFiles /> : <FileChips />)}
     {__GALLERY_EXAMPLE__ === 'html' && <HtmlPreviewLink sessionId={CHAT_ID} path="review-plan.html">An interactive plan for the Friday review</HtmlPreviewLink>}
-    {__GALLERY_EXAMPLE__ === 'handoffs' && <ResultRenderer resultId={RECORD_ID} />}
-    {__GALLERY_EXAMPLE__ === 'activity' && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} handoffActions={false} /></div>}
+    {__GALLERY_EXAMPLE__ === 'handoffs' && <Handoffs />}
+    {__GALLERY_EXAMPLE__ === 'activity' && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} /></div>}
     {__GALLERY_EXAMPLE__ === 'connected-app' && <div className="h-[580px]"><ConnectedCompanion chatId={CHAT_ID}>{() => <div className="p-2"><p className="text-sm text-muted-foreground">The estimate is $960 for eight hours. Try changing the hours in the app.</p><ConnectedView captureId={DRAFT_ID} chatId={CHAT_ID} /></div>}</ConnectedCompanion></div>}
     {runtime.logs.length > 0 && <Card padding="md" className="mt-6 space-y-1" aria-live="polite" key={`log-${revision}`}><p className="font-medium text-foreground">In this example</p>{runtime.logs.map((line, index) => <p key={index}>{line}</p>)}</Card>}
   </div>;
 }
 
 const root = document.getElementById('root')!;
-createRoot(root).render(<QueryClientProvider client={client}><ThemeProvider attribute="class" forcedTheme={config.theme} enableSystem={false}><TipProvider><ConfirmProvider><ArtifactPreviewProvider><ChatCapabilities.Provider value={{ deliveryReceipts: false, prepareResults: false }}><Example /></ChatCapabilities.Provider></ArtifactPreviewProvider></ConfirmProvider></TipProvider></ThemeProvider></QueryClientProvider>);
+createRoot(root).render(<QueryClientProvider client={client}><ThemeProvider attribute="class" forcedTheme={config.theme} enableSystem={false}><TipProvider><ConfirmProvider><ArtifactPreviewProvider><ChatCapabilities.Provider value={{ deliveryReceipts: false }}><Example /></ChatCapabilities.Provider></ArtifactPreviewProvider></ConfirmProvider></TipProvider></ThemeProvider></QueryClientProvider>);

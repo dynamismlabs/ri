@@ -1,4 +1,4 @@
-import type { WorkResultAiReviewRecord, WorkResultRecord, WorkResultDecisionRecord } from '@/db/types';
+import type { Attachment, WorkResultAiReviewRecord, WorkResultRecord, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatEventRecord } from '@/lib/api/dto/records';
 
 /** Only HTTP links belong in result content. Preview references resolve separately. */
@@ -58,4 +58,25 @@ export function refreshResultOperationEvent<T extends Pick<ChatEventRecord, 'id'
   const index = rows.findIndex((row) => row.id === event.id);
   if (index < 0 || JSON.stringify(rows[index].raw) === JSON.stringify(event.raw)) return rows;
   return rows.map((row, position) => position === index ? event : row);
+}
+
+/** A link that opens only on the computer running the app: localhost, a loopback address, or a *.localhost name. */
+export function isLocalAddress(value: string): boolean {
+  try {
+    const host = new URL(value).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    return host === 'localhost' || host.endsWith('.localhost') || host === '0.0.0.0' || host === '::1' || /^127\./.test(host);
+  } catch {
+    return false;
+  }
+}
+
+/** Pictures and PDFs show as a row of thumbnails, anything else as a download chip. */
+export function splitHandoffFiles(files: readonly Attachment[]): { pictures: Attachment[]; others: Attachment[] } {
+  const shown = (file: Attachment) => file.mimeType.startsWith('image/') || file.mimeType === 'application/pdf';
+  return { pictures: files.filter(shown), others: files.filter((file) => !shown(file)) };
+}
+
+/** What a "Didn't work" on a step puts in the composer, for the person to finish. */
+export function stepFeedbackText(index: number, step: string): string {
+  return `Step ${index + 1} didn't work ("${step}"). What I saw: `;
 }

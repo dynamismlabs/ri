@@ -1,5 +1,7 @@
 # Accept and complete
 
+> **No longer in the UI:** since December 2026 a handoff card has no Accept and complete. The server route remains. See [Handoffs](handoffs.md).
+
 Accept remains an append-only result disposition. It does not change a task. The separate Accept and complete action combines human acceptance of one exact saved handoff with the existing task completion operation.
 
 Current storage calls dispositions `work_result_decisions`, with the `workResultDecisions` Drizzle export and schema-derived `WorkResult*` types. Decisions can be attributed to a human, agent, or system. Accept and complete remains a human action. The feature branch's development naming migration preserved existing records and relationships. Main's released migration history is preserved separately, and the release delta is deferred as described in [storage integration](durable-results-storage.md). The public result path and request contract remain unchanged.

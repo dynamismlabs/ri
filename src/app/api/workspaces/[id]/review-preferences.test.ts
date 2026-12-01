@@ -7,7 +7,7 @@ import { getDb, resetDb } from '@/lib/db';
 import { createChatSession, createWorkspace, getWorkspace, getUserState } from '@/lib/db/queries';
 import { writeAuthConfig } from '@/lib/auth/config-file';
 import { sessionCredential } from '@/lib/actions/session-credential';
-import { getWorkResultCapabilities } from '@/lib/work-results/capabilities';
+import { getWorkResultCapabilities, setWorkResultCapabilities } from '@/lib/work-results/capabilities';
 
 const recycle = vi.hoisted(() => vi.fn());
 const reconcile = vi.hoisted(() => vi.fn());
@@ -37,6 +37,8 @@ function patch(id: string, body: unknown, credential?: string | null) {
 
 describe('explicit agent review preference settings', () => {
   it('saves and resets preferences with both gates off without recycling authoring or changing normal settings', async () => {
+    // Both are on until turned off. Saving an agent's preference must never turn them back on.
+    setWorkResultCapabilities({ handoffsEnabled: false, aiReviewEnabled: false });
     const ws = createWorkspace({ name: 'Research', cwd: root, isGit: false });
     const before = getUserState();
     expect((await patch(ws.id, { reviewBeforeHandoff: true, reviewDefaults: { harness: 'codex', model: 'gpt-5.5', effort: 'high' } })).status).toBe(200);

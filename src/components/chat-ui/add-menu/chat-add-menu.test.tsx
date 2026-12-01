@@ -40,7 +40,7 @@ vi.mock('@/hooks/use-workspaces', () => ({
 
 const render = (coordination = true) => renderToStaticMarkup(createElement(
   ChatCapabilities.Provider,
-  { value: { deliveryReceipts: true, prepareResults: true, coordination } },
+  { value: { deliveryReceipts: true, coordination } },
   createElement(ChatAddMenu, {
     sessionId: 'chat',
     editor: { current: { openMentionMenu: (prefix?: string) => { h.opened.push(prefix); } } as never },

@@ -45,3 +45,22 @@ describe('handoff evidence presentation', () => {
     expect(refreshResultOperationEvent(ordinary, { id: 'ordinary', raw: { payload: 'changed' } })).toBe(ordinary);
   });
 });
+
+describe('handoff card helpers', () => {
+  it('knows a link that opens only where the app runs', async () => {
+    const { isLocalAddress } = await import('./presentation');
+    for (const url of ['http://localhost:3000/tasks', 'http://127.0.0.1:4224', 'http://[::1]:8080', 'http://ri.localhost', 'http://0.0.0.0:5173']) expect(isLocalAddress(url)).toBe(true);
+    for (const url of ['https://repeat-sam.beamd.run', 'https://staging.example.com', 'not a url']) expect(isLocalAddress(url)).toBe(false);
+  });
+  it('shows pictures and PDFs as thumbnails and other files as chips', async () => {
+    const { splitHandoffFiles } = await import('./presentation');
+    const file = (fileName: string, mimeType: string) => ({ fileName, originalName: fileName, mimeType, size: 1, uploadedAt: 'today' });
+    const { pictures, others } = splitHandoffFiles([file('a.png', 'image/png'), file('b.pdf', 'application/pdf'), file('c.txt', 'text/plain')]);
+    expect(pictures.map((f) => f.fileName)).toEqual(['a.png', 'b.pdf']);
+    expect(others.map((f) => f.fileName)).toEqual(['c.txt']);
+  });
+  it('starts a reply that names the step', async () => {
+    const { stepFeedbackText } = await import('./presentation');
+    expect(stepFeedbackText(1, 'Mark it done')).toBe('Step 2 didn\'t work ("Mark it done"). What I saw: ');
+  });
+});

@@ -14,6 +14,19 @@ export const workResultLinkSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('preview'), label: z.string().trim().min(1), previewTargetId: z.string().min(1) }).strict(),
 ]);
 
+const walkthroughLine = z.string().trim().min(1).max(500);
+
+/** The parts that make checking a handoff cheap. Every part is optional, so a
+ * handoff without one still saves, and each is short enough to read at a glance. */
+export const workResultWalkthroughSchema = z.object({
+  tryIt: z.array(workResultLinkSchema).max(6).optional(),
+  steps: z.array(z.object({ step: walkthroughLine, expect: walkthroughLine.optional() }).strict()).max(8).optional(),
+  checked: z.array(walkthroughLine).max(12).optional(),
+  notChecked: z.array(walkthroughLine).max(12).optional(),
+  nextStep: z.object({ label: z.string().trim().min(1).max(60), message: z.string().trim().min(1).max(2000) }).strict().optional(),
+  details: z.string().max(100_000).optional(),
+}).strict();
+
 export const workResultCodeRevisionSchema = z.object({
   commitSha: z.string().nullable(), workingTreeState: z.enum(['clean', 'dirty', 'unknown']),
   capturedAt: z.string().min(1), checkpointRef: z.string().optional(),
@@ -46,6 +59,7 @@ export const reviewContentSchema = z.object({
 export const saveWorkResultSchema = z.object({
   requestId: z.string().min(1).max(200), body: workResultBodySchema, title: z.string().optional(),
   attachments: z.array(workResultAttachmentSchema).optional(), links: z.array(workResultLinkSchema).optional(), attention: z.string().optional(),
+  walkthrough: workResultWalkthroughSchema.optional(),
   taskIds: z.array(z.string().min(1)).optional(), supersedesId: z.string().optional(),
   sourceChatSessionId: z.string().optional(), sourceEventId: z.string().optional(),
 }).strict();
