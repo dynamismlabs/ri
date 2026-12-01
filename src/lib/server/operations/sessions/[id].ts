@@ -313,7 +313,8 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
     if (updates.model && updates.model !== existing.model) recordHarnessModelUse(existing.harness, updates.model);
     if ('label' in body) {
       publishSessionTitle(id, row.executionId);
-      void import('@/lib/sessions/derive-label').then(({ syncSessionTitle }) => syncSessionTitle(id));
+      void import('@/lib/sessions/derive-label').then(({ syncSessionTitle }) => syncSessionTitle(id))
+        .catch((error) => console.warn(`[PATCH /api/sessions/:id] could not sync the title of ${id}:`, error));
     }
 
     if (executorChanged) {
