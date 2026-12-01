@@ -43,14 +43,14 @@ import { DEFAULT_HARNESS, isKnownHarnessId, type HarnessId } from '@/lib/harness
 import { workspaceReviewPreferencesSchema } from '@/lib/workspaces/review-preferences';
 import { listEntityMarkers, remoteLinkTarget, splitRemoteId } from '@/lib/entity-refs/parse-markers';
 import { linksFromTexts } from '@/lib/entity-refs/derive-links';
-import { CHAT_PAGE_SIZE } from '@/constants/chat';
+import { CHAT_PAGE_SIZE, MESSAGE_RECALL_LIMIT } from '@/constants/chat';
 import { OUTCOME_SOURCES } from '@/db/types';
 import { mergeScratchpad } from '@/lib/scratchpad/merge';
 import { FILE_TOOL_NAMES, fileTargetPath, isSubagentTool } from '@/lib/executions/tool-display';
 import { isProgressNote, PROGRESS_NOTE_PHASE } from '@/lib/executions/progress-note';
 import { replyNamesTextFile } from '@/lib/sessions/reply-text';
 import { replyNamesFile } from '@/lib/sessions/reply-artifacts';
-import { isArtifactMessage } from '@/lib/db/schema';
+import { isArtifactMessage, isRecallMessage } from '@/lib/db/schema';
 import type { ArtifactCursor, ArtifactMessage } from '@/lib/sessions/artifact-messages';
 import { activityReasonForEventSource, isActivity, shouldThrottledBump, type ActivityReason } from '@/lib/sessions/activity';
 import type { ReferencePage, ReferenceRow, ReferenceSection } from '@/lib/sessions/contracts';
@@ -11292,6 +11292,21 @@ export function listChatEvents(
 export function chatEventInsertionCursor(sessionId: string, eventId: string): number | null {
   const row = getDb().select({ sessionId: chatEvents.sessionId, cursor: sql<number>`${chatEvents}.rowid` }).from(chatEvents).where(eq(chatEvents.id, eventId)).get();
   return row?.sessionId === sessionId ? row.cursor : null;
+}
+
+/** The person's latest sends, read through the small human-message index. */
+export function listRecallMessages(sessionId: string, authorMemberId: string | null = null) {
+  return getDb().select({
+    id: chatEvents.id, createdAt: chatEvents.createdAt, content: chatEvents.content,
+    role: chatEvents.role, source: chatEvents.source,
+    authorMemberId: chatEvents.authorMemberId, senderSessionId: chatEvents.senderSessionId,
+  }).from(chatEvents)
+    .where(and(
+      eq(chatEvents.sessionId, sessionId), isRecallMessage(chatEvents),
+      authorMemberId === null ? isNull(chatEvents.authorMemberId) : eq(chatEvents.authorMemberId, authorMemberId),
+    ))
+    .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
+    .limit(MESSAGE_RECALL_LIMIT).all().reverse();
 }
 
 /**

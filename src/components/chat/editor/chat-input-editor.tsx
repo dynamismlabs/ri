@@ -311,9 +311,8 @@ export interface ChatInputEditorProps {
    * editor cycles back through them (stashing the in-progress draft first);
    * ArrowDown on the last line walks forward and hands the draft back once
    * you step past the newest entry. Consumers own what counts as "sent":
-   * the execution composer derives this from the persisted transcript so it
-   * survives reloads like a real shell history; the legacy chat derives it
-   * from its in-memory message list. Omit (or pass empty) to disable recall.
+   * the execution composer loads recent sends independently of transcript
+   * paging and merges live messages. Omit (or pass empty) to disable recall.
    */
   history?: string[];
 }

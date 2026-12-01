@@ -9,3 +9,6 @@
  * user scrolls toward the top.
  */
 export const CHAT_PAGE_SIZE = 1000;
+
+/** Sent messages kept for Up/Down recall, independent of transcript paging. */
+export const MESSAGE_RECALL_LIMIT = 20;

@@ -1,0 +1,1 @@
+CREATE INDEX `idx_chat_events_recall` ON `chat_events` (`session_id`,`author_member_id`,`created_at`,`id`) WHERE ("chat_events"."role" = 'user' AND "chat_events"."source" = 'user' AND "chat_events"."sender_session_id" IS NULL);
