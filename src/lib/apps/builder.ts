@@ -380,10 +380,18 @@ export async function startChange(sourceId: string): Promise<AppSourceRecord> {
   const source = requireFolder(sourceId);
   if (source.changeFolder && fs.existsSync(/* turbopackIgnore: true */ source.changeFolder)) return source;
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-');
-  const branch = `change/${stamp}`;
   const changes = path.join(/* turbopackIgnore: true */ getWorkDir(), 'app-changes');
   fs.mkdirSync(/* turbopackIgnore: true */ changes, { recursive: true });
-  const folder = path.join(/* turbopackIgnore: true */ changes, `${path.basename(source.folder!)}-${stamp}`);
+  // Named to the second, so a second change in the same second (an Update right after a Discard)
+  // takes the next free name rather than failing on the first one's folder or branch.
+  const taken = async (branch: string, folder: string) => {
+    if (fs.existsSync(/* turbopackIgnore: true */ folder)) return true;
+    try { await git(source.folder!, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`]); return true; } catch { return false; }
+  };
+  let name = stamp;
+  for (let n = 2; await taken(`change/${name}`, path.join(/* turbopackIgnore: true */ changes, `${path.basename(source.folder!)}-${name}`)); n += 1) name = `${stamp}-${n}`;
+  const branch = `change/${name}`;
+  const folder = path.join(/* turbopackIgnore: true */ changes, `${path.basename(source.folder!)}-${name}`);
   await git(source.folder!, ['worktree', 'add', '-q', '-b', branch, folder, 'HEAD']);
   return updateAppSource(source.id, { changeFolder: folder, changeBranch: branch })!;
 }

@@ -119,3 +119,19 @@ describe('an update the builder merges', () => {
     expect(applied).toEqual([]);
   });
 });
+
+describe('opening changes', () => {
+  it('opens a second change in the same second under the next free name', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-01T12:00:00Z'));
+    const { source, work } = await updateWaitingOnTheBuilder();
+    const { discardChange } = await import('./builder');
+    // The first change's folder stays on disk (a discard that couldn't remove it, or a test's leftovers).
+    await discardChange(source.id);
+    fs.mkdirSync(work, { recursive: true });
+    const again = await startChange(source.id);
+    expect(again.changeFolder).toBe(`${work}-2`);
+    expect(fs.existsSync(again.changeFolder!)).toBe(true);
+    vi.useRealTimers();
+  });
+});
