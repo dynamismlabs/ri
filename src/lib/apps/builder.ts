@@ -434,7 +434,7 @@ async function settleChange(source: AppSourceRecord, commit: string, reported?: 
     if (!stdout.trim()) await git(source.folder!, ['merge', '-q', '--ff-only', commit]);
   } catch { /* The folder moved on its own. The branch keeps the change. */ }
   if (source.changeFolder) { try { await git(source.folder!, ['worktree', 'remove', '--force', source.changeFolder]); } catch { /* Already gone. */ } }
-  updateAppSource(source.id, { changeFolder: null, changeBranch: null });
+  updateAppSource(source.id, { changeFolder: null, changeBranch: null, changeUpdateCommit: null });
   // The release the kit says is answering now, which it checked before saying so.
   await recordCatalogVersion(source, await releaseCommit(source.folder!, reported) ?? commit);
 }
@@ -475,7 +475,7 @@ export async function recordCatalogVersion(source: AppSourceRecord, running: str
 export async function discardChange(sourceId: string): Promise<AppSourceRecord> {
   const source = requireFolder(sourceId);
   if (source.changeFolder) { try { await git(source.folder!, ['worktree', 'remove', '--force', source.changeFolder]); } catch { /* Already gone. */ } }
-  return updateAppSource(source.id, { changeFolder: null, changeBranch: null })!;
+  return updateAppSource(source.id, { changeFolder: null, changeBranch: null, changeUpdateCommit: null })!;
 }
 
 export function requireFolder(sourceId: string): AppSourceRecord {

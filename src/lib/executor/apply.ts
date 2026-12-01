@@ -51,6 +51,7 @@ import type { WorkerEvent } from '@/lib/workers/protocol';
 import { currentRemoteSignal, mirrorSignal } from './remote-live';
 import { settleTurn } from './turns';
 import { drainQueue, lastTurnFinishedNormally, noteTurnEnded } from '@/lib/sessions/message-queue-state';
+import { turnFinished } from '@/lib/sessions/turn-finished';
 import { recordAgentRequestOutput, queueAgentBlockedUpdates, recordConversationOutput, conversationThreadForSession, queueConversationOutput } from '@/lib/db/queries';
 import { isProgressNote } from '@/lib/executions/progress-note';
 
@@ -175,6 +176,7 @@ export function applyRunnerSignal(
         // The chat's queue moves on only after a turn that finished normally.
         noteTurnEnded(chatSessionId, signal.ok && !signal.stopped);
         scheduleQueueDrain(chatSessionId);
+        if (signal.ok && !signal.stopped) turnFinished(chatSessionId);
       });
       return;
   }

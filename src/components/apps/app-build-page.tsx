@@ -129,7 +129,7 @@ export function AppBuildPage({ sourceId, navigate }: { sourceId: string; navigat
   const [notice, setNotice] = useState<string | null>(null);
   const update = useCatalogUpdate(sourceId, (mode) => {
     setError(null);
-    setNotice(mode === 'merge' ? 'You changed this app, so the builder is merging the update into a change first. Apply it when it’s ready.' : mode === 'current' ? 'It already has this version.' : null);
+    setNotice(mode === 'merge' ? 'The update conflicts with your changes to this app, so the builder is merging the two. Ri applies it as soon as the builder is done.' : mode === 'current' ? 'It already has this version.' : null);
     void queryClient.invalidateQueries({ queryKey: ['app-builder-chat', sourceId] });
   });
   const askToFix = useMutation({
