@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { MenuAction } from '@/components/system/menu-action';
 import { useCoordinatorName } from '@/hooks/use-user-state';
 import type { RailSession } from '@/lib/api/sessions';
@@ -132,7 +132,16 @@ export function RecentGroup({
   renderRow: (session: RailSession, groupAddress?: string) => ReactNode;
   touch?: boolean;
 }) {
-  const { pendingInputSessionIds, streamingSessionIds } = useWorkActivity();
+  const { activeSessionId, pendingInputSessionIds, streamingSessionIds } = useWorkActivity();
+  const activeChildId = childSessions.find((s) => s.id === activeSessionId)?.id ?? null;
+  const [foldedFor, setFoldedFor] = useState<string | null>(null);
+  const shown = open || (activeChildId !== null && foldedFor !== activeChildId);
+  const toggle = () => {
+    const next = !shown;
+    // Automatic reveal need not be stored. An explicit fold still closes it.
+    if (open !== next) onToggle();
+    setFoldedFor(next ? null : activeChildId);
+  };
   const counts = startedGroupCounts(childSessions, pendingInputSessionIds, streamingSessionIds);
   const title = startedByTitle(startedBy, useCoordinatorName());
   return (
@@ -147,11 +156,11 @@ export function RecentGroup({
         touch={touch}
         count={childSessions.length}
         {...counts}
-        open={open}
-        onToggle={onToggle}
+        open={shown}
+        onToggle={toggle}
         className="ml-[30px] mr-1"
       />
-      {open && (
+      {shown && (
         <div className="mb-1 ml-[18px] mt-0.5 border-l border-border pl-1">
           {childSessions.map((s) => <div key={s.id}>{renderRow(s, startedBy.address)}</div>)}
         </div>
@@ -168,7 +177,6 @@ export function GroupedSessionList({ sessions, workspaceId, renderRow, touch }: 
   touch?: boolean;
 }) {
   const selecting = useWorkspaceSelection()?.selecting ?? false;
-  const { activeSessionId } = useWorkActivity();
   const [openGroups, toggleGroup] = useOpenStartedGroups();
   const entries = useMemo(() => groupRecentSessions(sessions, new Set([workspaceId])), [sessions, workspaceId]);
   if (selecting) return sessions.map((s) => <div key={s.id}>{renderRow(s)}</div>);
@@ -178,7 +186,7 @@ export function GroupedSessionList({ sessions, workspaceId, renderRow, touch }: 
     startedBy={entry.startedBy}
     childSessions={entry.children}
     newest={entryNewest(entry)}
-    open={openGroups.has(entry.key) || entry.children.some((s) => s.id === activeSessionId)}
+    open={openGroups.has(entry.key)}
     onToggle={() => toggleGroup(entry.key)}
     renderRow={renderRow}
     touch={touch}

@@ -28,7 +28,8 @@ beforeAll(async () => {
     const record=(kind,value)=>window.actions.push({kind,value});
     const noop=()=>{};
     const navigation={openAgent:id=>record('agent',id),openExecution:id=>record('chat',id),goHome:()=>record('home',null),openTask:noop,openNote:noop};
-    const activity={activeSessionId:null,activeExecutionId:null,streamingSessionIds:new Set(['work-a','work-b']),pendingInputSessionIds:new Set(['approve-a','approve-b']),backgroundSessionIds:new Set(),setActiveExecutionId:noop,setSessionStreaming:noop};
+    const active=new URLSearchParams(location.search).get('active');
+    const activity={activeSessionId:active,activeExecutionId:active,streamingSessionIds:new Set(['work-a','work-b']),pendingInputSessionIds:new Set(['approve-a','approve-b']),backgroundSessionIds:new Set(),setActiveExecutionId:noop,setSessionStreaming:noop};
     const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity},mutations:{retry:false}}});
     const workspace={id:'shop',name:'Shop',emoji:'☕',areaId:null,attachments:[],isGit:false,status:'active',collapsed:false};
     const by=(kind='chat',id='plan')=>({kind,sessionId:id,address:kind==='chat'?'session:'+id:kind==='agent'?'agent:shop':'coordinator',label:kind==='chat'?'Plan the launch':null,workspaceId:kind==='home'?null:'shop',workspaceName:kind==='home'?null:'Shop',workspaceAttachments:[],workspaceEmoji:'☕',requestStatus:'working',archived:false});
@@ -221,5 +222,19 @@ it('brings Ri’s actual main conversation forward when the phone is already Hom
   const chatPanel = next.a === 'chat' ? 'a' : 'b';
   expect(next[chatPanel]).toBe('chat');
   expect(next.files[chatPanel]).toBe(false);
+  await page.close();
+});
+
+it('lets the disclosure fold the group containing the chat on screen', async () => {
+  const page = await pageFor('recent&active=copy');
+  const group = page.locator('[data-started-group="session:plan"]');
+  await group.getByText('Write the copy', { exact: true }).waitFor();
+  await group.getByRole('button', { name: /Collapse chats/ }).click();
+  expect(await group.locator('[data-started-fold]').getAttribute('aria-expanded')).toBe('false');
+  expect(await group.getByText('Write the copy', { exact: true }).count()).toBe(0);
+  expect(await actions(page)).toEqual([]);
+  await group.getByRole('button', { name: /Expand chats/ }).click();
+  expect(await group.getByText('Write the copy', { exact: true }).count()).toBe(1);
+  expect(await actions(page)).toEqual([]);
   await page.close();
 });

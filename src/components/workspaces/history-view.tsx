@@ -196,7 +196,6 @@ function DateGroups({
   onOpenWorkspaceSettings: (id: string) => void;
 }) {
   const [openGroups, toggleGroup] = useOpenStartedGroups();
-  const { activeSessionId } = useDashboard();
   return (
     <>
       {groups.map((group) => (
@@ -222,9 +221,8 @@ function DateGroups({
                 startedBy={entry.startedBy}
                 childSessions={entry.children}
                 newest={entryNewest(entry)}
-                // Open while it holds the chat on screen, so you can see where
-                // you are. That doesn't change what this browser keeps open.
-                open={openGroups.has(entry.key) || entry.children.some((c) => c.id === activeSessionId)}
+                // The group reveals the chat on screen until explicitly folded.
+                open={openGroups.has(entry.key)}
                 onToggle={() => toggleGroup(entry.key)}
                 renderRow={(session, groupAddress) => <HistoryRow
                   session={session}
