@@ -15,6 +15,8 @@ beforeAll(async () => {
     import {TooltipProvider} from '@/components/ui/tooltip';
     import {ConfirmProvider} from '@/components/ui/confirm-dialog';
     import {WorkContext} from '@/contexts/work-context';
+    import {DashboardProvider as RealDashboardProvider,useDashboard as useRealDashboard} from './src/contexts/dashboard-context';
+    import {StartedGroupHeading} from '@/components/workspaces/started-group-heading';
     import {WorkspaceSelectionProvider,useWorkspaceSelection} from '@/components/workspaces/workspace-selection-context';
     import {AgentRailRow} from '@/components/workspaces/agent-rail-row';
     import {HistoryView} from '@/components/workspaces/history-view';
@@ -46,9 +48,15 @@ beforeAll(async () => {
     client.setQueryData(['sessions','needs-review'],sessions.filter(s=>s.id.startsWith('unread')));
     client.setQueryData(trpc.userState.list.queryKey({}),{coordinatorName:'Rye',executionInactiveAfterDays:7});
     function Selection(){const selection=useWorkspaceSelection();return <button onClick={selection.selecting?selection.exit:selection.enter}>{selection.selecting?'Stop selecting':'Select chats'}</button>}
+    function HomeNavigationProbe(){
+      const d=useRealDashboard();
+      return <><button onClick={()=>{d.setMobileTab('agents');d.setPanelTab('a','notes');d.setPanelTab('b','tasks');d.setFileInFront('a',true);d.setFileInFront('b',true)}}>Show agent list</button>
+        <output data-navigation-state>{JSON.stringify({mobileTab:d.mobileTab,activeView:d.activeView,a:d.panelATab,b:d.panelBTab,files:d.filesInFront})}</output>
+        <StartedGroupHeading startedBy={by('home','ri-main')} count={2} open={false} onToggle={noop}/></>;
+    }
     const surface=new URLSearchParams(location.search).get('surface');
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><TooltipProvider><ConfirmProvider><WorkContext navigation={navigation} activity={activity}><WorkspaceSelectionProvider><SessionHoverProvider disabled>
-      {surface==='recent'?<aside style={{width:320}}><HistoryView/></aside>:surface==='board'?<AgentActivityBoard focusBucket={null}/>:surface==='mobile'?<MobileAgentsView/>:<><RailStatusPills/><aside style={{width:320,height:700}}><Selection/><AgentRailRow workspace={workspace} onOpenSettings={noop} onOpenLauncher={noop} onCreateExecution={noop}/></aside></>}
+      {surface==='home-navigation'?<RealDashboardProvider><HomeNavigationProbe/></RealDashboardProvider>:surface==='recent'?<aside style={{width:320}}><HistoryView/></aside>:surface==='board'?<AgentActivityBoard focusBucket={null}/>:surface==='mobile'?<MobileAgentsView/>:<><RailStatusPills/><aside style={{width:320,height:700}}><Selection/><AgentRailRow workspace={workspace} onOpenSettings={noop} onOpenLauncher={noop} onCreateExecution={noop}/></aside></>}
     </SessionHoverProvider></WorkspaceSelectionProvider></WorkContext></ConfirmProvider></TooltipProvider></QueryClientProvider>);
   `, [{
     name: 'document-navigation',
@@ -197,5 +205,21 @@ it('keeps Recent parent rows navigable while only the chevron folds children', a
   expect(await group.getByText('Draft the email', { exact: true }).count()).toBe(0);
   await page.locator('[data-started-group="coordinator"]').getByRole('button', { name: 'Open Rye', exact: true }).click();
   expect((await actions(page)).at(-1)).toEqual({ kind: 'home', value: null });
+  await page.close();
+});
+
+it('brings Ri’s actual main conversation forward when the phone is already Home on Agents', async () => {
+  const page = await pageFor('home-navigation');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Show agent list', exact: true }).click();
+  const state = async () => JSON.parse((await page.locator('[data-navigation-state]').textContent())!);
+  expect((await state()).mobileTab).toBe('agents');
+  await page.getByRole('button', { name: 'Open Rye', exact: true }).press('Enter');
+  await expect.poll(async () => (await state()).mobileTab).toBe('chat');
+  const next = await state();
+  expect(next.activeView).toEqual({ kind: 'home' });
+  const chatPanel = next.a === 'chat' ? 'a' : 'b';
+  expect(next[chatPanel]).toBe('chat');
+  expect(next.files[chatPanel]).toBe(false);
   await page.close();
 });

@@ -11,12 +11,15 @@ import { useDismissRailFlyout } from './rail-flyout';
 
 /** All starter links use the owning document's chat navigation. */
 export function useOpenStartedParent(startedBy: StartedBy) {
-  const { openAgent, openExecution, goHome } = useWorkNavigation();
+  const { openAgent, openExecution, goHome, openCurrentChat } = useWorkNavigation();
   const dismiss = useDismissRailFlyout();
   return () => {
     dismiss?.();
     if (startedBy.kind === 'agent' && startedBy.workspaceId) openAgent(startedBy.workspaceId);
-    else if (startedBy.kind === 'home') goHome();
+    else if (startedBy.kind === 'home') {
+      if (openCurrentChat) openCurrentChat(null);
+      else goHome();
+    }
     else openExecution(startedBy.sessionId);
   };
 }
