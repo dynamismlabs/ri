@@ -2548,6 +2548,10 @@ export const isAuthRequiredEvent = (t: { source: AnySQLiteColumn }) => sql`${t.s
 export const isConnectionCardEvent = (t: { source: AnySQLiteColumn }) =>
   sql`${t.source} IN ('connection_request', 'connection_response')`;
 
+/** Human sends only. The recall reader repeats this literal partial-index predicate. */
+export const isRecallMessage = (t: { role: AnySQLiteColumn; source: AnySQLiteColumn; senderSessionId: AnySQLiteColumn }) =>
+  sql`(${t.role} = 'user' AND ${t.source} = 'user' AND ${t.senderSessionId} IS NULL)`;
+
 /** Messages that can share artifacts. Literal predicate shared with the paged reader. */
 export const isArtifactMessage = (t: { source: AnySQLiteColumn; attachments: AnySQLiteColumn }) =>
   sql`(${t.source} = 'agent' OR ${t.attachments} <> '[]')`;
@@ -2628,6 +2632,9 @@ export const chatEvents = sqliteTable(
       .on(table.sessionId, table.externalEventId, table.sourcePartIndex)
       .where(sql`${table.externalEventId} IS NOT NULL`),
     index('idx_chat_events_session_created').on(table.sessionId, table.createdAt),
+    index('idx_chat_events_recall')
+      .on(table.sessionId, table.authorMemberId, table.createdAt, table.id)
+      .where(isRecallMessage(table)),
     // SQLite appends rowid to this index, so insertion-order team cursors
     // seek and page without sorting every event in a long chat.
     index('idx_chat_events_session_cursor').on(table.sessionId),

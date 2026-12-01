@@ -18,14 +18,34 @@ import { parseSourceMarkers } from '@/lib/chat-sources/reference';
 
 import { parseEntitySegments } from '@/lib/entity-refs/parse-markers';
 import { parseSkillReferences } from '@/lib/agent-skills/parse-invocation';
+import { MESSAGE_RECALL_LIMIT } from '@/constants/chat';
+import type { ChatEventRecord } from '@/db/types';
 
 /**
- * Cap on how many recent sent messages the ring holds. The transcript
- * itself is paged at 1000 events; user messages are a subset of that, and
- * nobody arrow-keys back through hundreds of entries — this just bounds
- * the array we rebuild on every send.
+ * Cap on recent sent messages, shared with the independent history query.
  */
-export const HISTORY_RECALL_LIMIT = 200;
+export const HISTORY_RECALL_LIMIT = MESSAGE_RECALL_LIMIT;
+
+export type RecallMessage = Pick<ChatEventRecord, 'id' | 'createdAt' | 'role' | 'source' | 'content' | 'senderSessionId' | 'authorMemberId'>;
+
+/** Merge persisted history with new sends delivered through the live transcript. */
+export function mergeRecallHistory(
+  saved: readonly RecallMessage[],
+  live: readonly RecallMessage[],
+  authorMemberId: string | null,
+): string[] {
+  const messages = new Map(saved.map(message => [message.id, message]));
+  for (const message of live) {
+    if (message.role === 'user' && message.source === 'user'
+      && message.senderSessionId === null && message.authorMemberId === authorMemberId) {
+      messages.set(message.id, message);
+    }
+  }
+  const recent = [...messages.values()].sort((a, b) =>
+    a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+  ).slice(-HISTORY_RECALL_LIMIT);
+  return buildRecallHistory(recent);
+}
 
 /**
  * Turn a stored user-message `content` back into the plain, editable text
