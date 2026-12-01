@@ -2,12 +2,24 @@
 
 import { CornerDownRight } from 'lucide-react';
 import { useCoordinatorName } from '@/hooks/use-user-state';
-import { useDashboard } from '@/contexts/dashboard-context';
-import { executionView, HOME_VIEW } from '@/lib/client/active-view';
+import { useWorkNavigation } from '@/contexts/work-context';
 import { Button } from '@/components/system/button';
 import { startedByTitle, type StartedBy } from '@/lib/sessions/started-by';
 import { Tip } from '@/components/ui/tip';
 import { cn } from '@/lib/utils';
+import { useDismissRailFlyout } from './rail-flyout';
+
+/** All starter links use the owning document's chat navigation. */
+export function useOpenStartedParent(startedBy: StartedBy) {
+  const { openAgent, openExecution, goHome } = useWorkNavigation();
+  const dismiss = useDismissRailFlyout();
+  return () => {
+    dismiss?.();
+    if (startedBy.kind === 'agent' && startedBy.workspaceId) openAgent(startedBy.workspaceId);
+    else if (startedBy.kind === 'home') goHome();
+    else openExecution(startedBy.sessionId);
+  };
+}
 
 /**
  * The mark on a chat another chat started (docs/started-chats.md): a corner
@@ -43,14 +55,9 @@ export function StartedFromLine({ startedBy, className, iconSize = 11 }: { start
  * keeps it in view without scrolling back.
  */
 export function StartedFromLink({ startedBy, compact = false }: { startedBy: StartedBy; compact?: boolean }) {
-  const { openAgent, setActiveView } = useDashboard();
   const coordinatorName = useCoordinatorName();
   const title = startedByTitle(startedBy, coordinatorName);
-  const open = () => {
-    if (startedBy.kind === 'agent' && startedBy.workspaceId) openAgent(startedBy.workspaceId);
-    else if (startedBy.kind === 'home') setActiveView(HOME_VIEW);
-    else setActiveView(executionView(startedBy.sessionId));
-  };
+  const open = useOpenStartedParent(startedBy);
   return (
     <Tip label="Started by this chat. Its answer goes back there.">
       <Button

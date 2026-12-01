@@ -1,18 +1,21 @@
 'use client';
 
-import { ChevronRight } from 'lucide-react';
+import { useMemo, type ReactNode } from 'react';
 import { MenuAction } from '@/components/system/menu-action';
-import { useDashboard } from '@/contexts/dashboard-context';
 import { useCoordinatorName } from '@/hooks/use-user-state';
 import type { RailSession } from '@/lib/api/sessions';
-import { HOME_VIEW } from '@/lib/client/active-view';
 import { coverAttachmentUrl } from '@/lib/attachments/view';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { isSessionUnread } from '@/lib/utils/session-sort';
-import { startedByTitle, type StartedBy } from '@/lib/sessions/started-by';
+import { entryNewest, groupRecentSessions, startedByTitle, type StartedBy } from '@/lib/sessions/started-by';
 import { cn } from '@/lib/utils';
 import { CoordinatorAvatar } from '@/components/shared/coordinator-mark';
 import { HistoryRow, sessionRankedAt, WorkspaceAvatar } from './history-row';
+import { StartedDisclosure } from './started-group-heading';
+import { useOpenStartedParent } from './started-mark';
+import { useOpenStartedGroups } from '@/lib/client/started-folds';
+import { useWorkActivity } from '@/contexts/work-context';
+import { useWorkspaceSelection } from './workspace-selection-context';
 
 /**
  * What a folded group's chats are doing, counted the way their dots are:
@@ -33,11 +36,13 @@ export function startedGroupCounts(children: readonly RailSession[], pending: Re
 
 /**
  * The line under a chat that started others: how many, and what they're
- * doing. A click opens them in place and folds them again. Its counts are
+ * doing. Only the chevron folds or unfolds them. Its counts are
  * the only summary a folded group needs: the header's pills list a chat
  * that waits on you directly.
  */
 export function StartedFoldLine({
+  title,
+  touch = false,
   count,
   needs,
   unread,
@@ -46,6 +51,8 @@ export function StartedFoldLine({
   onToggle,
   className,
 }: {
+  title: string;
+  touch?: boolean;
   count: number;
   needs: number;
   unread: number;
@@ -56,20 +63,13 @@ export function StartedFoldLine({
 }) {
   const sep = <span aria-hidden className="text-[9.5px] text-muted-foreground/40">·</span>;
   return (
-    <MenuAction
-      density="compact"
-      type="button"
-      aria-expanded={open}
-      onClick={onToggle}
-      data-started-fold
-      className={cn('flex min-w-0 items-center gap-1 text-left', className)}
-    >
-      <ChevronRight size={10} aria-hidden className={cn('flex-shrink-0 text-muted-foreground/75 transition-transform', open && 'rotate-90')} />
+    <div className={cn('flex min-w-0 flex-wrap items-center gap-x-1 text-left', className)}>
+      <StartedDisclosure title={title} open={open} onToggle={onToggle} touch={touch} />
       <span className="flex-shrink-0 text-[9.5px] text-muted-foreground/75">{count} started</span>
       {needs > 0 && <>{sep}<span className="flex-shrink-0 text-[9.5px] text-amber-600 dark:text-amber-400">{needs} {needs === 1 ? 'needs' : 'need'} you</span></>}
       {unread > 0 && <>{sep}<span className="flex-shrink-0 text-[9.5px] font-medium text-foreground/80">{unread} unread</span></>}
       {working > 0 && <>{sep}<span className="flex-shrink-0 text-[9.5px] text-emerald-700 dark:text-emerald-400">{working} working</span></>}
-    </MenuAction>
+    </div>
   );
 }
 
@@ -78,24 +78,19 @@ export function StartedFoldLine({
  * chats, not its main chat, so this row stands in for it while it has
  * started chats in the list. It opens that main chat.
  */
-function StarterRow({ startedBy, newest }: { startedBy: StartedBy; newest: RailSession }) {
-  const { openAgent, setActiveView } = useDashboard();
+function StarterRow({ startedBy, newest, touch }: { startedBy: StartedBy; newest: RailSession; touch?: boolean }) {
   const coordinatorName = useCoordinatorName();
   const title = startedByTitle(startedBy, coordinatorName);
-  const open = () => (startedBy.kind === 'agent' && startedBy.workspaceId ? openAgent(startedBy.workspaceId) : setActiveView(HOME_VIEW));
+  const open = useOpenStartedParent(startedBy);
   return (
-    <div
-      role="button"
-      tabIndex={0}
+    <MenuAction
+      type="button"
+      density={touch ? 'normal' : 'compact'}
+      size={touch ? 'touch' : undefined}
       onClick={open}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          open();
-        }
-      }}
+      aria-label={`Open ${title}`}
       data-starter-row={startedBy.address}
-      className="relative flex cursor-pointer items-start gap-1.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/40"
+      className="relative flex items-start gap-1.5 text-left"
     >
       {startedBy.kind === 'home' ? (
         <span className="mt-px flex h-5 w-5 flex-shrink-0 items-center justify-center"><CoordinatorAvatar size="sm" /></span>
@@ -106,14 +101,14 @@ function StarterRow({ startedBy, newest }: { startedBy: StartedBy; newest: RailS
           wsName={startedBy.workspaceName ?? 'Agent'}
         />
       )}
-      <div className="min-w-0 flex-1 leading-tight">
-        <div className="flex items-baseline gap-1.5">
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className="flex items-baseline gap-1.5">
           <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-foreground/90">{title}</span>
           <span className="flex-shrink-0 text-[9px] text-muted-foreground/60">{formatCompactRelative(sessionRankedAt(newest))}</span>
-        </div>
-        <div className="mt-0.5 truncate text-[9.5px] text-muted-foreground/70">{startedBy.kind === 'home' ? 'Main chat' : startedBy.workspaceName}</div>
-      </div>
-    </div>
+        </span>
+        <span className="mt-0.5 block truncate text-[9.5px] text-muted-foreground/70">{startedBy.kind === 'home' ? 'Main chat' : startedBy.workspaceName}</span>
+      </span>
+    </MenuAction>
   );
 }
 
@@ -127,6 +122,8 @@ export function RecentGroup({
   onToggle,
   onOpenWorkspaceSettings,
   onOpenLauncher,
+  renderRow,
+  touch,
 }: {
   parent: RailSession | null;
   startedBy: StartedBy;
@@ -136,17 +133,23 @@ export function RecentGroup({
   onToggle: () => void;
   onOpenWorkspaceSettings?: (workspaceId: string) => void;
   onOpenLauncher?: (workspaceId: string) => void;
+  renderRow?: (session: RailSession, groupAddress?: string) => ReactNode;
+  touch?: boolean;
 }) {
-  const { pendingInputSessionIds, streamingSessionIds } = useDashboard();
+  const { pendingInputSessionIds, streamingSessionIds } = useWorkActivity();
   const counts = startedGroupCounts(childSessions, pendingInputSessionIds, streamingSessionIds);
+  const title = startedByTitle(startedBy, useCoordinatorName());
+  const row = renderRow ?? ((session: RailSession, groupAddress?: string) => <HistoryRow session={session} groupAddress={groupAddress} onOpenWorkspaceSettings={onOpenWorkspaceSettings} onOpenLauncher={onOpenLauncher} />);
   return (
     <div className="flex flex-col" data-started-group={startedBy.address}>
       {parent ? (
-        <HistoryRow session={parent} onOpenWorkspaceSettings={onOpenWorkspaceSettings} onOpenLauncher={onOpenLauncher} />
+        row(parent)
       ) : (
-        <StarterRow startedBy={startedBy} newest={newest} />
+        <StarterRow startedBy={startedBy} newest={newest} touch={touch} />
       )}
       <StartedFoldLine
+        title={title}
+        touch={touch}
         count={childSessions.length}
         {...counts}
         open={open}
@@ -155,17 +158,34 @@ export function RecentGroup({
       />
       {open && (
         <div className="mb-1 ml-[18px] mt-0.5 border-l border-border pl-1">
-          {childSessions.map((s) => (
-            <HistoryRow
-              key={s.id}
-              session={s}
-              groupAddress={startedBy.address}
-              onOpenWorkspaceSettings={onOpenWorkspaceSettings}
-              onOpenLauncher={onOpenLauncher}
-            />
-          ))}
+          {childSessions.map((s) => <div key={s.id}>{row(s, startedBy.address)}</div>)}
         </div>
       )}
     </div>
   );
+}
+
+/** The agent's chooser and lists use Recent's grouping and persisted folds. */
+export function GroupedSessionList({ sessions, workspaceId, renderRow, touch }: {
+  sessions: RailSession[];
+  workspaceId: string;
+  renderRow: (session: RailSession, groupAddress?: string) => ReactNode;
+  touch?: boolean;
+}) {
+  const selecting = useWorkspaceSelection()?.selecting ?? false;
+  const { activeSessionId } = useWorkActivity();
+  const [openGroups, toggleGroup] = useOpenStartedGroups();
+  const entries = useMemo(() => groupRecentSessions(sessions, new Set([workspaceId])), [sessions, workspaceId]);
+  if (selecting) return sessions.map((s) => <div key={s.id}>{renderRow(s)}</div>);
+  return entries.map((entry) => entry.kind === 'row' ? <div key={entry.key}>{renderRow(entry.session)}</div> : <RecentGroup
+    key={entry.key}
+    parent={entry.parent}
+    startedBy={entry.startedBy}
+    childSessions={entry.children}
+    newest={entryNewest(entry)}
+    open={openGroups.has(entry.key) || entry.children.some((s) => s.id === activeSessionId)}
+    onToggle={() => toggleGroup(entry.key)}
+    renderRow={renderRow}
+    touch={touch}
+  />);
 }
