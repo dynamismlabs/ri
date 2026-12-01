@@ -13,7 +13,7 @@
   const ask = (label, prompt) => button(label, `data-ask="${escape(prompt)}"`, 'primary')
   const source = (label = 'Open source') => button(label, 'data-source', 'text-button')
   const pill = (label, cls = '') => `<span class="pill ${cls}">${label}</span>`
-  const appFile = key => ({travel:'travel-app.html',jobs:'job-search-app.html',people:'people-app.html'}[key])
+  const appFile = key => ({travel:'travel-app.html',jobs:'job-search-app.html',people:'crm-app.html'}[key])
   const links = Object.entries({travel:'Travel',jobs:'Job Search',people:'People'})
   const bookings = {
     flight: {title:'Arrive in Lisbon', provider:'Flight RA 204', kind:'Flight', time:'08:40', details:'DEN to LIS · Tuesday, Nov 10', reference:'RA-7416', primary:'Nov 9, 18:00 MST', secondary:'Nov 10, 08:40 WET', first:'Departure', second:'Arrival', source:'Flight confirmation · Oct 12', prompt:'Explain the dates and local times for this flight, including the overnight arrival.'},

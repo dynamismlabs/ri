@@ -85,7 +85,7 @@ A chat's model gets a server's instructions only where it can use that server's 
 
 Each block says the servers' words are guidance for their own tools that never grant permission or override the person, Ri's instructions or another server. An app's text can't close the block from inside. When a connection's instructions change, the live chats that could have been told them restart when idle (`recycleForInstructionsChange`): an agent's place restarts that agent's chats, Ri's own place restarts Ri's own chats, and any other server restarts every chat. The conversation resumes with the new ones.
 
-Checked on November 18, 2026 against People, Job Search, Travel and Bookmarks running as services on a Mac (2025-11-25 connections), each added read-only to a disposable Ri by its address: Ri kept each app's instructions (People 889 characters, Job Search 1,371, Travel 908, Bookmarks 536). With People On in the main chat, its session block named People alone. `load_app_tools` on the main chat's integrations endpoint listed the other three, and loading each returned its own instructions.
+Checked on November 18, 2026 against CRM (then People), Job Search, Travel and Bookmarks running as services on a Mac (2025-11-25 connections), each added read-only to a disposable Ri by its address: Ri kept each app's instructions (People 889 characters, Job Search 1,371, Travel 908, Bookmarks 536). With People On in the main chat, its session block named People alone. `load_app_tools` on the main chat's integrations endpoint listed the other three, and loading each returned its own instructions.
 
 ## Prompts
 
@@ -311,7 +311,7 @@ Someone who downloads Ri needs no Node, pnpm or kit checkout for apps (shared sp
 On November 12, 2026, Ri's own app package system was removed, since nobody used it and each thing is now done one way:
 
 - `@ri/app-kit` (`packages/app-kit`), the local app engine (`src/lib/local-apps`), its routes (`/api/local-apps/*`, the `localApps` tRPC router), the catalog and packaging scripts (`apps:catalog`, `apps:dev`, `scripts/local-apps-*`), the builder for app drafts, and its documents.
-- The bundled apps: People, Job search, Travel and Bookmarks. Their product specs stay in `docs/` to port later on the kit.
+- The bundled apps: People (now CRM), Job search, Travel and Bookmarks. Their product specs stay in `docs/` to port later on the kit.
 - Finances moved, with its history, to its own repository (`~/dynamism/apps/finances` on the owner's Mac).
 
 Everything is in git history at `3c442810`, the last commit that had it.
