@@ -219,7 +219,7 @@ it('reads a typed time in the picker', async () => {
     await page.getByRole('button', { name: 'Send message' }).click({ button: 'right' });
     await page.getByRole('button', { name: /^Send later/ }).click();
     await page.getByLabel('Type a time').fill('in 2 hours');
-    await expect.poll(() => page.locator('[data-slot="send-later-picker"] [role="status"]').textContent()).toContain('to send today at');
+    await expect.poll(() => page.locator('[data-slot="send-later-picker"] [role="status"]').textContent()).toMatch(/↩ to send (today|tomorrow) at \d/);
     await page.getByLabel('Type a time').press('Enter');
     await expect.poll(() => home.adds.length).toBe(1);
     expect(Date.parse(String(home.adds[0]!.sendAt))).toBeGreaterThan(Date.now() + 119 * 60_000);

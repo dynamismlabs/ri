@@ -100,7 +100,7 @@ describe('Up next', () => {
     expect(html).toContain('then update the changelog');
     expect(html).toContain('Verify staging');
     expect(html).not.toContain('write the release notes');
-    expect(html).toContain('2 more later · next at');
+    expect(html).toMatch(/2 more later · next (tomorrow )?at /);
     expect(html).toContain(', every hour');
   });
 
