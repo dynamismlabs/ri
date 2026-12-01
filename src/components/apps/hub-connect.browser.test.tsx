@@ -11,7 +11,7 @@ beforeAll(async () => {
     import {TipProvider} from '@/components/ui/tip';
     import {useHubConnect} from '@/components/apps/hub-connect';
     document.documentElement.classList.toggle('dark',new URLSearchParams(location.search).get('theme')==='dark');
-    function Harness(){const hub=useHubConnect();return <><button onClick={()=>void hub.connect('app-people')}>Choose accounts</button>{hub.dialog}</>;}
+    function Harness(){const hub=useHubConnect();return <><button onClick={()=>void hub.connect('app-crm')}>Choose accounts</button>{hub.dialog}</>;}
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient()}><TipProvider><Harness/></TipProvider></QueryClientProvider>);
   `,
     [
@@ -23,7 +23,7 @@ beforeAll(async () => {
             loader: 'js',
             contents: `
       const tool=(name,description,requested,asks=false)=>({name,description,requested,asks});
-      const auth={appId:'app-people',appName:'People',purpose:'to remember the people you write to and meet',options:{
+      const auth={appId:'app-crm',appName:'CRM',purpose:'to remember the people you write to and meet',options:{
         accounts:[
           {connectionId:'c-home',toolkitId:'gmail',service:'Gmail',account:'me@example.com',tools:[tool('gmail__search_messages','Search your mail',true),tool('gmail__get_message','Read one message',true),tool('gmail__send_email','Send an email',false,true)]},
           {connectionId:'c-home',toolkitId:'google_calendar',service:'Google Calendar',account:'me@example.com',tools:[tool('google_calendar__list_events','List events',true)]},
@@ -37,7 +37,7 @@ beforeAll(async () => {
       export const trpcClient={personalApps:{
         hubBegin:{mutate:async(input)=>{window.calls.push(['begin',input]);return {authorizationUrl:'http://127.0.0.1:3000/oauth/authorize?resource=http%3A%2F%2F127.0.0.1%3A3000%2Fapi%2Fintegrations%2Fmcp'};}},
         hubAuthorization:{query:async(input)=>{window.calls.push(['authorization',input]);return auth;}},
-        hubApprove:{mutate:async(input)=>{window.calls.push(['approve',input]);return {appId:'app-people',appName:'People',connected:true};}},
+        hubApprove:{mutate:async(input)=>{window.calls.push(['approve',input]);return {appId:'app-crm',appName:'CRM',connected:true};}},
       }};
     `,
           }));
@@ -60,10 +60,10 @@ for (const theme of ['light', 'dark'])
         await page.goto(`${fixture.url}/?theme=${theme}`);
         await page.getByRole('button', { name: 'Choose accounts' }).click();
         const dialog = page.getByRole('dialog');
-        await dialog.getByRole('heading', { name: 'Let People use your accounts through Ri?' }).waitFor();
+        await dialog.getByRole('heading', { name: 'Let CRM use your accounts through Ri?' }).waitFor();
         expect(await dialog.getByText('“to remember the people you write to and meet”').count()).toBe(1);
         const box = (name: RegExp) => dialog.getByRole('checkbox', { name });
-        // What People asked for is ticked; what it didn't, and Send, are not.
+        // What CRM asked for is ticked; what it didn't, and Send, are not.
         expect(await box(/gmail__search_messages/).first().getAttribute('aria-checked')).toBe('true');
         expect(await box(/gmail__send_email/).getAttribute('aria-checked')).toBe('false');
         expect(await box(/See your tasks/).getAttribute('aria-checked')).toBe('false');
@@ -78,7 +78,7 @@ for (const theme of ['light', 'dark'])
         await dialog.waitFor({ state: 'detached' });
         const calls = await page.evaluate(() => (window as unknown as { calls: unknown[] }).calls);
         expect(calls).toEqual([
-          ['begin', { appId: 'app-people' }],
+          ['begin', { appId: 'app-crm' }],
           ['authorization', { authorizationUrl: expect.stringContaining('/oauth/authorize') }],
           ['approve', {
             authorizationUrl: expect.stringContaining('/oauth/authorize'),

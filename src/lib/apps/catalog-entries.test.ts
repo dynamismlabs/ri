@@ -60,17 +60,17 @@ describe('catalog entries', () => {
 describe('the catalog\'s order, which is the order people see', () => {
   const app = (id: string, version = 'v1.0.0') => ({ ...entry, id, name: id, version });
   it('keeps an app where it is when its entry changes, and puts a new one last', () => {
-    const apps = [app('people'), app('bookmarks'), app('travel')];
-    expect(withEntry(apps, app('bookmarks', 'v1.1.0')).map((item) => `${item.id}@${item.version}`)).toEqual(['people@v1.0.0', 'bookmarks@v1.1.0', 'travel@v1.0.0']);
-    expect(withEntry(apps, app('tide-log')).map((item) => item.id)).toEqual(['people', 'bookmarks', 'travel', 'tide-log']);
+    const apps = [app('crm'), app('bookmarks'), app('travel')];
+    expect(withEntry(apps, app('bookmarks', 'v1.1.0')).map((item) => `${item.id}@${item.version}`)).toEqual(['crm@v1.0.0', 'bookmarks@v1.1.0', 'travel@v1.0.0']);
+    expect(withEntry(apps, app('tide-log')).map((item) => item.id)).toEqual(['crm', 'bookmarks', 'travel', 'tide-log']);
   });
   it('moves the apps it names to the top, in that order, and keeps the rest as they were', () => {
-    const apps = [app('bookmarks'), app('job-search'), app('people'), app('travel')];
-    expect(orderedApps(apps, ['people']).map((item) => item.id)).toEqual(['people', 'bookmarks', 'job-search', 'travel']);
-    expect(orderedApps(apps, ['travel', 'people', 'travel']).map((item) => item.id)).toEqual(['travel', 'people', 'bookmarks', 'job-search']);
-    expect(() => orderedApps(apps, ['peple'])).toThrow(/no peple/);
+    const apps = [app('bookmarks'), app('job-search'), app('crm'), app('travel')];
+    expect(orderedApps(apps, ['crm']).map((item) => item.id)).toEqual(['crm', 'bookmarks', 'job-search', 'travel']);
+    expect(orderedApps(apps, ['travel', 'crm', 'travel']).map((item) => item.id)).toEqual(['travel', 'crm', 'bookmarks', 'job-search']);
+    expect(() => orderedApps(apps, ['crn'])).toThrow(/no crn/);
   });
-  it('ships with People first', () => {
-    expect(CatalogSchema.parse(bundled).apps[0]?.id).toBe('people');
+  it('ships with CRM first', () => {
+    expect(CatalogSchema.parse(bundled).apps[0]?.id).toBe('crm');
   });
 });

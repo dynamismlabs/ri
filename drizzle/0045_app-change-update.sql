@@ -1,0 +1,1 @@
+ALTER TABLE `app_sources` ADD `change_update_commit` text;

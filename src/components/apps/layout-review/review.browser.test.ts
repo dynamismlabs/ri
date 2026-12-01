@@ -196,30 +196,30 @@ it('shows one grouped library, visible creation buttons and discovery at desktop
   } finally { await page.close(); }
 }, 90_000);
 
-it('lists Ri\'s own apps in Discover, People first, and adds one from its details', async () => {
+it('lists Ri\'s own apps in Discover, CRM first, and adds one from its details', async () => {
   const app = (id: string, name: string, reaches: string[]) => ({
     id, name, description: `${name}, built and run by Ri.`, reaches, git: `https://github.com/dynamismlabs/app-${id}.git`, version: 'v0.1.5',
     checksum: `sha256-${'a'.repeat(64)}`, sourceId: null, personalAppId: null, installedVersion: null, updateAvailable: false,
   });
-  responses['appBuilds.catalog'] = { apps: [app('people', 'People', ['your Gmail through Ri (read only)']), app('bookmarks', 'Bookmarks', [])], error: null };
-  responses['appBuilds.addFromCatalog'] = { source: { id: 'source-people' }, job: { id: 'job-1', state: 'running', steps: [] } };
+  responses['appBuilds.catalog'] = { apps: [app('crm', 'CRM', ['your Gmail through Ri (read only)']), app('bookmarks', 'Bookmarks', [])], error: null };
+  responses['appBuilds.addFromCatalog'] = { source: { id: 'source-crm' }, job: { id: 'job-1', state: 'running', steps: [] } };
   const page = await open();
   try {
     const discover = page.getByRole('region', { name: 'Discover and details', exact: true });
-    await discover.locator('[data-item="catalog:people"]').waitFor();
+    await discover.locator('[data-item="catalog:crm"]').waitFor();
     const order = () => discover.getByRole('article').evaluateAll(elements => elements.map(element => element.getAttribute('data-item')));
-    expect((await order()).slice(0, 2)).toEqual(['catalog:people', 'catalog:bookmarks']);
+    expect((await order()).slice(0, 2)).toEqual(['catalog:crm', 'catalog:bookmarks']);
     await page.getByRole('group', {name:'Discover types'}).getByRole('button', { name: 'Apps', exact: true }).click();
-    await expect.poll(async () => (await order()).slice(0, 2)).toEqual(['catalog:people', 'catalog:bookmarks']);
+    await expect.poll(async () => (await order()).slice(0, 2)).toEqual(['catalog:crm', 'catalog:bookmarks']);
     // The library lists only what the person has.
     const library = page.getByRole('region', { name: 'Your library', exact: true });
     expect(await library.locator('[data-item^="catalog:"]').count()).toBe(0);
-    await discover.getByRole('button', { name: 'Details for People', exact: true }).click();
-    const details = page.getByRole('region', { name: 'People details', exact: true });
+    await discover.getByRole('button', { name: 'Details for CRM', exact: true }).click();
+    const details = page.getByRole('region', { name: 'CRM details', exact: true });
     await details.getByText('your Gmail through Ri (read only)').waitFor();
-    await details.getByRole('button', { name: 'Add People', exact: true }).click();
-    await expect.poll(() => page.evaluate(() => (window as unknown as { actions: string[][] }).actions)).toContainEqual(['navigate', 'build/source-people']);
-    expect(writes.find(write => write.procedure === 'appBuilds.addFromCatalog')!.input).toMatchObject({ id: 'people' });
+    await details.getByRole('button', { name: 'Add CRM', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { actions: string[][] }).actions)).toContainEqual(['navigate', 'build/source-crm']);
+    expect(writes.find(write => write.procedure === 'appBuilds.addFromCatalog')!.input).toMatchObject({ id: 'crm' });
   } finally { await page.close(); }
 });
 

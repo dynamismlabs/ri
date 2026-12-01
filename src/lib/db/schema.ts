@@ -849,6 +849,12 @@ export const appSources = sqliteTable('app_sources', {
   /** A change in progress: its working copy and branch. */
   changeFolder: text(),
   changeBranch: text(),
+  /**
+   * A change Update opened to merge a catalog version into the person's own changes: that version's
+   * commit. The person already asked for the update, so Ri applies the change by itself once the
+   * builder's commit includes it (src/lib/apps/update-apply.ts).
+   */
+  changeUpdateCommit: text(),
   /** An app added from Ri's catalog (src/lib/apps/catalog.json): its entry's ID. */
   catalogId: text(),
   /** The catalog version the app includes, and the upstream commit it resolved to. */
@@ -2015,6 +2021,24 @@ export type WorkResultLink =
   | { kind: 'url'; label: string; url: string }
   | { kind: 'preview'; label: string; previewTargetId: string };
 
+/**
+ * What helps a person check a handoff, shown under the chat's final message:
+ * where to try it, the steps to check it, what the agent checked and couldn't,
+ * the one next step it would take, and the technical details (folded).
+ */
+export interface WorkResultWalkthrough {
+  /** Where the person can use the work now: a running local app, a beamd link, a preview, staging. */
+  tryIt?: WorkResultLink[];
+  /** Two to four things to do, each with what they should see. */
+  steps?: { step: string; expect?: string }[];
+  checked?: string[];
+  notChecked?: string[];
+  /** The step the agent takes when the person says go. `message` is sent to the chat as theirs. */
+  nextStep?: { label: string; message: string };
+  /** Markdown for commits, files, tests and IDs. */
+  details?: string;
+}
+
 export interface WorkResultCodeRevision {
   commitSha: string | null;
   workingTreeState: 'clean' | 'dirty' | 'unknown';
@@ -2104,6 +2128,7 @@ export const workResults = sqliteTable('work_results', {
   links: text({ mode: 'json' }).$type<WorkResultLink[]>().notNull().default([]),
   codeRevision: text({ mode: 'json' }).$type<WorkResultCodeRevision>(),
   supersedesId: text().references((): AnySQLiteColumn => workResults.id, { onDelete: 'restrict' }),
+  walkthrough: text({ mode: 'json' }).$type<WorkResultWalkthrough>(),
 }, (table) => [
   index('idx_work_results_source_chat').on(table.sourceChatSessionId, table.createdAt, table.id),
   index('idx_work_results_source_execution').on(table.sourceExecutionId, table.createdAt, table.id),
@@ -2534,6 +2559,10 @@ export const isAuthRequiredEvent = (t: { source: AnySQLiteColumn }) => sql`${t.s
 export const isConnectionCardEvent = (t: { source: AnySQLiteColumn }) =>
   sql`${t.source} IN ('connection_request', 'connection_response')`;
 
+/** Human sends only. The recall reader repeats this literal partial-index predicate. */
+export const isRecallMessage = (t: { role: AnySQLiteColumn; source: AnySQLiteColumn; senderSessionId: AnySQLiteColumn }) =>
+  sql`(${t.role} = 'user' AND ${t.source} = 'user' AND ${t.senderSessionId} IS NULL)`;
+
 /** Messages that can share artifacts. Literal predicate shared with the paged reader. */
 export const isArtifactMessage = (t: { source: AnySQLiteColumn; attachments: AnySQLiteColumn }) =>
   sql`(${t.source} = 'agent' OR ${t.attachments} <> '[]')`;
@@ -2614,6 +2643,9 @@ export const chatEvents = sqliteTable(
       .on(table.sessionId, table.externalEventId, table.sourcePartIndex)
       .where(sql`${table.externalEventId} IS NOT NULL`),
     index('idx_chat_events_session_created').on(table.sessionId, table.createdAt),
+    index('idx_chat_events_recall')
+      .on(table.sessionId, table.authorMemberId, table.createdAt, table.id)
+      .where(isRecallMessage(table)),
     // SQLite appends rowid to this index, so insertion-order team cursors
     // seek and page without sorting every event in a long chat.
     index('idx_chat_events_session_cursor').on(table.sessionId),

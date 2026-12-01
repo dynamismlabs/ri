@@ -400,7 +400,7 @@ the Schedules window, which still uses it.
 
 ## Data and API
 
-### Schema (one generated migration, `ADD COLUMN` only, no rebuilds)
+### Schema (one generated migration, `0047_send-later`, `ADD COLUMN` only, no rebuilds)
 
 - `queued_messages.send_at` text, nullable: when the Home sends it. Null for
   a message queued behind the current turn. Indexed for the tick.

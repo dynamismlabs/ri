@@ -49,7 +49,6 @@ import {
 import { approvalResponseView } from '@/lib/executions/integration-approvals';
 import { computeEditDiff } from '@/lib/executions/edit-diff';
 import { extractPullRequestUrl } from '@/lib/executions/pr-link';
-import { isProgressNote } from '@/lib/executions/progress-note';
 import { describeToolCall, describeToolResult, fileTargetPath, isSubagentTool, toolDisplayName, type ToolGlyph } from '@/lib/executions/tool-display';
 import { decodeBackgroundTaskEvent } from '@/lib/executor/background-task-event';
 import { DEFAULT_HARNESS, harnessDefinition, isKnownHarnessId, type HarnessId } from '@/lib/harness/registry';
@@ -92,7 +91,7 @@ import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection
 import { IntegrationApprovalCard } from '@/components/chat-ui/approvals/integration-approval-card';
 import { DiffLines, FileChip } from '@/components/chat-ui/artifacts/file-chip';
 import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
-import { OutputHandoffActions } from '@/components/chat-ui/handoffs/output-handoff-actions';
+import type { HandoffPlacement } from '@/components/chat-ui/activity/transcript-grouping';
 import { resultEventId } from '@/components/chat-ui/handoffs/presentation';
 import { PreparationStatus } from '@/components/chat-ui/handoffs/preparation-status';
 import { EmailComposer } from '@/components/chat-ui/email/email-composer';
@@ -151,8 +150,8 @@ interface ExecutionEventProps {
    * lib/executions/integration-approvals.ts). Absent → the row stands alone.
    */
   approvalGroup?: readonly ChatEventRecord[];
-  /** Internal reviewer activity remains inspectable without packaging actions. */
-  handoffActions?: boolean;
+  /** For a handoff row: how it shows given what came after it (transcript-grouping.ts). */
+  handoff?: HandoffPlacement;
 }
 
 /** The small line above a message the main agent sent from a check-in's note. */
@@ -175,11 +174,10 @@ function CheckInOrigin({ sessionId, at }: { sessionId: string; at: string }) {
  *   - tool_call / tool_result — collapsible cards, paired visually.
  *   - system / result / background_task / recap / rate_limit / error / unknown — bespoke.
  */
-export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoffActions }: ExecutionEventProps) {
+export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoff }: ExecutionEventProps) {
   hot(`render ExecutionEvent[${event.source}]`);
   const [expanded, setExpanded] = useState(false);
   const capabilities = useChatCapabilities();
-  const canPrepareResult = handoffActions ?? capabilities.prepareResults;
   const coordinationMessage = (event.raw as {agentCoordination?: {checkIn?: {at?: string}; deliveryId?: string; content?: string; senderKind?: string; sourceSessionId?: string; sourceEventId?: string; kind?: string; directions?: string; originalRequest?: string; relatedRequestId?: string; lateFollowup?: boolean}} | null)?.agentCoordination;
   // A system-authored outcome retains its saved role and error source, with
   // the same provenance and full-message presentation as other received sends.
@@ -192,7 +190,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
     }
     case 'work_result': {
       const id = resultEventId(event);
-      return id ? <ResultRenderer resultId={id} /> : <p className="text-xs text-muted-foreground">Saved handoff reference is unavailable.</p>;
+      return id ? <ResultRenderer resultId={id} placement={handoff} sessionId={sessionId} /> : <p className="text-xs text-muted-foreground">Saved handoff reference is unavailable.</p>;
     }
     case 'user': {
       const metadata = coordinationMessage;
@@ -291,8 +289,6 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
               timestamp={event.createdAt}
             />
           )}
-          {/* A progress note is what the agent was doing, not a result to hand on. */}
-          {canPrepareResult && sessionId && !event.externalParentToolCallId && !isProgressNote(event) && <OutputHandoffActions event={event} sessionId={sessionId} />}
         </div>
       );
 

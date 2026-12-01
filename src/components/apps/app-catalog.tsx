@@ -13,18 +13,19 @@ import { ensureAppBuilderChat } from './new-app-dialog';
  * Update an app added from the catalog (docs/personal-apps.md "The catalog"). When the person
  * changed the app, Ri opens a change and this asks the builder to merge the update there first.
  */
-export function useCatalogUpdate(sourceId: string | null, onDone?: (mode: 'current' | 'switch' | 'merge') => void) {
+export function useCatalogUpdate(sourceId: string | null, onDone?: (mode: 'current' | 'switch' | 'merge' | 'moved', movedTo?: string) => void) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () => {
-      const update = await trpcClient.appBuilds.updateFromCatalog.mutate({ id: sourceId! });
+      const update = await trpcClient.appBuilds.updateFromCatalog.mutate({ id: sourceId!, returnTo: `${window.location.pathname}${window.location.search}` });
       if (update.mode === 'merge') {
         const chat = await ensureAppBuilderChat(sourceId!);
         await trpcClient.sessions.messagesPost.mutate({ params: { id: chat.id }, body: { id: uuidv7(), content: update.message } });
       }
-      return update.mode;
+      // A renamed app moved to its new one, which is installing: its page is the new app's.
+      return { mode: update.mode, movedTo: update.mode === 'moved' ? update.source.id : undefined };
     },
-    onSuccess: (mode) => onDone?.(mode),
+    onSuccess: ({ mode, movedTo }) => onDone?.(mode, movedTo),
     onSettled: () => queryClient.invalidateQueries({ queryKey: trpc.appBuilds.pathKey() }),
   });
 }

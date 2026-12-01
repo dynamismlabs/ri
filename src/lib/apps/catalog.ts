@@ -24,6 +24,8 @@ import {
   type AppJob,
 } from './builder';
 import { catalogRef, CatalogError, type CatalogEntry } from './catalog-entries';
+import { currentCatalogId } from './catalog-renames';
+import { removeApp } from './remove';
 import { catalogEntry, CATALOG_LIST_WAIT_MS, readCatalog } from './catalog-feed';
 import { treeChecksum } from './catalog-checksum';
 import { runningCommit } from './status';
@@ -37,8 +39,10 @@ export interface CatalogApp extends CatalogEntry {
   personalAppId: string | null;
   /** The catalog version its running release includes. Null until it's installed. */
   installedVersion: string | null;
-  /** Added, and the catalog has another version. */
+  /** Added, and the catalog has another version, or the app was renamed. */
   updateAvailable: boolean;
+  /** The name the added app has in Ri when the catalog renamed it (catalog-renames.ts), so Update says what it becomes. */
+  renamedFrom: string | null;
 }
 
 export async function listCatalogApps(): Promise<{ apps: CatalogApp[]; error: string | null }> {
@@ -48,14 +52,18 @@ export async function listCatalogApps(): Promise<{ apps: CatalogApp[]; error: st
   const sources = listAppSources();
   return {
     apps: entries.map((entry) => {
-      const source = sources.find((candidate) => candidate.catalogId === entry.id);
+      // Added under this id, or under one the catalog renamed to it.
+      const source = sources.find((candidate) => candidate.catalogId === entry.id)
+        ?? sources.find((candidate) => !!candidate.catalogId && candidate.catalogId !== entry.id && currentCatalogId(candidate.catalogId) === entry.id);
+      const renamed = !!source && source.catalogId !== entry.id;
       return {
         ...entry,
         sourceId: source?.id ?? null,
         personalAppId: source?.personalAppId ?? null,
         installedVersion: source?.catalogVersion ?? null,
         // Against what's running: an app added but not installed yet has nothing to update.
-        updateAvailable: !!source?.catalogVersion && source.catalogVersion !== entry.version,
+        updateAvailable: !!source?.catalogVersion && (renamed || source.catalogVersion !== entry.version),
+        renamedFrom: renamed ? source!.name : null,
       };
     }),
     error: null,
@@ -118,7 +126,7 @@ export async function addCatalogApp(id: string, request?: RequestLike, returnTo?
   finally { adding.delete(entry.id); }
 }
 
-async function addOnce(entry: CatalogEntry, request?: RequestLike, returnTo?: string): Promise<{ source: AppSourceRecord; job: AppJob }> {
+async function addOnce(entry: CatalogEntry, request?: RequestLike, returnTo?: string, ready?: () => Promise<void>): Promise<{ source: AppSourceRecord; job: AppJob }> {
   if (listAppSources().some((source) => source.catalogId === entry.id)) throw new AppBuildError('conflict', `${entry.name} is already added.`);
   // Removed before: its folder (with any changes the person made) and its data were kept. Install
   // that folder again rather than clone over it. Its data comes back with it, kept by the app's id.
@@ -148,6 +156,8 @@ async function addOnce(entry: CatalogEntry, request?: RequestLike, returnTo?: st
     await ensureCommitIdentity(staging, tools);
     // Something made the folder meanwhile (the person, another Ri): leave it be.
     if (fs.existsSync(/* turbopackIgnore: true */ folder)) throw new AppBuildError('conflict', `${folder} already exists. Move it, or add ${entry.name} by hand.`);
+    // The new version is here and checked: whatever it replaces can go now (moveRenamed).
+    await ready?.();
     fs.renameSync(/* turbopackIgnore: true */ staging, /* turbopackIgnore: true */ folder);
   } catch (error) {
     fs.rmSync(/* turbopackIgnore: true */ staging, { recursive: true, force: true });
@@ -162,18 +172,41 @@ async function addOnce(entry: CatalogEntry, request?: RequestLike, returnTo?: st
 export type CatalogUpdate =
   /** Already at the catalog's version, or the running app already includes it. */
   | { mode: 'current'; version: string }
-  /** The person never changed the app: the kit switches straight to the new version. */
+  /** The catalog renamed the app: the new one is added and installing, with the old one's data. */
+  | { mode: 'moved'; version: string; job: AppJob; source: AppSourceRecord }
+  /**
+   * The kit switches to the new version: straight to it when the person never changed the app, or to
+   * Ri's merge of it with their changes when the two don't conflict.
+   */
   | { mode: 'switch'; version: string; job: AppJob }
-  /** The person changed it: a change is open, and the builder merges the update there first. */
+  /**
+   * The update conflicts with the person's changes: a change is open, the builder merges it there,
+   * and Ri applies it once the builder's turn finishes with the merge committed (update-apply.ts).
+   */
   | { mode: 'merge'; version: string; commit: string; source: AppSourceRecord; message: string };
 
-/** What the builder is asked to do when the person changed an app the catalog updated. */
+/** What the builder is asked to do when the update conflicts with the person's own changes. */
 export function mergeRequest(entry: Pick<CatalogEntry, 'name' | 'version'>, commit: string, previous: string | null): string {
   return [
-    `${entry.name} has an update in Ri's catalog: ${entry.version}${previous ? `, after ${previous}` : ''}. This app has changes of the person's own, so merge the update into this change first.`,
+    `${entry.name} has an update in Ri's catalog: ${entry.version}${previous ? `, after ${previous}` : ''}. It conflicts with changes of the person's own, so merge it into this change.`,
     `It's already fetched. Run git merge ${commit} here. Keep both the person's changes and the update. Where they conflict, keep what the person meant and take everything else from the update.`,
-    'Then run the checks, commit the merge, and tell me what changed and anything you had to decide. The person applies the change when they are ready.',
+    "Then run the checks and commit the merge. The person already asked for this update, so Ri applies it as soon as you finish, through the kit's checks. Don't install or switch it yourself. Tell me what changed and anything you had to decide.",
   ].join('\n\n');
+}
+
+/**
+ * Merge the update into the change's working copy. The commit it made, or null when it conflicts,
+ * in which case the working copy is left as it was.
+ */
+async function mergeUpdate(change: AppSourceRecord, entry: Pick<CatalogEntry, 'name' | 'version'>, commit: string, tools: Tools): Promise<string | null> {
+  const folder = change.changeFolder!;
+  await ensureCommitIdentity(folder, tools);
+  try { await git(folder, ['merge', '--no-edit', '-m', `Merge ${entry.name} ${entry.version} from Ri's catalog`, commit], tools); }
+  catch {
+    try { await git(folder, ['merge', '--abort'], tools); } catch { /* Nothing to abort. */ }
+    return null;
+  }
+  return (await git(folder, ['rev-parse', 'HEAD'], tools)).stdout.trim();
 }
 
 /** Whether `commit` includes `target`. */
@@ -182,9 +215,12 @@ async function includes(folder: string, commit: string, target: string, tools: T
 }
 
 /** Update an app added from the catalog to the catalog's version. */
-export async function updateCatalogApp(sourceId: string): Promise<CatalogUpdate> {
+export async function updateCatalogApp(sourceId: string, request?: RequestLike, returnTo?: string): Promise<CatalogUpdate> {
   const source = requireFolder(sourceId);
   if (!source.catalogId) throw new AppBuildError('invalid', `${source.name} wasn’t added from Ri’s catalog.`);
+  // Renamed, once the catalog lists the new one. Until then it updates under its old id as before.
+  const renamed = currentCatalogId(source.catalogId);
+  if (renamed !== source.catalogId && await catalogEntry(renamed).catch(() => null)) return moveRenamed(source, renamed, request, returnTo);
   const entry = await requireEntry(source.catalogId);
   if (!source.catalogVersion) throw new AppBuildError('invalid', `${source.name} isn’t installed yet. Install and connect it first.`);
   if (entry.version === source.catalogVersion) return { mode: 'current', version: entry.version };
@@ -203,7 +239,30 @@ export async function updateCatalogApp(sourceId: string): Promise<CatalogUpdate>
     // The person never changed the app: straight to the new version.
     if (head === source.catalogCommit) return { mode: 'switch', version: entry.version, job: switchTo(source, commit) };
   }
-  const changing = await startChange(source.id);
+  // The person changed it. The update goes into a change either way, recorded so that once it's
+  // merged Ri applies it (update-apply.ts): they already asked. Without conflicts there's nothing for
+  // the builder to decide, so Ri merges and the kit's change checks the merge and switches to it.
+  const changing = updateAppSource((await startChange(source.id)).id, { changeUpdateCommit: commit })!;
+  const merged = await mergeUpdate(changing, entry, commit, tools);
+  if (merged) return { mode: 'switch', version: entry.version, job: switchTo(changing, merged) };
   return { mode: 'merge', version: entry.version, commit, source: changing, message: mergeRequest(entry, commit, source.catalogVersion) };
 }
 
+/**
+ * The catalog renamed an installed app (catalog-renames.ts): add the new one and move the old one's
+ * data to it. The new version is cloned and checked first, so a failure there leaves the old app as
+ * it was. Then the old app is removed, which uninstalls its service and keeps its folder and data,
+ * and the new one installs: the kit moves the data to its new id once the old service is gone (the
+ * app's `formerIds`), along with its connection to the person's accounts. Changes the person made to
+ * the old app stay in its folder.
+ */
+async function moveRenamed(source: AppSourceRecord, id: string, request?: RequestLike, returnTo?: string): Promise<CatalogUpdate> {
+  const entry = await requireEntry(id);
+  if (source.changeFolder) throw new AppBuildError('conflict', 'A change is open. Apply or discard it first, then update.');
+  if (adding.has(entry.id)) throw new AppBuildError('conflict', `${entry.name} is already being added.`);
+  adding.add(entry.id);
+  try {
+    const added = await addOnce(entry, request, returnTo, async () => { await removeApp(source.id); });
+    return { mode: 'moved', version: entry.version, job: added.job, source: added.source };
+  } finally { adding.delete(entry.id); }
+}

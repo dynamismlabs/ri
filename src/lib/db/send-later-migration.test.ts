@@ -7,7 +7,7 @@ import { initDatabase } from './index';
 import { runMigrations } from './migrate';
 
 it('upgrades a populated Home for Send later with columns only: queued messages, chats and preferences keep every row and rowid', () => {
-  const previous = migrationsFolderUpTo('0043_message-queue');
+  const previous = migrationsFolderUpTo('0046_empty_sister_grimm');
   const db = new Database(':memory:');
   try {
     sqliteVec.load(db);

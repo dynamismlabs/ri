@@ -23,6 +23,13 @@ vi.mock('./builder', async (original) => {
   };
 });
 
+// Renames, set per test (catalog-renames.ts).
+const renames = vi.hoisted(() => ({} as Record<string, string>));
+vi.mock('./catalog-renames', async (original) => {
+  const actual = await original<typeof import('./catalog-renames')>();
+  return { ...actual, currentCatalogId: (id: string) => actual.currentCatalogId(id, renames) };
+});
+
 // What the kit's status says the app runs.
 const running = { commit: null as string | null };
 vi.mock('./status', () => ({ runningCommit: vi.fn(async () => running.commit) }));
@@ -75,6 +82,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const key of Object.keys(renames)) delete renames[key];
   vi.unstubAllEnvs();
   setAppBuildSettings({ appsDir: null });
   for (const source of [...q.listAppSources(), ...q.listRemovedAppSources()]) q.deleteAppSource(source.id);
@@ -202,14 +210,41 @@ describe('updating an app from the catalog', () => {
     expect(await updateCatalogApp(source.id)).toEqual({ mode: 'current', version: 'v1.1.0' });
   });
 
-  it('has the builder merge the update first when the person changed the app, and records it once the merge is running', async () => {
+  /** The person's own change, applied: the kit runs it. */
+  function changeByThePerson(folder: string, file: string, text: string) {
+    fs.writeFileSync(path.join(folder, file), text);
+    git(folder, 'add', '-A');
+    git(folder, 'commit', '-q', '-m', 'My change');
+    running.commit = git(folder, 'rev-parse', 'HEAD');
+    return running.commit;
+  }
+
+  it('merges an update into the person\'s changes itself when they don\'t conflict, and switches to the merge', async () => {
     const source = await addAndInstall();
-    // The person's own change, applied: the kit runs it.
-    fs.writeFileSync(path.join(source.folder!, 'mine.md'), 'My tides\n');
-    git(source.folder!, 'add', '-A');
-    git(source.folder!, 'commit', '-q', '-m', 'My change');
-    running.commit = git(source.folder!, 'rev-parse', 'HEAD');
+    const mine = changeByThePerson(source.folder!, 'mine.md', 'My tides\n');
     const next = commitUpstream('tides.md', 'High at noon\n', 'v1.1.0');
+    await publish('v1.1.0');
+
+    const update = await updateCatalogApp(source.id);
+    expect(update).toMatchObject({ mode: 'switch', version: 'v1.1.0' });
+    // The kit switches to Ri's merge commit, which has both the person's change and the update.
+    expect(switched).toHaveLength(1);
+    const merge = switched[0].commit;
+    const work = q.getAppSource(source.id)!.changeFolder!;
+    expect(git(work, 'rev-parse', 'HEAD')).toBe(merge);
+    for (const parent of [mine, next]) expect(() => git(work, 'merge-base', '--is-ancestor', parent, merge)).not.toThrow();
+    expect(fs.readFileSync(path.join(work, 'mine.md'), 'utf8')).toBe('My tides\n');
+    expect(fs.readFileSync(path.join(work, 'tides.md'), 'utf8')).toBe('High at noon\n');
+    expect(q.getAppSource(source.id)).toMatchObject({ changeUpdateCommit: next, catalogVersion: 'v1.0.0' });
+    // Recorded once the merge is running.
+    expect(await nowRunning(source.id, merge)).toBe(true);
+    expect(q.getAppSource(source.id)).toMatchObject({ catalogVersion: 'v1.1.0', catalogCommit: next });
+  });
+
+  it('has the builder merge an update that conflicts with the person\'s changes, to be applied once it\'s merged', async () => {
+    const source = await addAndInstall();
+    changeByThePerson(source.folder!, 'README.md', 'My Tide Log\n');
+    const next = commitUpstream('README.md', 'Tide Log, with heights\n', 'v1.1.0');
     await publish('v1.1.0');
 
     const update = await updateCatalogApp(source.id);
@@ -218,15 +253,13 @@ describe('updating an app from the catalog', () => {
     expect(switched).toEqual([]);
     expect(update.commit).toBe(next);
     expect(update.message).toContain(`git merge ${next}`);
+    expect(update.message).toContain('Ri applies it as soon as you finish');
     expect(update.message).not.toMatch(/—|;/);
+    // Ri's own attempt is undone: the builder starts from a clean working copy.
     const work = update.source.changeFolder!;
-    expect(fs.existsSync(work)).toBe(true);
-    expect(q.getAppSource(source.id)?.catalogVersion).toBe('v1.0.0');
-
-    // The builder merges in the working copy. Applying it switches to the merge, which includes the update.
-    git(work, 'merge', '-q', '--no-edit', next);
-    expect(await nowRunning(source.id, git(work, 'rev-parse', 'HEAD'))).toBe(true);
-    expect(q.getAppSource(source.id)).toMatchObject({ catalogVersion: 'v1.1.0', catalogCommit: next });
+    expect(git(work, 'status', '--porcelain')).toBe('');
+    expect(fs.readFileSync(path.join(work, 'README.md'), 'utf8')).toBe('My Tide Log\n');
+    expect(q.getAppSource(source.id)).toMatchObject({ changeUpdateCommit: next, catalogVersion: 'v1.0.0' });
   });
 
   it('records an update the running app already includes, by the kit\'s status, without switching again', async () => {
@@ -271,6 +304,57 @@ describe('updating an app from the catalog', () => {
 
   it('asks in plain words', () => {
     expect(mergeRequest({ name: 'Tide Log', version: 'v2' }, 'abc', 'v1')).not.toMatch(/—|;/);
+  });
+});
+
+describe('an app the catalog renamed', () => {
+  /** Tide Log added and installed, then renamed to Tide Book in the catalog (the same repository here). */
+  async function renamed() {
+    await publish('v1.0.0');
+    const { source } = await addCatalogApp('tide-log');
+    await nowRunning(source.id, git(source.folder!, 'rev-parse', 'HEAD'));
+    commitUpstream('tides.md', 'High at noon\n', 'v1.1.0');
+    renames['tide-log'] = 'tide-book';
+    await publish('v1.1.0', { id: 'tide-book', name: 'Tide Book' });
+    return q.getAppSource(source.id)!;
+  }
+
+  it('offers the move as its update, and moves: the new app is added and installing, the old one removed with its folder kept', async () => {
+    const old = await renamed();
+    expect((await listCatalogApps()).apps).toEqual([expect.objectContaining({ id: 'tide-book', sourceId: old.id, installedVersion: 'v1.0.0', updateAvailable: true, renamedFrom: 'Tide Log' })]);
+
+    const update = await updateCatalogApp(old.id);
+    expect(update.mode).toBe('moved');
+    if (update.mode !== 'moved') return;
+    expect(update.version).toBe('v1.1.0');
+    expect(update.source).toMatchObject({ name: 'Tide Book', catalogId: 'tide-book', folder: path.join(apps, 'tide-book') });
+    expect(fs.readFileSync(path.join(apps, 'tide-book', 'tides.md'), 'utf8')).toBe('High at noon\n');
+    // Installed last, after the old one is gone, so the kit can move its data (the app's formerIds).
+    expect(installed.at(-1)).toBe(update.source.id);
+    expect(q.getAppSource(old.id)?.removedAt).toBeTruthy();
+    expect(fs.existsSync(old.folder!)).toBe(true);
+    // The new app is the one the catalog lists now.
+    expect((await listCatalogApps()).apps[0]).toMatchObject({ id: 'tide-book', sourceId: update.source.id, renamedFrom: null });
+  });
+
+  it('updates under its old id until the catalog lists the new one', async () => {
+    await publish('v1.0.0');
+    const { source } = await addCatalogApp('tide-log');
+    await nowRunning(source.id, git(source.folder!, 'rev-parse', 'HEAD'));
+    renames['tide-log'] = 'tide-book';
+    const next = commitUpstream('tides.md', 'High at noon\n', 'v1.1.0');
+    await publish('v1.1.0');
+    expect(await updateCatalogApp(source.id)).toMatchObject({ mode: 'switch', version: 'v1.1.0' });
+    expect(switched).toEqual([{ sourceId: source.id, commit: next }]);
+    expect(q.getAppSource(source.id)?.removedAt).toBeNull();
+  });
+
+  it('leaves the old app as it was when the new one can\'t be had', async () => {
+    const old = await renamed();
+    await publish('v1.1.0', { id: 'tide-book', name: 'Tide Book', checksum: `sha256-${'1'.repeat(64)}` });
+    await expect(updateCatalogApp(old.id)).rejects.toThrow(/doesn’t match/);
+    expect(q.getAppSource(old.id)).toMatchObject({ removedAt: null, catalogId: 'tide-log' });
+    expect(fs.existsSync(path.join(apps, 'tide-book'))).toBe(false);
   });
 });
 

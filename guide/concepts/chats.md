@@ -22,8 +22,8 @@ Ask a chat to start another conversation on the same work. They share the folder
 Your main chat and your chats can hand work to another agent. Each hand-off starts a new chat there, and its answer comes back to the chat that asked. Ri shows you where each one came from and keeps you from reading the same result twice.
 
 - **The mark.** A chat another chat started has a small corner arrow before its title. Point at it to see which chat started it. In the chat itself, **from** and that chat's name sit beside the title. Click it to go back.
-- **In Recent.** Started chats sit under the chat that started them, folded into one line that says how many there are and what they're doing. Click the line to open them, and again to fold them. A main chat that started chats shows as their group, even though Recent doesn't list main chats otherwise.
-- **In the top bar and on the Board.** Each chat stays in the list for its own state. When two or more from the same chat land in one list, they stack into one row you can open. **Needs approval** never stacks, since each one needs your decision.
+- **In Recent and the rail.** Started chats sit under the chat that started them. Click the parent's name to open it. The small chevron beside the count shows or folds its started chats. Each child opens its own chat. An agent's messages button opens this grouped list too. On your phone, expand an agent to see it. Your browser remembers which groups you opened. A group reveals the chat on screen, and you can still fold it with its chevron. A parent outside the current list leaves its children as separate rows with the corner arrow.
+- **In the top bar and on the Board.** Each chat stays in the list for its own state. When two or more from the same chat land in one list, they stack under their parent's name. Click the name to open the parent, or the separate chevron to show or fold its children. The phone's Unread and Working lists work the same way. **Needs approval** never stacks, since each one needs your decision.
 - **Not unread twice.** Once a started chat's answer goes back, it leaves **Unread** and **Waiting response**, because the chat that asked already has it. It comes back the moment it needs your approval, works again, or you write in it. After you write in one, it reads like any other chat. **Mark as unread** still brings one back.
 
 A chat that started others gets **Started chats** in its Tools, and an agent's main chat gets a **Started chats** tab. It lists every chat it started: the ones waiting on you first, then the ones working, then the rest, each with where it stands. **Archive finished** archives the ones that returned or stopped and that you never wrote in.
@@ -51,6 +51,23 @@ While a chat works, it writes you short notes as it goes: what it found and what
 When a chat ends a turn, it writes one line under its title: what it did and what, if anything, it needs from you. A chip says how much of your time that takes: **Quick for you**, **Few min for you** or **Needs your time**. Sending it a new message clears the line. Status lines are a trial and on by default. Turn them off in **Settings**, under **General**.
 
 The rail and the top bar sort your chats so you can see at a glance what needs you: **Needs approval**, **Unread**, **Waiting response** and **Working**. A chat counts as read once you engage with it or leave it.
+
+## When a chat finishes work
+
+A chat that finishes something you'll check, use or decide on hands it off to you. That way checking it takes a minute, and you don't have to read back through the chat. The handoff sits under the chat's last message:
+
+- **Try it.** Links to the work itself: the app running on your computer, a Beamd address that opens on any device, or the staging or live site. Point at a link that opens only on the computer running the app, and it says so.
+- **Screenshots** of anything you'd see, and any files the chat made.
+- **How to check.** Two to four steps, each with what you should see. If a step doesn't match, click **Didn't work** to start a reply that names it.
+- **Checked.** What the agent verified itself, and what it couldn't, so you know where to look.
+- **The next step.** One button for what the agent does once you say go, like **Merge PR #81**. It sends that reply for you, and goes away once you write something else.
+- **Details.** The technical record, like the branch, commits and test results, folded away.
+
+Findings and research come the same way: the verdict first, then how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
+
+If a chat finishes work without a handoff, ask it for one in the chat. A handoff's menu opens it on a page of its own, and **Review with AI** has another agent check the work. A handoff never merges, ships or completes anything by itself.
+
+Handoffs and AI review are on by default. Turn them off in **Settings**, under **General**.
 
 ## Questions and permissions
 

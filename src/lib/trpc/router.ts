@@ -40,6 +40,7 @@ import { resolveHomeContext } from '@/lib/home/context';
 import { filePreviewsRouter } from '@/lib/files/router';
 import { artifactsRouter } from '@/lib/sessions/artifacts-router';
 import { messageQueueRouter } from '@/lib/sessions/message-queue-router';
+import { messageRecallRouter } from '@/lib/sessions/message-recall-router';
 import { startedChatsRouter } from '@/lib/sessions/started-chats-router';
 import { resolveHomeExecutionChoices } from '@/lib/home/execution-choices';
 import { isTeamAuthority } from '@/lib/home/authority';
@@ -93,6 +94,7 @@ export const appRouter = router({
   artifacts: artifactsRouter,
   // A chat's queue of messages waiting for their turn (docs/message-queue.md).
   messageQueue: messageQueueRouter,
+  messageRecall: messageRecallRouter,
   startedChats: startedChatsRouter,
   email: emailRouter,
   externalAi: externalAiRouter,

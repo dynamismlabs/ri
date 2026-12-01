@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildRecallHistory,
+  mergeRecallHistory,
   cleanRecalledText,
   recallStep,
   textToDocJSON,
   HISTORY_RECALL_LIMIT,
   type RecallHistoryEvent,
+  type RecallMessage,
 } from './history-recall';
 
 // Terse helper so the fixtures below read as a transcript.
@@ -86,6 +88,37 @@ describe('buildRecallHistory', () => {
 
   it('is empty when there are no user messages', () => {
     expect(buildRecallHistory([ev('assistant', 'agent', 'hi')])).toEqual([]);
+  });
+});
+
+describe('mergeRecallHistory', () => {
+  const message = (n: number, patch: Partial<RecallMessage> = {}): RecallMessage => ({
+    id: String(n).padStart(4, '0'), createdAt: '2026-11-30T00:00:00.000Z',
+    role: 'user', source: 'user', content: `message ${n}`, authorMemberId: null, senderSessionId: null,
+    ...patch,
+  });
+
+  it('keeps history outside the transcript and adds new sends only once', () => {
+    const saved = [message(1), message(2)];
+    const live = [message(2), message(3), message(4, { role: 'assistant', source: 'agent' })];
+    expect(mergeRecallHistory(saved, live, null)).toEqual(['message 1', 'message 2', 'message 3']);
+  });
+
+  it('keeps the latest 20 even when older transcript pages are loaded', () => {
+    const live = Array.from({ length: 40 }, (_, i) => message(i));
+    const history = mergeRecallHistory([message(30)], live, null);
+    expect(history).toHaveLength(20);
+    expect(history[0]).toBe('message 20');
+    expect(history.at(-1)).toBe('message 39');
+  });
+
+  it('excludes other members and other chats steering this chat', () => {
+    expect(mergeRecallHistory([], [
+      message(1, { authorMemberId: 'me' }),
+      message(2, { authorMemberId: 'someone-else' }),
+      message(3, { authorMemberId: 'me', senderSessionId: 'another-chat' }),
+      message(4),
+    ], 'me')).toEqual(['message 1']);
   });
 });
 

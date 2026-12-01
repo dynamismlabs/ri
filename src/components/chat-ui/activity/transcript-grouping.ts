@@ -5,6 +5,7 @@ import { formatSpanSeconds } from '@/lib/executions/duration';
 import { computeEditDiff } from '@/lib/executions/edit-diff';
 import { collectNestedEvents, isSubagentEvent, isSubagentLaunch } from '@/lib/executions/subagent';
 import { fileTargetPath, isPlumbingTool, isSubagentTool } from '@/lib/executions/tool-display';
+import { isProgressNote } from '@/lib/executions/progress-note';
 
 /** A file written/edited during a turn, with cumulative +/− across the turn. */
 export interface TurnFileEdit {
@@ -150,9 +151,91 @@ export function summarizeCounts(c: GroupCounts): string {
   return parts.join(' · ') || 'activity';
 }
 
+/** The contiguous runs of non-user events, each with the index of its first event. */
+function turnsOf(events: ChatEventRecord[]): { start: number; events: ChatEventRecord[] }[] {
+  const turns: { start: number; events: ChatEventRecord[] }[] = [];
+  let i = 0;
+  while (i < events.length) {
+    if (events[i].source === 'user') { i++; continue; }
+    let j = i;
+    while (j < events.length && events[j].source !== 'user') j++;
+    turns.push({ start: i, events: events.slice(i, j) });
+    i = j;
+  }
+  return turns;
+}
+
+function handoffRaw(event: ChatEventRecord): { resultId?: unknown; supersedesId?: unknown } | null {
+  return event.source === 'work_result' && event.raw && typeof event.raw === 'object' && !Array.isArray(event.raw)
+    ? event.raw as { resultId?: unknown; supersedesId?: unknown }
+    : null;
+}
+
+/** A message the agent wrote for the person: not a subagent's, not a between-tools progress note. */
+function isAnswer(event: ChatEventRecord): boolean {
+  return event.source === 'agent' && !isSubagentEvent(event) && !isProgressNote(event);
+}
+
+/**
+ * A handoff is the answer to its turn, so it renders at the end of the turn,
+ * after the final message, whether the turn is live or done. An agent saves it
+ * before writing that message, and keeping it in place put the card above
+ * text that then streamed in below it.
+ */
+export function placeHandoffsLast(events: ChatEventRecord[]): ChatEventRecord[] {
+  if (!events.some((event) => event.source === 'work_result')) return events;
+  const out: ChatEventRecord[] = [];
+  let handoffs: ChatEventRecord[] = [];
+  for (const event of events) {
+    if (event.source === 'user') { out.push(...handoffs, event); handoffs = []; continue; }
+    if (event.source === 'work_result') handoffs.push(event);
+    else out.push(event);
+  }
+  out.push(...handoffs);
+  return out;
+}
+
+/** How a handoff card shows in the chat. */
+export interface HandoffPlacement {
+  /** A later handoff in this chat replaces it, so it folds to a line. */
+  replaced: boolean;
+  /** Nothing the person said has come after it, and its turn is done, so its next step is still the next step. */
+  actionable: boolean;
+  /** Its turn has a final message, which already says the summary, so the card leaves the body to Details. */
+  summarized: boolean;
+}
+
+/** Placement for each handoff event, keyed by event id. `events` in render order. */
+export function handoffPlacements(events: ChatEventRecord[], isRunning: boolean): Map<string, HandoffPlacement> {
+  const placements = new Map<string, HandoffPlacement>();
+  if (!events.some((event) => event.source === 'work_result')) return placements;
+  const replacedIds = new Set<string>();
+  for (const event of events) {
+    const supersedesId = handoffRaw(event)?.supersedesId;
+    if (typeof supersedesId === 'string') replacedIds.add(supersedesId);
+  }
+  const turns = turnsOf(events);
+  turns.forEach((turn, index) => {
+    const live = isRunning && index === turns.length - 1 && turn.start + turn.events.length === events.length;
+    const followedByPerson = turn.start + turn.events.length < events.length;
+    const summarized = turn.events.some(isAnswer);
+    for (const event of turn.events) {
+      const resultId = handoffRaw(event)?.resultId;
+      if (event.source !== 'work_result') continue;
+      placements.set(event.id, {
+        replaced: typeof resultId === 'string' && replacedIds.has(resultId),
+        actionable: !live && !followedByPerson,
+        summarized,
+      });
+    }
+  });
+  return placements;
+}
+
 /**
  * Build the render list. In `full` density every event is its own node.
- * In `condensed`, completed turns collapse per the model above.
+ * In `condensed`, completed turns collapse per the model above. Handoffs move
+ * to the end of their turn in both.
  */
 export function buildTranscriptNodes(
   events: ChatEventRecord[],
@@ -167,6 +250,7 @@ export function buildTranscriptNodes(
     nestedByParentCallId?: ReadonlyMap<string, ChatEventRecord[]>;
   },
 ): TranscriptNode[] {
+  events = placeHandoffsLast(events);
   if (opts.density === 'full') {
     return events.map((event) => ({ kind: 'event', event }));
   }

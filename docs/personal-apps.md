@@ -85,7 +85,7 @@ A chat's model gets a server's instructions only where it can use that server's 
 
 Each block says the servers' words are guidance for their own tools that never grant permission or override the person, Ri's instructions or another server. An app's text can't close the block from inside. When a connection's instructions change, the live chats that could have been told them restart when idle (`recycleForInstructionsChange`): an agent's place restarts that agent's chats, Ri's own place restarts Ri's own chats, and any other server restarts every chat. The conversation resumes with the new ones.
 
-Checked on November 18, 2026 against People, Job Search, Travel and Bookmarks running as services on a Mac (2025-11-25 connections), each added read-only to a disposable Ri by its address: Ri kept each app's instructions (People 889 characters, Job Search 1,371, Travel 908, Bookmarks 536). With People On in the main chat, its session block named People alone. `load_app_tools` on the main chat's integrations endpoint listed the other three, and loading each returned its own instructions.
+Checked on November 18, 2026 against CRM (then People), Job Search, Travel and Bookmarks running as services on a Mac (2025-11-25 connections), each added read-only to a disposable Ri by its address: Ri kept each app's instructions (People 889 characters, Job Search 1,371, Travel 908, Bookmarks 536). With People On in the main chat, its session block named People alone. `load_app_tools` on the main chat's integrations endpoint listed the other three, and loading each returned its own instructions.
 
 ## Prompts
 
@@ -261,10 +261,25 @@ Ri offers recommended apps the way it used to offer its bundled ones, without ca
 - If what's running already includes it, by the kit's own status (`runningCommit` in `status.ts`), Ri just records it.
 - If the folder already has it but it never ran (merged and committed, then not applied, or its checks failed), the kit's safe-change command installs the folder's commit. The folder's HEAD alone never counts as installed.
 - If the person never changed the app (its folder is clean and still at the catalog commit that's running), the kit's safe-change command switches straight to the new version.
-- If they did, Ri opens a change and asks the builder chat to merge the update there (`git merge <commit>`), keeping the person's changes. The person applies that change as usual.
+- If they did, Update opens a change and records the update's commit on it (`changeUpdateCommit`). The person already asked for the update, so it finishes without another click:
+  - **No conflicts:** Ri merges the update into the change itself, and the kit's safe-change command checks the merge and switches to it, as for an app the person never changed. No builder chat.
+  - **Conflicts:** Ri leaves the working copy as it was and asks the builder chat to merge there (`git merge <commit>`), keeping what the person meant. Once a turn of that chat finishes with the update merged and nothing uncommitted, Ri applies the change itself (`src/lib/apps/update-apply.ts`, on `turnFinished` from `executor/apply.ts`, registered at startup).
+  - **Checks fail:** nothing changes, as with Apply change, and the change stays. Ask the builder to fix it. Its next finished turn with a new commit is applied the same way. A turn that changed nothing isn't tried again.
+  - Apply change on the app's page still works at any point, and Discard drops the change and the update with it.
 - A version is recorded only from what runs (`recordCatalogVersion` in `builder.ts`): the release the kit's install or switch result names (it checked that release answers before saying so), or its status. Updates are offered against that.
 
 Checked on November 12, 2026 on the isolated Ri with a catalog of local repositories. Add cloned Tide Pools at its pinned commit with an `upstream` remote, and installed and connected it. An update the person hadn't changed switched straight over. After the person's own change, the next update opened a change, the merge kept both, and applying it recorded the new version. Add also cloned and verified Travel from `~/dynamism/apps/travel`. Its pinned commit then failed its own tests in the kit's checks (a mid-port test script, since fixed in Travel), so nothing switched.
+
+### Renamed apps
+
+When an app in the catalog is renamed (People became CRM), its catalog id changes with it. `CATALOG_RENAMES` in `src/lib/apps/catalog-renames.ts` maps the old id to the new one. It lives in Ri's code rather than in the catalog, since a Ri released before it parses the catalog strictly and would refuse a feed with a field it doesn't know.
+
+An installed app under an old id is matched to the new entry, and its update is the move (`moveRenamed` in `catalog.ts`). The library, its page and its source panel say "Update to CRM v0.1.0".
+- **First,** Ri clones and checks the new version. A failure there leaves the old app as it was.
+- **Then** Ri removes the old app: it uninstalls the service and keeps the folder and data.
+- **Last,** Ri installs the new one. The kit moves the old id's data directory to the new id once the old service is gone (the app's `formerIds`, kit docs/safe-change.md "Renaming an app"). The connection to the person's accounts comes along with it.
+- The page moves to the new app.
+- Changes the person made to the old app's code stay in its folder.
 
 ### The catalog feed
 
@@ -296,7 +311,7 @@ Someone who downloads Ri needs no Node, pnpm or kit checkout for apps (shared sp
 On November 12, 2026, Ri's own app package system was removed, since nobody used it and each thing is now done one way:
 
 - `@ri/app-kit` (`packages/app-kit`), the local app engine (`src/lib/local-apps`), its routes (`/api/local-apps/*`, the `localApps` tRPC router), the catalog and packaging scripts (`apps:catalog`, `apps:dev`, `scripts/local-apps-*`), the builder for app drafts, and its documents.
-- The bundled apps: People, Job search, Travel and Bookmarks. Their product specs stay in `docs/` to port later on the kit.
+- The bundled apps: People (now CRM), Job search, Travel and Bookmarks. Their product specs stay in `docs/` to port later on the kit.
 - Finances moved, with its history, to its own repository (`~/dynamism/apps/finances` on the owner's Mac).
 
 Everything is in git history at `3c442810`, the last commit that had it.

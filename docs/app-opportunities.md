@@ -12,7 +12,7 @@ Favor a narrow first workflow with usable inputs, clear provenance and a complet
 
 ## Candidate experiences
 
-Travel, Job Search and Relationships now have separate implementation proposals with visual concepts: [Travel](travel-app-spec.md), [Job Search](job-search-app-spec.md) and [People](people-app-spec.md). Their [shared foundation](included-apps-foundation.md) defines the reusable Ri seams and remaining connector work. These are specs, not implemented apps. People is the suggested first build among these three, based on its recurring meeting and follow-up workflow.
+Travel, Job Search and Relationships now have separate implementation proposals with visual concepts: [Travel](travel-app-spec.md), [Job Search](job-search-app-spec.md) and [People](crm-app-spec.md). Their [shared foundation](included-apps-foundation.md) defines the reusable Ri seams and remaining connector work. These are specs, not implemented apps. People is the suggested first build among these three, based on its recurring meeting and follow-up workflow.
 
 | App | Likely audience | Experience worth returning to | Feasible first version | Main constraint |
 | --- | --- | --- | --- | --- |

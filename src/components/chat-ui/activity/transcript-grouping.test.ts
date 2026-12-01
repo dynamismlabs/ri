@@ -1,7 +1,7 @@
 import type { ChatEventRecord } from '@/lib/api/dto/records';
 import { describe, expect, it } from 'vitest';
 
-import { buildTranscriptNodes, formatSpan, summarizeCounts, type TranscriptNode } from './transcript-grouping';
+import { buildTranscriptNodes, formatSpan, handoffPlacements, placeHandoffsLast, summarizeCounts, type TranscriptNode } from './transcript-grouping';
 
 let seq = 0;
 function ev(source: string, extra: Partial<ChatEventRecord> = {}): ChatEventRecord {
@@ -253,5 +253,48 @@ describe('nested subagent work in turn aggregates', () => {
     const visible = nodes.filter((n) => n.kind === 'event' && n.event.source === 'agent');
     expect(visible).toHaveLength(1);
     expect(visible[0].kind === 'event' && visible[0].event.content).toBe('the real reply');
+  });
+});
+
+describe('handoffs in the transcript', () => {
+  const handoff = (resultId: string, supersedesId?: string) => ev('work_result', { raw: { resultId, ...(supersedesId ? { supersedesId } : {}) } });
+
+  it('puts a handoff saved mid-turn under the final message, live or done, in both densities', () => {
+    const user = ev('user');
+    const card = handoff('r1');
+    const answer = ev('agent', { content: 'Done. Try it locally.' });
+    const events = [user, ev('tool_call'), card, ev('tool_call'), answer];
+    expect(placeHandoffsLast(events).map((event) => event.id)).toEqual([user.id, events[1].id, events[3].id, answer.id, card.id]);
+    for (const density of ['full', 'condensed'] as const) {
+      for (const isRunning of [true, false]) {
+        const order = buildTranscriptNodes(events, { isRunning, density }).flatMap((node) => node.kind === 'event' ? [node.event.id] : []);
+        expect(order.indexOf(card.id)).toBeGreaterThan(order.indexOf(answer.id));
+      }
+    }
+  });
+
+  it('keeps each handoff in its own turn', () => {
+    const first = handoff('r1');
+    const reply = ev('user');
+    const events = [ev('user'), first, ev('agent', { content: 'a' }), reply, ev('agent', { content: 'b' })];
+    const order = placeHandoffsLast(events).map((event) => event.id);
+    expect(order.indexOf(first.id)).toBeLessThan(order.indexOf(reply.id));
+  });
+
+  it('folds a replaced handoff, offers the next step only while nothing came after, and leaves the summary to a final message', () => {
+    const first = handoff('r1');
+    const second = handoff('r2', 'r1');
+    const progressOnly = handoff('r3');
+    const events = [
+      ev('user'), ev('agent', { content: 'Built it.' }), first,
+      ev('user'), ev('agent', { content: 'Fixed the step.' }), second,
+      ev('user'), ev('agent', { content: 'Checking', phase: 'commentary' }), progressOnly,
+    ];
+    const done = handoffPlacements(events, false);
+    expect(done.get(first.id)).toEqual({ replaced: true, actionable: false, summarized: true });
+    expect(done.get(second.id)).toEqual({ replaced: false, actionable: false, summarized: true });
+    expect(done.get(progressOnly.id)).toEqual({ replaced: false, actionable: true, summarized: false });
+    // While its turn still runs, the next step waits.
+    expect(handoffPlacements(events, true).get(progressOnly.id)?.actionable).toBe(false);
   });
 });

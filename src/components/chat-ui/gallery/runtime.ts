@@ -1,4 +1,4 @@
-import { coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
+import { coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
 import type { ChatEventRecord, EmailDraft, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
@@ -172,7 +172,7 @@ export class GalleryRuntime {
       return { ok: true };
     }
     if (path === 'results.capabilities') return { handoffsEnabled: true, aiReviewEnabled: false };
-    if (path === 'results.get') return { result: HANDOFF, taskIds: [], tasks: [], reviews: this.decisions, aiReviews: [], successorId: null, reviewTargetId: null, associatedWorkspace: null, feedbackDelivery: {}, sourceAvailable: true, completion: null };
+    if (path === 'results.get') return { result: input.id === HANDOFF_EARLIER_ID ? HANDOFF_EARLIER : this.state === 'findings' ? HANDOFF_FINDINGS : HANDOFF, taskIds: [], tasks: [], reviews: this.decisions, aiReviews: [], successorId: input.id === HANDOFF_EARLIER_ID ? RECORD_ID : null, reviewTargetId: null, associatedWorkspace: null, feedbackDelivery: {}, sourceAvailable: true, completion: null };
     if (path === 'results.list') return { results: [], total: 0 };
     if (path === 'results.prepare') {
       this.changed('Example handoff update requested. No agent was started');

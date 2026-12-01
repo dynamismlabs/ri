@@ -35,7 +35,8 @@ import {
   pickerQueryOptions,
   useSessionEvents,
 } from '@/hooks/use-execution';
-import { buildRecallHistory, textToDocJSON } from '@/components/chat/editor/history-recall';
+import { textToDocJSON } from '@/components/chat/editor/history-recall';
+import { useMessageRecall } from '@/hooks/use-message-recall';
 import { useMarkSessionRead, useMentionAgents, useReadOnEngage } from '@/hooks/use-workspaces';
 import { cn } from '@/lib/utils';
 import { PERMISSION_MODE_META } from '@/lib/permission-modes';
@@ -474,16 +475,10 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       [issueListQuery.data?.issues],
     );
 
-    // Sent-message recall (ArrowUp in the composer). Derived from the same
-    // persisted transcript the chat body renders — already in the query
-    // cache, so this is a read, not an extra fetch — so history survives a
-    // page reload like a real shell's. `buildRecallHistory` keeps only the
-    // user's own sends, oldest → newest, marker-stripped.
-    const { data: sessionEvents } = useSessionEvents(sessionId || null);
-    const messageHistory = useMemo(
-      () => buildRecallHistory(sessionEvents ?? []),
-      [sessionEvents],
-    );
+    // Recall has its own small, deferred query so tool activity cannot push
+    // the person's messages out of reach. Live sends merge in without a fetch.
+    const { data: sessionEvents, isSuccess: transcriptReady } = useSessionEvents(sessionId || null);
+    const messageHistory = useMessageRecall(sessionId || null, sessionEvents, transcriptReady);
     // Up next's History: what already arrived by time (sent later, the
     // limit's Continue, a schedule's message), newest first, from the
     // transcript already loaded.

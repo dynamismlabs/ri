@@ -1,4 +1,6 @@
-# People app specification
+# CRM app specification
+
+> **Now CRM.** This app was called People until December 1, 2026. It runs as its own app on the kit, at [dynamismlabs/app-crm](https://github.com/dynamismlabs/app-crm), and Ri's catalog lists it as CRM. The name below is the one it had when this was written.
 
 > **Removed from Ri on November 12, 2026.** Ri no longer bundles apps. This app is to be ported later as its own app built with the shared app kit, connected to Ri over MCP (see [personal apps](personal-apps.md)). Its source is in git history at `3c442810` (`apps/people`). What it does still stands. The packaging, permissions and host details below describe Ri's former app system, and the linked foundation documents are in git history at the same commit.
 
@@ -8,9 +10,9 @@ People helps someone remember a relationship and follow through, whether they ha
 
 Keep the display name **People**, mention **@People**, package `ri-people` and suggested route `/apps/people`. Describe it in the Apps library as "Your relationships, conversations and follow-ups in one place." CRM describes the product category. It does not become another navigation label or a setup decision.
 
-[Interactive UI concept](mockups/people-app.html). Fictional records demonstrate a meeting briefing, CRM directory, company workspace, optional pipeline and native chat handoff. Changes in the concept reset on reload and never access an account.
+[Interactive UI concept](mockups/crm-app.html). Fictional records demonstrate a meeting briefing, CRM directory, company workspace, optional pipeline and native chat handoff. Changes in the concept reset on reload and never access an account.
 
-![People relationship workspace concept](mockups/people-app-desktop.png)
+![People relationship workspace concept](mockups/crm-app-desktop.png)
 
 ## Product outcome and release boundary
 
@@ -102,7 +104,7 @@ Support a searchable Views picker, manual list membership, selection of at most 
 
 Selecting a row opens an inspector and preserves query, cursor, scroll and selection. Enter opens the record, Escape closes the inspector, and Back restores the directory. Existing Ri commands own global shortcuts. Local keyboard navigation does not override typing or native chat shortcuts. At narrow widths use concise rows and a dedicated detail page, not a miniature desktop table. Use text links and buttons for essential actions, never hover-only controls.
 
-![People CRM directory concept](mockups/people-directory-desktop.png)
+![People CRM directory concept](mockups/crm-directory-desktop.png)
 
 ### Person and meeting preparation
 
@@ -138,7 +140,7 @@ Overview answers who is involved, what was discussed, what each side is waiting 
 
 Company opportunities and monetary values appear only if created and permitted. Show a compact count and next action, not fabricated revenue or relationship health. A company page is useful with only a note and one contact. Later, multiple projects or partnerships can share the same company without duplicating it.
 
-![Company CRM workspace concept](mockups/people-company-desktop.png)
+![Company CRM workspace concept](mockups/crm-company-desktop.png)
 
 ### Optional pipelines
 
@@ -150,7 +152,7 @@ Board cards show title, company or person, next action and its date. A compact t
 
 Keep the first version deliberately finite: create/edit/archive opportunities, name/reorder stages, move cards, filter, attach existing people/companies and create a Ri follow-up. Values use integer minor units and an explicit currency. Never add currencies together or display a forecast. Closing an opportunity does not complete its tasks automatically. Hiding Pipelines retains its records and linked follow-ups.
 
-![Optional People pipeline concept](mockups/people-pipeline-desktop.png)
+![Optional People pipeline concept](mockups/crm-pipeline-desktop.png)
 
 ### Adaptation and scale
 

@@ -39,7 +39,7 @@ it.each([false, true])('uses the contextual delivery receipt capability (%s)', a
   const event = { id: 'user-message', sessionId: 'chat-1', source: 'user', role: 'user', content: 'Hello', raw: null } as ChatEventRecord;
   const client = new QueryClient();
   await act(async () => root.render(createElement(QueryClientProvider, { client },
-    createElement(ChatCapabilities.Provider, { value: { deliveryReceipts, prepareResults: true } },
+    createElement(ChatCapabilities.Provider, { value: { deliveryReceipts } },
       createElement(ExecutionEvent, { event, sessionId: 'chat-1' })))));
   expect(deliveries.mock.calls.length > 0).toBe(deliveryReceipts);
 });

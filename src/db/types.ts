@@ -81,7 +81,7 @@ export type WorkResultDetail = {
   successorId: string | null;
   reviewTargetId: string | null;
 };
-export type { WorkResultLink, WorkResultCodeRevision, WorkResultReviewSelection, WorkResultReviewScope, WorkResultReviewProvenance, WorkResultFeedbackContext } from '@/lib/db/schema';
+export type { WorkResultLink, WorkResultWalkthrough, WorkResultCodeRevision, WorkResultReviewSelection, WorkResultReviewScope, WorkResultReviewProvenance, WorkResultFeedbackContext } from '@/lib/db/schema';
 
 // ─── User State ────────────────────────────────────────────────
 
