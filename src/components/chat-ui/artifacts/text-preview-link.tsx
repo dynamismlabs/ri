@@ -15,7 +15,7 @@ export function TextPreviewLink({ sessionId, path, children }: { sessionId: stri
   return <FileSourceTip source={path} onlyWhenTextHidden={(children || name) === path}>
     <InlineAction  ref={ref} type="button" data-artifact-card="" aria-label={`Open file: ${name}`}
       onClick={event => { event.stopPropagation(); open(preview, event.currentTarget); }}
-      className="inline-flex max-w-full items-baseline gap-1 text-left underline underline-offset-2"
-    ><FileText size={12} aria-hidden className="shrink-0 self-center" /><span className="wrap-anywhere">{children || name}</span></InlineAction>
+      className="inline-flex max-w-full items-baseline gap-1 text-left"
+    ><FileText size={12} aria-hidden className="shrink-0 self-center" /><span className="wrap-anywhere underline underline-offset-2">{children || name}</span></InlineAction>
   </FileSourceTip>;
 }

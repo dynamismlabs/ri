@@ -27,6 +27,6 @@ export function FilePreviewLink({ source, name, children, appearance = 'link', t
   return <FileSourceTip source={destination} onlyWhenTextHidden={(children || name) === destination}>
     <InlineAction appearance={appearance === "chip" ? "chip" : "link"} bubble={tone === "bubble"}   ref={ref} type="button" data-artifact-card="" aria-label={`Open file: ${name}`} onClick={event => { event.stopPropagation(); open(preview, event.currentTarget); }}
       className="inline-flex max-w-full items-baseline align-baseline gap-1 mx-0.5 text-left"
-    ><Icon size={12} aria-hidden className="shrink-0 self-center opacity-70" /><span className={appearance === 'chip' ? 'max-w-[200px] truncate font-mono text-[11px]' : 'wrap-anywhere'}>{children || name}</span>{appearance === 'chip' && size !== undefined && <span className="shrink-0 text-[10px] opacity-70">{fileSizeLabel(size)}</span>}</InlineAction>
+    ><Icon size={12} aria-hidden className="shrink-0 self-center opacity-70" /><span className={appearance === 'chip' ? 'max-w-[200px] truncate font-mono text-[11px]' : 'wrap-anywhere underline underline-offset-2'}>{children || name}</span>{appearance === 'chip' && size !== undefined && <span className="shrink-0 text-[10px] opacity-70">{fileSizeLabel(size)}</span>}</InlineAction>
   </FileSourceTip>;
 }

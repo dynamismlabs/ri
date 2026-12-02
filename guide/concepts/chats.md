@@ -95,6 +95,8 @@ Messages from your main chat or another agent arrive labeled with who sent them.
 
 ## Files and mentions
 
+File links in replies have an underlined label and a file icon. Click one to open its preview. Point at the link or focus it with the keyboard to see its path.
+
 Drop or paste any file into a message, up to 50 MiB. Put it between your words when its place matters, like "these too?" right after a second screenshot. Once you send, its name stays where you put it, and pictures and PDFs show as thumbnails along the bottom of the message, so a screenshot never breaks up a sentence. Click either one to open it. The agent opens the file with its own tools.
 
 Text files, including long text you paste, stay in a compact chip with their name and size. Click the chip to read the file.

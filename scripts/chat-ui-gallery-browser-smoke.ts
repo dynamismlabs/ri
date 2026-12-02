@@ -28,6 +28,12 @@ async function settleAnimations(frame: Frame) {
     await Promise.allSettled(document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished));
   });
 }
+async function assertFileLinksUnderlined(frame: Frame) {
+  const labels = await frame.locator('button[data-artifact-card] > span:first-of-type').evaluateAll(elements =>
+    elements.map(element => ({ text: element.textContent, decoration: getComputedStyle(element).textDecorationLine })));
+  assert(labels.length > 0, 'File links are present in the reply');
+  for (const label of labels) assert.equal(label.decoration, 'underline', `File link is visibly underlined before hover: ${label.text}`);
+}
 async function htmlCardReady(frame: Frame) {
   // Artifact thumbnails mount only near the viewport. Selecting an example
   // in the tall sidebar can scroll its preview away before this wait starts.
@@ -333,6 +339,8 @@ async function main() {
     }
     async function exerciseTextFiles() {
       let frame = await select('text-files');
+      await assertFileLinksUnderlined(frame);
+      await frame.getByRole('log', { name: 'Chat', exact: true }).screenshot({ path: path.join(output, 'text-file-links.png') });
       await frame.getByRole('button', { name: 'Open file: friday-review.md', exact: true }).click();
       await frame.getByRole('heading', { name: 'Friday review', exact: true }).waitFor();
       await settleAnimations(frame);
@@ -384,6 +392,8 @@ async function main() {
     }
     async function exerciseRichFiles() {
       let frame = await select('file-previews', 'media');
+      await assertFileLinksUnderlined(frame);
+      await frame.getByRole('log', { name: 'Chat', exact: true }).screenshot({ path: path.join(output, 'file-preview-links.png') });
       await frame.getByRole('button', { name: 'Open file: demo.webm', exact: true }).click();
       await frame.locator('video').waitFor();
       assert.equal(await frame.locator('video').getAttribute('autoplay'), null);
@@ -448,9 +458,10 @@ async function main() {
         for (const exampleState of focusedStates) {
           for (const theme of ['light', 'dark']) {
             await select(focusedExample, exampleState.id);
-            await page.getByRole('button', { name: theme, exact: true }).click();
+            await page.getByRole('button', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
             const active = await (await page.locator('iframe').first().elementHandle())!.contentFrame(); assert(active);
             await active.locator(`html[data-theme="${theme}"] [data-gallery-example]`).waitFor();
+            if (focusedExample === 'text-files' || focusedExample === 'file-previews') await assertFileLinksUnderlined(active);
             if (focusedExample === 'html') await htmlCardReady(active);
             if (focusedExample === 'text-files') {
               await active.getByRole('button', { name: `Open file: ${exampleState.id === 'errors' ? 'missing.md' : 'friday-review.md'}`, exact: true }).click();
@@ -595,7 +606,7 @@ async function main() {
       for (const id of ['email', 'shared-chat', 'server-form', 'questions', 'approvals', 'chat-messages', 'html', 'connected-app']) {
         await select(id);
         for (const theme of ['light', 'dark']) {
-          await page.getByRole('button', { name: theme, exact: true }).click();
+          await page.getByRole('button', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
           const iframe = page.locator('iframe').first(); await iframe.waitFor();
           await iframe.scrollIntoViewIfNeeded();
           const active = await (await iframe.elementHandle())!.contentFrame(); assert(active);
