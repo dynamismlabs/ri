@@ -102,8 +102,9 @@ export function BackgroundTasksBar({
     <>
       {/* A tab attached to the top of the composer card: inset from its
           edges, rounded on top only, no borders. Render it directly before
-          the composer so the two touch. Drawing: background-tasks-bar.css. */}
-      <div className="mx-auto max-w-3xl px-5">
+          the composer so the two touch. Drawing: background-tasks-bar.css.
+          Up next under it continues the same tab (message-queue-strip.css). */}
+      <div data-slot="background-tasks-bar" className="mx-auto max-w-3xl px-5">
         <Button
           type="button"
           onClick={() => setOpen(true)}

@@ -85,10 +85,17 @@ describe('Up next', () => {
   const queued = { id: 'q', content: 'then update the changelog', attachments: [] };
   const later = { id: 'l', content: 'write the release notes', attachments: [], sendAt: at(60 * 24 * 3) };
 
-  it('lists everything in the order it goes: queued first, then by time, then paused', () => {
+  it('lists everything in the order it goes: queued first, then by time', () => {
+    const order = upNextItems([later, queued], [repeat, checkIn]).map((item) => item.key);
+    expect(order).toEqual(['m:q', 's:c', 's:r', 'm:l']);
+  });
+
+  it('leaves out a paused repeat, which won\'t arrive: it lives in Schedules', () => {
     const paused = { ...repeat, id: 'p', enabled: false };
-    const order = upNextItems([later, queued], [paused, repeat, checkIn]).map((item) => item.key);
-    expect(order).toEqual(['m:q', 's:c', 's:r', 'm:l', 's:p']);
+    expect(upNextItems([], [paused])).toEqual([]);
+    const html = renderToStaticMarkup(<MessageQueueStrip messages={[queued]} schedules={[paused]} working={false} sendNowStopsTurn={false} {...handlers} />);
+    expect(html).not.toContain('Paused');
+    expect(html).not.toContain('Up next</span>');
   });
 
   it("leaves a one-time check-in that already went out of it", () => {

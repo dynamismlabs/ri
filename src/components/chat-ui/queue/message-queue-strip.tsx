@@ -11,7 +11,7 @@
  * The home owns all of it, so the panel only shows it and asks for changes.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlarmClock, ArrowUp, ChevronDown, ClockArrowUp, ListEnd, Loader2, Pause, Pencil, Play, Repeat, Trash2 } from 'lucide-react';
+import { AlarmClock, ArrowUp, ChevronDown, ClockArrowUp, ListEnd, Loader2, Pause, Pencil, Repeat, Trash2 } from 'lucide-react';
 import type { Attachment } from '@/db/types';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/system/icon-button';
@@ -117,7 +117,12 @@ type Item =
   | { kind: 'message'; key: string; at: string | null; message: QueueStripMessage }
   | { kind: 'schedule'; key: string; at: string | null; schedule: UpNextSchedule };
 
-/** Everything in the order it goes: what waits out a limit and what's queued behind the turn, then by time, then what's paused. */
+/**
+ * Everything the chat will receive, in the order it goes: what waits out a
+ * limit and what's queued behind the turn, then by time. One rule: it will
+ * arrive. A paused repeat won't, so it lives in the Schedules window, not
+ * here (an agent's check-in pauses itself when its work is done).
+ */
 export function upNextItems(messages: readonly QueueStripMessage[], schedules: readonly UpNextSchedule[]): Item[] {
   const first: Item[] = [];
   const timed: Item[] = [];
@@ -126,14 +131,11 @@ export function upNextItems(messages: readonly QueueStripMessage[], schedules: r
     if (!message.sendAt || message.waitsForLimit) first.push(item);
     else timed.push(item);
   }
-  const paused: Item[] = [];
   for (const schedule of schedules) {
-    const item: Item = { kind: 'schedule', key: `s:${schedule.id}`, at: schedule.enabled ? schedule.nextRunAt : null, schedule };
-    if (schedule.enabled && schedule.nextRunAt) timed.push(item);
-    else if (!schedule.enabled && schedule.kind !== 'at') paused.push(item);
+    if (schedule.enabled && schedule.nextRunAt) timed.push({ kind: 'schedule', key: `s:${schedule.id}`, at: schedule.nextRunAt, schedule });
   }
   timed.sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
-  return [...first, ...timed, ...paused];
+  return [...first, ...timed];
 }
 
 function isRepeat(schedule: UpNextSchedule): boolean {
@@ -184,7 +186,8 @@ export function MessageQueueStrip({
   onDelete: (message: QueueStripMessage) => void;
   /** Move a scheduled message to another time. */
   onReschedule?: (message: QueueStripMessage, at: Date) => void;
-  onPauseSchedule?: (schedule: UpNextSchedule, paused: boolean) => void;
+  /** Pause a repeat. It leaves Up next, and resumes from the Schedules window. */
+  onPauseSchedule?: (schedule: UpNextSchedule) => void;
   /** Change how often a repeating check-in goes. */
   onRepeatSchedule?: (schedule: UpNextSchedule, repeat: RepeatChoice) => void;
   /** Everything else about a schedule, in the Schedules window. */
@@ -262,15 +265,14 @@ export function MessageQueueStrip({
   const scheduleRow = (schedule: UpNextSchedule) => {
     const repeat = isRepeat(schedule);
     const preview = queuedMessagePreview(schedule.prompt) || 'Check-in';
-    const when = !schedule.enabled ? 'Paused'
-      : repeat ? `${describeRepeat(schedule)}${schedule.nextRunAt ? `, next ${clockTime(schedule.nextRunAt)}` : ''}`
+    const when = repeat ? `${describeRepeat(schedule)}${schedule.nextRunAt ? `, next ${clockTime(schedule.nextRunAt)}` : ''}`
       : schedule.nextRunAt ? whenShort(schedule.nextRunAt) : '';
     const timeButton = (inline: boolean) => when && (
       <TimeButton
         inline={inline}
         size={size}
         label={when}
-        shortLabel={repeat && schedule.enabled && schedule.nextRunAt ? `Next ${clockTime(schedule.nextRunAt)}` : undefined}
+        shortLabel={repeat && schedule.nextRunAt ? `Next ${clockTime(schedule.nextRunAt)}` : undefined}
         ariaLabel={repeat ? `${describeRepeat(schedule)}. Change how often it goes` : `Goes ${schedule.nextRunAt ? whenSentence(schedule.nextRunAt) : ''}. Change when it goes`}
         picker={repeat ? (onRepeatSchedule ? (close) => (
           <SendLaterPicker title="Change how often" touch={touch} autoFocus={false}
@@ -294,9 +296,9 @@ export function MessageQueueStrip({
         <span className="flex shrink-0 items-center gap-0.5">
           {timeButton(true)}
           {repeat && onPauseSchedule && (
-            <Button type="button" variant="ghost" size={size} onClick={() => onPauseSchedule(schedule, schedule.enabled)} aria-label={schedule.enabled ? 'Pause' : 'Resume'} className="gap-1">
-              {schedule.enabled ? <Pause className="size-3" /> : <Play className="size-3" />}
-              <span className="hidden @md/queue:inline">{schedule.enabled ? 'Pause' : 'Resume'}</span>
+            <Button type="button" variant="ghost" size={size} onClick={() => onPauseSchedule(schedule)} aria-label="Pause" className="gap-1">
+              <Pause className="size-3" />
+              <span className="hidden @md/queue:inline">Pause</span>
             </Button>
           )}
           {onEditSchedule && (
