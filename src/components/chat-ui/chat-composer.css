@@ -9,9 +9,14 @@ html:root [data-slot="composer-band"] { padding: 6px 12px; border-bottom: 1px so
 /* The send button and its arrow are one control, split like Slack's and
    Gmail's: the button sends, and the arrow opens the other ways to send
    (docs/send-later.md). A hairline in the button's own ink parts them. */
-html:root [data-slot="send-split"] > .ri-button:first-child:not(:last-child) { border-start-end-radius: 0; border-end-end-radius: 0; }
+html:root [data-slot="send-split"] > .ri-button:first-child:not(:last-child) {
+  width: calc(var(--control-size) * 1.25);
+  padding-inline-start: 2px;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
 html:root [data-slot="send-split"] > .ri-button:last-child:not(:first-child) {
-  width: calc(var(--control-size) * 0.6);
+  width: calc(var(--control-size) * 0.8);
   min-width: 0;
   padding-inline-end: 2px;
   border-start-start-radius: 0;
