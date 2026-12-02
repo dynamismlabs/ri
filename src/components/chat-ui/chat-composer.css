@@ -11,12 +11,16 @@ html:root [data-slot="composer-band"] { padding: 6px 12px; border-bottom: 1px so
    (docs/send-later.md). A hairline in the button's own ink parts them. */
 html:root [data-slot="send-split"] > .ri-button:first-child:not(:last-child) { border-start-end-radius: 0; border-end-end-radius: 0; }
 html:root [data-slot="send-split"] > .ri-button:last-child:not(:first-child) {
-  width: calc(var(--control-size) * 0.7);
+  width: calc(var(--control-size) * 0.6);
   min-width: 0;
+  padding-inline-end: 2px;
   border-start-start-radius: 0;
   border-end-start-radius: 0;
-  box-shadow: inset 1px 0 0 color-mix(in oklab, var(--control-ink) 30%, transparent);
+  box-shadow: inset 1px 0 0 color-mix(in oklab, var(--control-ink) 20%, transparent);
 }
+/* The arrow is the system's small disclosure chevron, a little brighter on
+   the solid fill so it still reads. */
+html:root [data-slot="send-split"] svg.ri-disclosure-chevron { opacity: 0.8; }
 /* With nothing to send, the arrow dims with the button, so the pair still
    reads as one control. It stays usable (Send later sets the box's time,
    and History is there) and brightens under the pointer or while open. */

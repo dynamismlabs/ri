@@ -196,7 +196,7 @@ export function ComposerSendControl({
           <PopoverTrigger asChild>
             <Tip label="More ways to send">
               <Button type="button" variant="primary" icon size="sm" aria-label="More ways to send">
-                <ChevronDown size={12} aria-hidden />
+                <ChevronDown aria-hidden className="ri-disclosure-chevron" />
               </Button>
             </Tip>
           </PopoverTrigger>
