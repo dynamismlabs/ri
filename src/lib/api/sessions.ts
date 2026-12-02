@@ -232,6 +232,14 @@ export const sessionsApi = {
     return trpcClient.sessions.backgroundTasksGet.query({params: {id: id}, query: rpcQuery({ ids: taskIds.join(',') })});
   },
 
+  /**
+   * Tool calls by id, with their results: the launch rows of subagents whose
+   * steps are on the loaded page while the launch is further back.
+   */
+  toolCalls(id: string, callIds: readonly string[]) {
+    return trpcClient.sessions.toolCallsGet.query({ params: { id }, query: { ids: callIds.join(',') } });
+  },
+
   status(id: string) {
     return trpcClient.sessions.statusGet.query({params: {id: id}});
   },

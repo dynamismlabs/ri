@@ -11659,6 +11659,45 @@ export function listBackgroundTaskEvents(sessionId: string, taskIds: readonly st
 }
 
 /**
+ * The tool calls with these ids in a session, their results, and the calls
+ * they were nested under, up to `TOOL_CALL_ANCESTOR_DEPTH` levels.
+ *
+ * A subagent's steps hang off the call that launched it, and that call can
+ * sit further back than the transcript's loaded page while the subagent is
+ * still working. The transcript fetches the launch rows it is missing, so
+ * those steps render inside their subagent rather than in the main feed. A
+ * subagent's own subagent needs its parent's launch as well, so the lookup
+ * climbs.
+ *
+ * By tool call id alone, through idx_chat_events_tool_call_id, then this
+ * session's: with a session_id term SQLite walks the session instead.
+ */
+export function listToolCallEvents(sessionId: string, callIds: readonly string[]): ChatEventRecord[] {
+  const byId = new Map<string, ChatEventRecord>();
+  const asked = new Set<string>();
+  let next = [...new Set(callIds)];
+  for (let depth = 0; next.length > 0 && depth <= TOOL_CALL_ANCESTOR_DEPTH; depth++) {
+    for (const id of next) asked.add(id);
+    const rows = getDb()
+      .select()
+      .from(chatEvents)
+      .where(inArray(chatEvents.externalToolCallId, next))
+      .all()
+      .filter((r) => r.sessionId === sessionId && (r.source === 'tool_call' || r.source === 'tool_result'))
+      .map((r) => hydrateRow(r));
+    for (const row of rows) byId.set(row.id, row);
+    next = [...new Set(rows
+      .filter((r) => r.source === 'tool_call')
+      .map((r) => r.externalParentToolCallId)
+      .filter((id): id is string => !!id && !asked.has(id)))];
+  }
+  return [...byId.values()].sort(byTranscriptOrder);
+}
+
+/** How far `listToolCallEvents` climbs: a subagent's subagent's subagent. */
+const TOOL_CALL_ANCESTOR_DEPTH = 3;
+
+/**
  * Provider identity columns for every event in a session, with no content or
  * raw payload. Backs Codex transcript reconcile, which has to know which turns
  * and items the live stream already persisted before it replays the on-disk

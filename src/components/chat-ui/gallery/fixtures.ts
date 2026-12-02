@@ -177,3 +177,43 @@ export function coordinationDeliveryExample(state: string): import('@/db/types')
   return { id: 'gallery-coordination-send', createdAt: NOW, updatedAt: NOW, requestId: state === 'forward-failed' ? null : 'gallery-coordination-request', kind: state === 'forward-failed' ? 'message' : 'request', senderKind: state === 'forward-failed' ? 'human' : 'agent', sourceSessionId: CHAT_ID, sourceRunId: null, targetAddress: `session:${SENDER_CHAT_ID}`, targetSessionId: SENDER_CHAT_ID, eventId: 'gallery-coordination-event', sourceEventId: null,
     payload: { version: 1, content, prompt: content, attachments: [] }, status: state === 'forward-failed' ? 'failed' : state === 'approved' ? 'queued' : state === 'denied' ? 'denied' : 'awaiting_approval', acceptedByRunId: null, continuationRunId: null, attempts: 0, nextAttemptAt: null, error: state === 'forward-failed' ? 'The receiving chat was closed before this message could be supplied.' : null };
 }
+
+/**
+ * A chat that left work running: a dev server and a review subagent still
+ * going, a test run that finished and a lint run that failed. Timestamps are
+ * relative to now, so the background list's elapsed times read true.
+ */
+export function backgroundWork(): ChatEventRecord[] {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const at = (minutes: number, source: string, input: Partial<ChatEventRecord>) => {
+    const when = ago(minutes);
+    return event(source, { createdAt: when, updatedAt: when, ...input });
+  };
+  const lifecycle = (id: string, minutes: number, fields: Record<string, unknown>, done = false) => at(minutes, done ? 'background_task' : 'system', {
+    id, role: 'system', content: done ? String(fields.summary ?? '') : 'background_task',
+    raw: { type: 'background_task', phase: done ? 'completed' : 'started', ...fields, ...(done ? { report: { summary: fields.summary ?? null, outputFile: null, usage: null } } : {}) },
+  });
+  const bash = (id: string, minutes: number, callId: string, command: string, description: string) => [
+    at(minutes, 'tool_call', { id, toolName: 'Bash', externalToolCallId: callId, toolInput: { command, description, run_in_background: true } }),
+    at(minutes, 'tool_result', { id: `${id}-result`, role: 'tool', externalToolCallId: callId, content: `Command running in background with ID: ${callId}` }),
+  ];
+  return [
+    at(24, 'user', { id: 'bg-ask', role: 'user', content: 'Fix the calendar date bug, then check it.' }),
+    at(23, 'agent', { id: 'bg-plan', content: 'Fixed. Starting a dev server for the preview, running the tests and lint, and asking a subagent to review the diff.' }),
+    ...bash('bg-server', 22, 'gallery-server', 'pnpm dev --port 3123', 'Start the dev server on port 3123'),
+    lifecycle('bg-server-start', 22, { taskId: 'server', taskType: 'process', toolUseId: 'gallery-server', description: 'Start the dev server on port 3123', status: 'running' }),
+    ...bash('bg-tests', 21, 'gallery-tests', 'pnpm test calendar', 'Run the calendar tests'),
+    lifecycle('bg-tests-start', 21, { taskId: 'tests', taskType: 'process', toolUseId: 'gallery-tests', description: 'Run the calendar tests', status: 'running' }),
+    ...bash('bg-lint', 21, 'gallery-lint', 'pnpm lint src/calendar', 'Lint the calendar module'),
+    lifecycle('bg-lint-start', 21, { taskId: 'lint', taskType: 'process', toolUseId: 'gallery-lint', description: 'Lint the calendar module', status: 'running' }),
+    at(20, 'tool_call', { id: 'bg-review', toolName: 'Agent', externalToolCallId: 'gallery-review', toolInput: { description: 'Review the calendar diff', prompt: 'Review the diff for date handling mistakes.', run_in_background: true } }),
+    at(20, 'tool_result', { id: 'bg-review-result', role: 'tool', externalToolCallId: 'gallery-review', content: 'Async agent launched successfully.' }),
+    lifecycle('bg-review-start', 20, { taskId: 'review', taskType: 'subagent', toolUseId: 'gallery-review', description: 'Review the calendar diff', status: 'running' }),
+    at(19, 'agent', { id: 'bg-review-note', content: 'Reading the date helpers first.', externalParentToolCallId: 'gallery-review' }),
+    at(19, 'tool_call', { id: 'bg-review-read', toolName: 'Read', toolInput: { file_path: 'src/calendar/dates.ts' }, externalToolCallId: 'gallery-review-read', externalParentToolCallId: 'gallery-review' }),
+    at(19, 'tool_result', { id: 'bg-review-read-result', role: 'tool', content: 'export function weekStart(date: Date) {', externalToolCallId: 'gallery-review-read', externalParentToolCallId: 'gallery-review' }),
+    lifecycle('bg-lint-done', 18, { taskId: 'lint', taskType: 'process', toolUseId: 'gallery-lint', description: 'Lint the calendar module', status: 'failed', summary: 'Two problems in dates.ts.' }, true),
+    lifecycle('bg-tests-done', 17, { taskId: 'tests', taskType: 'process', toolUseId: 'gallery-tests', description: 'Run the calendar tests', status: 'completed', summary: 'All 48 tests passed.' }, true),
+    at(16, 'agent', { id: 'bg-update', content: 'The tests pass. Lint found two problems in dates.ts, so I fixed them. The review is still going, and I will report back when it finishes.' }),
+  ];
+}
