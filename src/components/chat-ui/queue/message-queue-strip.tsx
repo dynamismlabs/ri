@@ -84,8 +84,10 @@ function usePaused(working: boolean): boolean {
  * A time beside a row's buttons on a wide strip, or under its text on a
  * narrow one. With a picker, it opens it.
  */
-function TimeButton({ label, ariaLabel, size, picker, inline }: {
+function TimeButton({ label, shortLabel, ariaLabel, size, picker, inline }: {
   label: string;
+  /** Under the message on a narrow strip, where a long repeat can't fit. */
+  shortLabel?: string;
   ariaLabel: string;
   size: 'xs' | 'touch';
   /** The picker that changes it, given the way to close itself. */
@@ -98,8 +100,8 @@ function TimeButton({ label, ariaLabel, size, picker, inline }: {
       {label}{picker && <ChevronDown className="size-3" aria-hidden />}
     </Button>
   ) : (
-    <InlineAction type="button" purpose="caption" dimmed disabled={!picker} aria-label={ariaLabel} className="flex items-center gap-0.5 self-start tabular-nums @md/queue:hidden">
-      {label}{picker && <ChevronDown className="size-3" aria-hidden />}
+    <InlineAction type="button" purpose="caption" dimmed disabled={!picker} aria-label={ariaLabel} className="flex min-w-0 max-w-full items-center gap-0.5 self-start tabular-nums @md/queue:hidden">
+      <span className="min-w-0 truncate">{shortLabel ?? label}</span>{picker && <ChevronDown className="size-3 shrink-0" aria-hidden />}
     </InlineAction>
   );
   if (!picker) return trigger;
@@ -268,6 +270,7 @@ export function MessageQueueStrip({
         inline={inline}
         size={size}
         label={when}
+        shortLabel={repeat && schedule.enabled && schedule.nextRunAt ? `Next ${clockTime(schedule.nextRunAt)}` : undefined}
         ariaLabel={repeat ? `${describeRepeat(schedule)}. Change how often it goes` : `Goes ${schedule.nextRunAt ? whenSentence(schedule.nextRunAt) : ''}. Change when it goes`}
         picker={repeat ? (onRepeatSchedule ? (close) => (
           <SendLaterPicker title="Change how often" touch={touch} autoFocus={false}

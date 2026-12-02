@@ -354,7 +354,8 @@ Schedules come from `triggers.list({ targetKind: 'session' })`, filtered to
 this chat in the composer. A schedule row shows `Repeat` (or `AlarmClock`
 for one time), its message, and how often it goes ("Every hour, next
 4:00 PM", "Weekdays at 9:00 AM"). A one-time row says "A scheduled
-check-in", since the trigger doesn't record who made it. Controls: the time
+check-in", since the trigger doesn't record who made it. On a narrow strip (a phone) the time moves under the message, and a
+repeat's reads "Next 9:07 AM" there, since its full wording can't fit. Controls: the time
 (opens the picker on Repeat, to change how often), Pause or Resume, Edit
 (opens it in the Schedules window) and Delete (Cancel check-in for one
 time).

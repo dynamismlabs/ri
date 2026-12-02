@@ -49,8 +49,8 @@ afterAll(async () => { await fixture?.close(); });
 interface Home { adds: Record<string, unknown>[]; removes: Record<string, unknown>[]; schedules: Record<string, unknown>[] }
 
 /** Open the composer with the home's queue procedures answered, recording what was asked. */
-async function open(options: { harness: string; running: boolean; queued?: unknown[]; limit?: unknown; triggers?: unknown[] }): Promise<{ page: Page; home: Home }> {
-  const page = await fixture.browser.newPage({ viewport: { width: 1000, height: 700 } });
+async function open(options: { harness: string; running: boolean; queued?: unknown[]; limit?: unknown; triggers?: unknown[]; phone?: boolean }): Promise<{ page: Page; home: Home }> {
+  const page = await fixture.browser.newPage(options.phone ? { viewport: { width: 800, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1000, height: 700 } });
   const home: Home = { adds: [], removes: [], schedules: [] };
   const body = (request: Request) => JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
   await page.route('**/api/trpc/messageQueue.add**', async (route) => {
@@ -345,5 +345,25 @@ it('opens the ways to send from the arrow beside the send button, written or not
     await expect.poll(() => page.locator('[data-slot="composer-band"]').textContent()).toContain('Sends');
     expect(home.adds).toHaveLength(1);
     expect(await sends(page)).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it('opens the ways to send on a phone from a held send button, in view, with no arrow', async () => {
+  const { page, home } = await open({ harness: 'claude', running: false, phone: true });
+  try {
+    await type(page, 'check CI on #212');
+    expect(await page.getByRole('button', { name: 'More ways to send' }).count()).toBe(0);
+    await page.locator('[data-slot="send-split"]').dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, bubbles: true });
+    const menu = page.locator('[data-slot="popover-content"]');
+    await menu.waitFor();
+    // It hangs from the send control, on a touch screen as wide as the fixture's box.
+    const box = (await menu.boundingBox())!;
+    const send = (await page.locator('[data-slot="send-split"]').boundingBox())!;
+    expect(Math.abs(box.x + box.width - (send.x + send.width))).toBeLessThan(2);
+    expect(box.y + box.height).toBeLessThanOrEqual(send.y);
+    expect(box.y).toBeGreaterThan(0);
+    await page.getByRole('button', { name: /^Send later/ }).click();
+    await page.getByRole('button', { name: /^In 1 hour/ }).click();
+    await expect.poll(() => home.adds.length).toBe(1);
   } finally { await page.close(); }
 });

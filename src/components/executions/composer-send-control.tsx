@@ -19,7 +19,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { ArrowUp, ChevronDown, ChevronRight, ListEnd, Loader2 } from 'lucide-react';
 import { Button } from '@/components/system/button';
 import { MenuAction } from '@/components/system/menu-action';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/system/popover';
 import { Kbd } from '@/components/ui/kbd';
 import { Tip } from '@/components/ui/tip';
 import { SendLaterPicker } from '@/components/chat-ui/queue/send-later-picker';
@@ -160,49 +160,61 @@ export function ComposerSendControl({
 
   return (
     <Popover open={page !== null} onOpenChange={(open) => setPage(open ? 'menu' : null)}>
-      <span
-        data-slot="send-split"
-        className="inline-flex"
-        // Right-click, or a held touch, opens the menu instead of sending.
-        onContextMenu={(event) => {
-          if (touch || !hasMenu) return;
-          event.preventDefault();
-          openMenu();
-        }}
-        onPointerDown={(event) => {
-          if (event.pointerType === 'mouse' || !canSend || !hasMenu) return;
-          cancelHold();
-          held.current = false;
-          holdTimer.current = setTimeout(() => {
-            held.current = true;
-            navigator.vibrate?.(8);
+      {/* The menu hangs from the whole control, so it has a place on a phone
+          too, where there's no arrow and a hold opens it. */}
+      <PopoverAnchor asChild>
+        <span
+          data-slot="send-split"
+          className="inline-flex"
+          // Right-click, or a held touch, opens the menu instead of sending.
+          onContextMenu={(event) => {
+            if (touch || !hasMenu) return;
+            event.preventDefault();
             openMenu();
-          }, HOLD_MS);
-        }}
-        onPointerUp={cancelHold}
-        onPointerLeave={cancelHold}
-        onPointerCancel={cancelHold}
-        onClickCapture={(event) => {
-          // The release that ends a hold doesn't also send.
-          if (!held.current) return;
-          held.current = false;
-          event.preventDefault();
-          event.stopPropagation();
-        }}
-        style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
+          }}
+          onPointerDown={(event) => {
+            if (event.pointerType === 'mouse' || !canSend || !hasMenu) return;
+            cancelHold();
+            held.current = false;
+            holdTimer.current = setTimeout(() => {
+              held.current = true;
+              navigator.vibrate?.(8);
+              openMenu();
+            }, HOLD_MS);
+          }}
+          onPointerUp={cancelHold}
+          onPointerLeave={cancelHold}
+          onPointerCancel={cancelHold}
+          onClickCapture={(event) => {
+            // The release that ends a hold doesn't also send.
+            if (!held.current) return;
+            held.current = false;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
+        >
+          {button}
+          {hasMenu && !touch && (
+            <PopoverTrigger asChild>
+              <Tip label="More ways to send">
+                <Button type="button" variant="primary" icon size="sm" aria-label="More ways to send">
+                  <ChevronDown aria-hidden className="ri-disclosure-chevron" />
+                </Button>
+              </Tip>
+            </PopoverTrigger>
+          )}
+        </span>
+      </PopoverAnchor>
+      <PopoverContent
+        side="top"
+        align="end"
+        sideOffset={6}
+        padding="xs"
+        className={page === 'picker' ? 'w-72' : 'w-64'}
+        // A held touch has no keyboard to move: nothing to focus, and no ring.
+        onOpenAutoFocus={touch ? (event) => event.preventDefault() : undefined}
       >
-        {button}
-        {hasMenu && !touch && (
-          <PopoverTrigger asChild>
-            <Tip label="More ways to send">
-              <Button type="button" variant="primary" icon size="sm" aria-label="More ways to send">
-                <ChevronDown aria-hidden className="ri-disclosure-chevron" />
-              </Button>
-            </Tip>
-          </PopoverTrigger>
-        )}
-      </span>
-      <PopoverContent side="top" align="end" sideOffset={6} padding="xs" className={page === 'picker' ? 'w-72' : 'w-64'}>
         {page === 'picker' ? (
           <SendLaterPicker
             limit={limit}
