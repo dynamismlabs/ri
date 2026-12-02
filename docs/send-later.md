@@ -89,6 +89,12 @@ Right-click and a held touch are shortcuts to the same menu.
   hold (the phone's ordinary long-press) opens the menu, the + menu has
   Send later for an empty box, and every control in the row stays a 40px
   target on a 360px screen (`execution-composer-controls.browser.test.ts`).
+- On a phone the visible way is + → Send later (Gmail's phone app keeps
+  Schedule send in its compose menu too), and hold is the shortcut, as in
+  Slack's app. Opened from + on a touch screen, the picker teaches it with
+  one line under its header: "Next time, hold the send button." No hint
+  line under the box and no extra button: either would cost every phone
+  message for something used now and then (Trey, 2026-12-02).
 - Hold is 450 ms of pointer-down on a touch pointer. The release that ends a
   hold doesn't also send. The button sets `-webkit-touch-callout: none` and
   `user-select: none` so iOS doesn't offer text selection.

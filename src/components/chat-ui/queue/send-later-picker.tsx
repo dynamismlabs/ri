@@ -62,6 +62,7 @@ export function SendLaterPicker({
   onRepeat,
   startOn = 'once',
   history,
+  holdTip = false,
   autoFocus = true,
   touch = false,
 }: {
@@ -78,6 +79,11 @@ export function SendLaterPicker({
   startOn?: 'once' | 'repeat';
   /** This chat's History, and how to show one of its messages. Without it, no History row. */
   history?: { sessionId: string; onShow: (eventId: string) => void };
+  /**
+   * Teach the phone's shortcut where it's wanted: opened from the + menu on
+   * a touch screen, Send later says the send button can be held to get here.
+   */
+  holdTip?: boolean;
   /** Focus the typed-time box on open. Off on a phone, where the keyboard would cover the presets. */
   autoFocus?: boolean;
   touch?: boolean;
@@ -230,6 +236,7 @@ export function SendLaterPicker({
   return (
     <div data-slot="send-later-picker" className="flex flex-col">
       {header(title ?? 'Send later', onBack)}
+      {holdTip && <p className="px-2.5 pb-1.5 text-[11.5px] text-muted-foreground">Next time, hold the send button.</p>}
       {presets.map((preset) => {
         const Icon = PRESET_ICONS[preset.key];
         return (

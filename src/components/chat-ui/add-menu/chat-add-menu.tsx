@@ -61,10 +61,18 @@ export function ChatAddMenu({ sessionId, onSendLater, history, ...menu }: Omit<C
             </ComposerAddMenu>
           </span>
         </PopoverAnchor>
-        <PopoverContent side="top" align="start" padding="xs" className="w-72">
+        <PopoverContent
+          side="top"
+          align="start"
+          padding="xs"
+          className="w-72"
+          // A touch screen has no keyboard to move: nothing to focus, and no ring.
+          onOpenAutoFocus={touch ? (event) => event.preventDefault() : undefined}
+        >
           <SendLaterPicker
             limit={queue?.limit}
             touch={touch}
+            holdTip={touch}
             autoFocus={!touch}
             onPick={(at) => {
               setPickingTime(false);

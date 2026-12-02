@@ -95,7 +95,7 @@ If you stop a turn, or a turn fails, the queue waits for you rather than carryin
 
 Sometimes a message is ready before it should go: check CI in an hour, write the weekly update on Monday morning. Write it now and pick the time, and your Home sends it then, as your own message, with any files you attached. Nothing needs to stay open.
 
-Open the arrow beside the send button and choose **Send later**. On a phone, press and hold the send button instead. If you haven't written the message yet, the time waits for it: a strip on top of the message box says when it will go, and Enter sends it then. **Send later** in the **+** menu works the same way.
+Open the arrow beside the send button and choose **Send later**. On a phone, press and hold the send button instead, or open **+** and choose **Send later**. If you haven't written the message yet, the time waits for it: a strip on top of the message box says when it will go, and Enter sends it then. **Send later** in the **+** menu works the same way.
 
 Pick a time from the list, or type one, like "4pm", "tomorrow 8am" or "in 2 hours". The message waits above the message box with its time. Click the time to move it, or use **Send now**, **Edit** or **Delete** as with any queued message.
 
