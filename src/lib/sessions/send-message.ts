@@ -86,6 +86,10 @@ export interface HumanMessageInput {
   actor: WorkerCommandActor;
   /** App context frozen for this message, saved as its `raw`. */
   connectedContext: unknown;
+  /** A scheduled message whose time came (docs/send-later.md), saved in its `raw` for the transcript. */
+  sentLater?: { sendAt: string; afterLimit?: true } | null;
+  /** Ri's own Continue after a usage limit, so a limit that stops it again counts toward the stops in a row. */
+  limitContinue?: boolean;
   /** The row exists already: health's orphan logic decides whether it goes. */
   isExistingRetry: boolean;
   /** Called once a new row is saved, in the same tick. */
@@ -99,7 +103,7 @@ export interface HumanMessageInput {
  */
 export async function sendHumanMessage(session: ChatSession, input: HumanMessageInput): Promise<{ ok: true; row: ChatEventRecord } | OperationFailure> {
   const id = session.id;
-  const { content, attachments, senderSessionId, actor, connectedContext, isExistingRetry } = input;
+  const { content, attachments, senderSessionId, actor, connectedContext, sentLater, limitContinue, isExistingRetry } = input;
   // Held from the moment a fresh message is saved until its dispatch has it.
   let releaseMessage: (() => void) | null = null;
   try {
@@ -144,7 +148,13 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
     // decision happens below: on retry we delegate to the health
     // check's orphan logic instead of unconditionally firing.
     const inserted = insertChatEvent({
-      ...(connectedContext ? { raw: { connectedAppContext: connectedContext } } : {}),
+      ...(connectedContext || sentLater || limitContinue ? {
+        raw: {
+          ...(connectedContext ? { connectedAppContext: connectedContext } : {}),
+          ...(sentLater ? { sentLater } : {}),
+          ...(limitContinue ? { limitContinue: true } : {}),
+        },
+      } : {}),
       id: input.id,
       sessionId: id,
       role: 'user',

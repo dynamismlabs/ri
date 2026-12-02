@@ -4,6 +4,7 @@ import { DefaultModelSection } from '@/components/settings/default-model-section
 import { HarnessSettingsPanel } from '@/components/settings/harness-settings-panel';
 import { BillingSection } from './billing-section';
 import { UsageWarningsSetting } from '../usage-warnings-setting';
+import { LimitAutoContinueSetting } from '../limit-auto-continue-setting';
 
 /**
  * The global default model, then each harness (sign-in, visible models, its
@@ -24,6 +25,7 @@ export function ModelsSection() {
           </p>
         </header>
         <UsageWarningsSetting />
+        <LimitAutoContinueSetting />
         <BillingSection />
       </section>
     </div>

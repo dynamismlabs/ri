@@ -12,3 +12,6 @@ export const CHAT_PAGE_SIZE = 1000;
 
 /** Sent messages kept for Up/Down recall, independent of transcript paging. */
 export const MESSAGE_RECALL_LIMIT = 20;
+
+/** Messages that arrived by time, for Send later's History (docs/send-later.md). */
+export const TIMED_HISTORY_LIMIT = 30;

@@ -87,9 +87,45 @@ Each queued message has three controls:
 - **Edit** moves it back into the message box.
 - **Delete** removes it.
 
-To send a message now instead of queuing it, press ⌘Enter. Hover the send button to see both choices and their keys.
+To send a message now instead of queuing it, press ⌘Enter. The arrow beside the send button shows both choices and their keys.
 
 If you stop a turn, or a turn fails, the queue waits for you rather than carrying on. Send one of its messages now, and the rest follow.
+
+## Send a message later
+
+Sometimes a message is ready before it should go: check CI in an hour, write the weekly update on Monday morning. Write it now and pick the time, and your Home sends it then, as your own message, with any files you attached. Nothing needs to stay open.
+
+Open the arrow beside the send button and choose **Send later**. On a phone, press and hold the send button instead, or open **+** and choose **Send later**. If you haven't written the message yet, the time waits for it: a strip on top of the message box says when it will go, and Enter sends it then. **Send later** in the **+** menu works the same way.
+
+Pick a time from the list, or type one, like "4pm", "tomorrow 8am" or "in 2 hours". The message waits above the message box with its time. Click the time to move it, or use **Send now**, **Edit** or **Delete** as with any queued message.
+
+When its time comes, it goes as soon as the chat is free. It doesn't cut into a turn that's under way, and it doesn't wait on a stopped turn, since you chose its time. If your computer was asleep, it goes when the computer wakes, and says it was late.
+
+### Repeat a message
+
+To send the same message on a schedule, choose **Repeat** at the bottom of Send later. Pick **Every hour**, **Weekday mornings** or **Every Monday**, or open **Custom** to choose how often, between which hours and on which days. You can type a repeat too, like "every 2 hours" or "weekdays at 9". It's how a chat checks back on its own work: "Check on progress and keep going. When the work is done, pause this schedule."
+
+Each time it goes, the message arrives marked with the schedule that sent it. For anything Repeat doesn't cover, like a fresh chat on every run, choose **More options in Schedules**. A repeating message can't carry files yet.
+
+### Up next
+
+Everything a chat is going to receive shows above the message box, in the order it goes. That's queued messages, messages you sent later, the Continue after a usage limit, and schedules that send into this chat, including the ones your agents set up to check back. The next two show, and the rest fold into one line that says how many more there are and when the next one goes.
+
+On a repeat's row you can change how often it goes, pause it, open it in Schedules or delete it.
+
+### History
+
+To see what already went by time, choose **History** at the bottom of Send later. It lists messages sent later, after a usage limit or by a schedule, newest first. Pick one to jump to it in the chat.
+
+## When a usage limit stops a chat
+
+Your engine's plan has limits, like Claude's 5-hour and weekly limits. When one stops a chat, the chat says which limit and when it resets, and by default it carries on by itself: Ri queues "Continue where you left off." for a minute after the reset. You see it waiting in the queue with its time.
+
+- **Continue when it resets** turns that off or back on for this chat, say when you're done with it. To stop every chat from carrying on by itself, turn off **Continue chats after usage limits** in Settings, under Models.
+- Until the reset, the chat waits like a working chat. Enter queues your message for the reset, in place of the Continue. ⌘Enter tries now, which may hit the limit again.
+- If it does hit the limit again, Ri moves the Continue to the new reset. After its third try meets the limit, Ri stops and leaves it to you. Your own tries don't count toward the three.
+- If the engine didn't say when it resets, choose **Pick a time**.
+- When the wait is long, the chat offers to switch to another engine you're signed in to. That starts a new chat in the same folder, with a first message that points it at this chat.
 
 Messages from your main chat or another agent arrive labeled with who sent them.
 
@@ -111,4 +147,4 @@ Archiving a chat in a git repo removes its worktree. Work that's committed stays
 
 Archived chats stay searchable with **Search chats** in the rail. Open one again and it picks up where it left off, with its worktree back on its branch where possible.
 
-To have a chat check back on its own work later, use the clock at the top of the chat. See [Schedules and heartbeat](/docs/concepts/schedules-and-heartbeat).
+To have a chat check back on its own work later, use [Repeat](/docs/concepts/chats#repeat-a-message) in Send later. See [Schedules and heartbeat](/docs/concepts/schedules-and-heartbeat).

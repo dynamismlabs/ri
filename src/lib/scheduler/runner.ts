@@ -33,9 +33,11 @@ import {
 import { computeNextRun, isWithinActiveHours } from './cron';
 import {
   advanceTriggerNextRun,
+  listChatsWithDueScheduledMessages,
   listDueTriggers,
   reapStaleRunningRuns,
 } from '@/lib/db/queries';
+import { drainQueue } from '@/lib/sessions/message-queue-state';
 import type { TriggerRecord } from '@/db/types';
 import { dispatchRun, oneTimeFireMustWait } from '@/lib/runs/dispatch';
 
@@ -186,6 +188,13 @@ async function runAdmittedTick(now: Date): Promise<number> {
           // One bad row can't break the tick — log and move on.
           console.error(`[scheduler] tick failed for trigger ${trigger.id}:`, err);
         }
+      }
+      // Messages a person scheduled (Send later) or Ri queued for a usage
+      // limit's reset, whose time has come (docs/send-later.md). Each chat's
+      // queue sends them as soon as the chat is quiet. The sends carry on
+      // without the tick, so a slow one never holds the next.
+      for (const chatSessionId of listChatsWithDueScheduledMessages(now.toISOString())) {
+        void drainQueue(chatSessionId).catch((err) => console.error(`[scheduler] scheduled message for ${chatSessionId} failed:`, err));
       }
     } finally {
       releaseSchedulerLock(lock);

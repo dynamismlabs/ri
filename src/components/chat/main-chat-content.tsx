@@ -7,7 +7,6 @@ import { HarnessChat } from '@/components/chat/harness-chat';
 import { useAppMainChatIntro, type MainChatIntro } from '@/components/chat/main-chat-intro';
 import { useNewMainChat, useMainChat, type MainChatScope } from '@/hooks/use-main-chat';
 import { ChatMenu } from '@/components/chat-ui/chat-menu';
-import { ScheduleChatButton } from '@/components/triggers/schedule-chat-button';
 import { MainChatHistoryMenu } from '@/components/chat/main-chat-history-menu';
 import { MainChatOnboarding } from '@/components/chat/onboarding/main-chat-onboarding';
 import { Tip } from '@/components/ui/tip';
@@ -37,7 +36,6 @@ function ChatHeaderBar({
           {name}
         </span>
       </span>
-      {scope === null && <ScheduleChatButton sessionId={currentChat?.session?.id ?? null} />}
       <ChatMenu sessionId={currentChat?.session?.id ?? null} />
       <MainChatHistoryMenu scope={scope} onOpenChat={!enabled ? openExecution : undefined} />
       <Tip label={scope === null ? "Start a new chat (archives the current one)" : "Start a new shared chat"}>

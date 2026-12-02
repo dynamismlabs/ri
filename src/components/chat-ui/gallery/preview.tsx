@@ -44,10 +44,16 @@ import { HarnessMark } from '@/components/settings/harness-connection-ui';
 import { ModelMenuProvider } from '@/components/chat-ui/model-menu/model-menu-provider';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
 import { textToDocJSON } from '@/components/chat/editor/history-recall';
-import { MessageQueueStrip, queuedMessagePreview, type QueueStripMessage } from '@/components/chat-ui/queue/message-queue-strip';
+import { MessageQueueStrip, queuedMessagePreview, type QueueStripMessage, type UpNextSchedule } from '@/components/chat-ui/queue/message-queue-strip';
+import { describeRepeat, type SendLaterChoice } from '@/components/chat-ui/queue/send-later-repeat';
+import { LimitLine } from '@/components/chat-ui/activity/limit-line';
+import { ComposerSendControl } from '@/components/executions/composer-send-control';
+import { useMessageQueue, useRescheduleQueued, type QueuedMessage } from '@/hooks/use-message-queue';
+import { whenSentence } from '@/components/chat-ui/queue/send-later-time';
+import { GALLERY_LIMIT_EVENT_ID } from './runtime';
 import { StartedChatsList } from '@/components/chat-ui/coordination/started-chats-list';
 import type { StartedChatRow } from '@/lib/db/coordination-queries';
-import { queuePlaceholder } from '@/components/executions/composer-send-route';
+import { limitPlaceholder, queuePlaceholder } from '@/components/executions/composer-send-route';
 import { MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
 import { toChatEventDTO } from '@/lib/api/dto/chat-event';
 import { AgentResponse } from '@/components/chat-ui/messages/agent-response';
@@ -454,6 +460,12 @@ function StartedChatsExample() {
 /** The real + beside the real editor, so Mention and Skills open their real menus. */
 /** Two messages written while the example chat works, one with a file. */
 function QueueExample() {
+  if (config.state === 'scheduled') return <SentLaterExample />;
+  if (config.state === 'limit') return <LimitExample />;
+  return <WorkingQueueExample />;
+}
+
+function WorkingQueueExample() {
   const editor = useRef<ChatInputEditorHandle | null>(null);
   const working = config.state !== 'paused';
   const stopsTurn = config.state === 'one-at-a-time';
@@ -485,13 +497,115 @@ function QueueExample() {
   </div>;
 }
 
+/** Send later (docs/send-later.md): the idle send button's menu and picker, and scheduled messages in the strip. */
+function SentLaterExample() {
+  const editor = useRef<ChatInputEditorHandle | null>(null);
+  const [opened] = useState(() => Date.now());
+  const [messages, setMessages] = useState<QueueStripMessage[]>(() => {
+    const monday = new Date(opened);
+    monday.setDate(monday.getDate() + (((1 - monday.getDay() + 7) % 7) || 7));
+    monday.setHours(9, 0, 0, 0);
+    return [
+      { id: 'gallery-later-1', content: 'Check whether CI passed on #212, and merge it if it did', attachments: [], sendAt: new Date(opened + 60 * 60_000).toISOString() },
+      { id: 'gallery-later-2', content: 'Write the weekly update from this week\u2019s merged PRs', attachments: [], sendAt: monday.toISOString() },
+    ];
+  });
+  // A repeating check-in and a schedule's one-time check-in send into this chat too.
+  const [schedules, setSchedules] = useState<UpNextSchedule[]>(() => [
+    { id: 'gallery-repeat', prompt: 'Check on progress and keep going. When the work is done, pause this.', kind: 'every', intervalSeconds: 3600, cronExpression: null, timezone: null, nextRunAt: new Date(opened + 30 * 60_000).toISOString(), enabled: true },
+    { id: 'gallery-checkin', prompt: 'Verify staging and beta after the merge', kind: 'at', intervalSeconds: null, cronExpression: null, timezone: null, nextRunAt: new Date(opened + 20 * 60_000).toISOString(), enabled: true },
+  ]);
+  const [status, setStatus] = useState('This example saves nothing.');
+  const [hasText, setHasText] = useState(false);
+  const order = (queue: QueueStripMessage[]) => [...queue].sort((a, b) => (a.sendAt ?? '').localeCompare(b.sendAt ?? ''));
+  return <div className="pt-24">
+    <MessageQueueStrip
+      messages={messages}
+      schedules={schedules}
+      onPauseSchedule={(schedule, pause) => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, enabled: !pause } : item)); setStatus(pause ? 'Paused in the example.' : 'Resumed in the example.'); }}
+      onRepeatSchedule={(schedule, repeat) => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, kind: repeat.kind, intervalSeconds: repeat.kind === 'every' ? repeat.intervalSeconds : null, cronExpression: repeat.kind === 'cron' ? repeat.cronExpression : null } : item)); setStatus(`Now ${describeRepeat(repeat).toLowerCase()} in the example.`); }}
+      onDeleteSchedule={schedule => { setSchedules(list => list.filter(item => item.id !== schedule.id)); setStatus('Removed in the example.'); }}
+      onMoveCheckIn={(schedule, at) => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, nextRunAt: at.toISOString() } : item)); setStatus('Moved to another time in the example.'); }}
+      working={false}
+      sendNowStopsTurn={false}
+      onSendNow={message => { setMessages(queue => queue.filter(item => item.id !== message.id)); setStatus('Sent now in the example. No agent got it.'); }}
+      onEdit={message => {
+        setMessages(queue => queue.filter(item => item.id !== message.id));
+        editor.current?.restore({ doc: textToDocJSON(message.content) });
+        setStatus('Back in the message box.');
+      }}
+      onDelete={message => { setMessages(queue => queue.filter(item => item.id !== message.id)); setStatus('Removed from the example queue.'); }}
+      onReschedule={(message, at) => { setMessages(queue => order(queue.map(item => item.id === message.id ? { ...item, sendAt: at.toISOString() } : item))); setStatus('Moved to another time in the example.'); }}
+    />
+    <ChatComposer status={status}>
+      <ChatInputEditor ref={editor} ariaLabel="Example message" attachmentsEnabled={false} onContentChange={setHasText}
+        placeholder="Write a message, then open the arrow beside send" />
+      <div className="flex justify-end px-2 pb-2">
+        <ComposerSendControl
+          state="idle"
+          canSend={hasText}
+          sending={false}
+          touch={false}
+          hasPendingUploads={false}
+          takesMessagesMidTurn
+          onSend={() => { editor.current?.clear(); setHasText(false); setStatus('Sent in the example. No agent got it.'); }}
+          history={{ sessionId: CHAT_ID, onShow: () => setStatus('In a real chat, this scrolls to that message.') }}
+          onSendLater={choice => {
+            const content = editor.current?.getMarkerOutput().text.trim() ?? '';
+            if (!content) return;
+            if (choice.kind === 'once') {
+              setMessages(queue => order([...queue, { id: `gallery-later-${Date.now()}`, content, attachments: [], sendAt: choice.at.toISOString() }]));
+              setStatus('Scheduled in the example. No agent will get it.');
+            } else {
+              const { repeat } = choice;
+              setSchedules(list => [...list, { id: `gallery-repeat-${Date.now()}`, prompt: content, kind: repeat.kind, intervalSeconds: repeat.kind === 'every' ? repeat.intervalSeconds : null, cronExpression: repeat.kind === 'cron' ? repeat.cronExpression : null, timezone: null, nextRunAt: new Date(Date.now() + 60 * 60_000).toISOString(), enabled: true }]);
+              setStatus(`Repeats ${describeRepeat(repeat).toLowerCase()} in the example. No agent will get it.`);
+            }
+            editor.current?.clear();
+            setHasText(false);
+          }}
+        />
+      </div>
+    </ChatComposer>
+  </div>;
+}
+
+/** A usage limit stopped the example turn: the line with its checkbox, and the Continue it queued. */
+function LimitExample() {
+  const { data } = useMessageQueue(CHAT_ID);
+  const reschedule = useRescheduleQueued(CHAT_ID);
+  const limit = data?.limit ?? null;
+  return <div className="pt-12">
+    <div className="mx-auto max-w-3xl px-5 pb-4">
+      <LimitLine event={{ id: GALLERY_LIMIT_EVENT_ID, sessionId: CHAT_ID, content: "You've hit your limit" }} />
+    </div>
+    <MessageQueueStrip
+      messages={data?.messages ?? []}
+      working={false}
+      sendNowStopsTurn={false}
+      limit={limit}
+      onReschedule={(message, at) => reschedule.mutate({ message: message as QueuedMessage, sendAt: at.toISOString() })}
+      onSendNow={() => {}}
+      onEdit={() => {}}
+      onDelete={() => {}}
+    />
+    <ChatComposer status="This example saves nothing.">
+      <ChatInputEditor ariaLabel="Example message" attachmentsEnabled={false}
+        placeholder={limit?.resetAt ? limitPlaceholder('Claude', limit.resetAt) : 'Ask for anything. @ to mention, / for skills'} />
+    </ChatComposer>
+  </div>;
+}
+
 function AddMenuExample() {
   const editor = useRef<ChatInputEditorHandle | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
+  const [sendLater, setSendLater] = useState<SendLaterChoice | null>(null);
   const inChat = config.state === 'chat';
   const onPick = (file: File) => setPicked(names => [...names, file.name]);
+  const status = sendLater ? (sendLater.kind === 'once' ? `The next message would go ${whenSentence(sendLater.at)}. Nothing is scheduled.` : `The next message would repeat ${describeRepeat(sendLater.repeat).toLowerCase()}. Nothing is scheduled.`)
+    : picked.length > 0 ? `Picked ${picked.join(', ')}. Nothing was uploaded.` : 'This example saves nothing.';
   // Room above the composer, where the menu opens, as a chat has its transcript.
-  return <div className="pt-96"><ChatComposer status={picked.length > 0 ? `Picked ${picked.join(', ')}. Nothing was uploaded.` : 'This example saves nothing.'}>
+  return <div className="pt-96"><ChatComposer status={status}>
     <ChatInputEditor
       ref={editor} ariaLabel="Example message" placeholder="Ask for anything. @ to mention, / for skills" attachmentsEnabled={false} sourceChatId={inChat ? CHAT_ID : undefined}
       searchMentionEntities={async () => ({ tasks: [{ kind: 'task', id: 'gallery-task', title: 'Plan the launch', status: 'todo' }], notes: [{ kind: 'note', id: 'gallery-note', title: 'Launch checklist' }], totals: { tasks: 1, notes: 1 } })}
@@ -501,7 +615,7 @@ function AddMenuExample() {
     />
     <div className="flex items-center gap-1 px-1.5 pb-1.5">
       {inChat
-        ? <ChatAddMenu sessionId={CHAT_ID} editor={editor} onPick={onPick} skills />
+        ? <ChatAddMenu sessionId={CHAT_ID} editor={editor} onPick={onPick} onSendLater={setSendLater} history={{ sessionId: CHAT_ID, onShow: () => undefined }} skills />
         : <ComposerAddMenu editor={editor} onPick={onPick} skills mentions={<ComposerMentionRows editor={editor} agents />} />}
     </div>
   </ChatComposer></div>;

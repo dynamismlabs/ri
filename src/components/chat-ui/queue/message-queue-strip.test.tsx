@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MessageQueueStrip, queuedMessagePreview, sendNowHint } from './message-queue-strip';
+import { MessageQueueStrip, foldLabel, queuedMessagePreview, sendNowHint, upNextItems, type UpNextSchedule } from './message-queue-strip';
 
 const file = { fileName: '01a2.png', originalName: 'login screen.png', mimeType: 'image/png', size: 1, uploadedAt: '2026-11-24T00:00:00.000Z' };
 
@@ -39,7 +39,7 @@ describe('MessageQueueStrip', () => {
 
   it('lists each queued message with Send now, Edit and Delete', () => {
     const html = renderToStaticMarkup(<MessageQueueStrip messages={messages} working sendNowStopsTurn={false} {...handlers} />);
-    expect(html).toContain('aria-label="Queued messages"');
+    expect(html).toContain('aria-label="Up next"');
     expect(html).toContain('then write the tests');
     expect(html).toContain('look at login screen.png');
     expect(html.match(/aria-label="Send now"/g)).toHaveLength(2);
@@ -56,5 +56,76 @@ describe('MessageQueueStrip', () => {
 
   it('draws nothing for an empty queue', () => {
     expect(renderToStaticMarkup(<MessageQueueStrip messages={[]} working sendNowStopsTurn={false} {...handlers} />)).toBe('');
+  });
+});
+
+describe('scheduled messages in the strip', () => {
+  const handlers = { onSendNow: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onReschedule: vi.fn() };
+  const inAnHour = new Date(Date.now() + 60 * 60_000);
+
+  it('show a clock and their time, which moves them', () => {
+    const html = renderToStaticMarkup(
+      <MessageQueueStrip messages={[{ id: 's', content: 'check CI on #212', attachments: [], sendAt: inAnHour.toISOString() }]} working={false} sendNowStopsTurn={false} {...handlers} />,
+    );
+    expect(html).toContain('data-scheduled');
+    expect(html).toContain('lucide-clock-arrow-up');
+    expect(html).toContain('Change when it sends');
+  });
+
+  it('says why Send now is different for one', () => {
+    expect(sendNowHint(false, false, inAnHour.toISOString())).toMatch(/^Sends it now instead of today at|^Sends it now instead of tomorrow at/);
+  });
+});
+
+describe('Up next', () => {
+  const handlers = { onSendNow: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onPauseSchedule: vi.fn(), onDeleteSchedule: vi.fn(), onEditSchedule: vi.fn() };
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const repeat: UpNextSchedule = { id: 'r', prompt: 'Check on progress and keep going', kind: 'every', intervalSeconds: 3600, cronExpression: null, timezone: null, nextRunAt: at(30), enabled: true };
+  const checkIn: UpNextSchedule = { id: 'c', prompt: 'Verify staging', kind: 'at', intervalSeconds: null, cronExpression: null, timezone: null, nextRunAt: at(20), enabled: true };
+  const queued = { id: 'q', content: 'then update the changelog', attachments: [] };
+  const later = { id: 'l', content: 'write the release notes', attachments: [], sendAt: at(60 * 24 * 3) };
+
+  it('lists everything in the order it goes: queued first, then by time, then paused', () => {
+    const paused = { ...repeat, id: 'p', enabled: false };
+    const order = upNextItems([later, queued], [paused, repeat, checkIn]).map((item) => item.key);
+    expect(order).toEqual(['m:q', 's:c', 's:r', 'm:l', 's:p']);
+  });
+
+  it("leaves a one-time check-in that already went out of it", () => {
+    expect(upNextItems([], [{ ...checkIn, nextRunAt: null }])).toEqual([]);
+  });
+
+  it('shows the next two and folds the rest under one rule: later', () => {
+    const html = renderToStaticMarkup(<MessageQueueStrip messages={[queued, later]} schedules={[repeat, checkIn]} working={false} sendNowStopsTurn={false} {...handlers} />);
+    expect(html).toContain('then update the changelog');
+    expect(html).toContain('Verify staging');
+    expect(html).not.toContain('write the release notes');
+    expect(html).toMatch(/2 more later · next (tomorrow )?at /);
+    expect(html).toContain(', every hour');
+  });
+
+  it('names what a row is: a repeat with Pause, a check-in that can be cancelled', () => {
+    const html = renderToStaticMarkup(<MessageQueueStrip messages={[]} schedules={[repeat, checkIn]} working={false} sendNowStopsTurn={false} {...handlers} />);
+    expect(html).toContain('data-schedule="repeat"');
+    expect(html).toContain('Every hour, next');
+    expect(html).toContain('aria-label="Pause"');
+    expect(html).toContain('A scheduled check-in');
+    expect(html).toContain('aria-label="Cancel check-in"');
+    expect(html).toContain('Up next');
+  });
+
+  it("lets a check-in's time be moved, and says so", () => {
+    const html = renderToStaticMarkup(<MessageQueueStrip messages={[]} schedules={[checkIn]} working={false} sendNowStopsTurn={false} {...handlers} onMoveCheckIn={vi.fn()} />);
+    expect(html).toMatch(/aria-label="Goes [^"]+\. Change when it goes"/);
+    expect(html).not.toMatch(/<button[^>]*disabled[^>]*aria-label="Goes/);
+  });
+
+  it('keeps a plain queue looking as it did: no heading', () => {
+    const html = renderToStaticMarkup(<MessageQueueStrip messages={[queued]} working={false} sendNowStopsTurn={false} {...handlers} />);
+    expect(html).not.toContain('Up next</span>');
+  });
+
+  it('words the fold for what goes next', () => {
+    expect(foldLabel(upNextItems([queued, { ...queued, id: 'q2' }], []))).toBe('2 more later · next after this turn');
   });
 });

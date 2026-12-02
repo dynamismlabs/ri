@@ -65,7 +65,7 @@ export type SessionStreamMessage =
   /** Where a Continue here stands (P4.2), as `src/lib/transfer/view.ts` shows it. */
   | { kind: 'transfer'; transfer: unknown }
   /** The chat's queue of messages waiting for their turn (docs/message-queue.md), in full. */
-  | { kind: 'queue'; messages: unknown[] }
+  | { kind: 'queue'; messages: unknown[]; limit: unknown }
   | GlobalSessionStreamMessage;
 
 type Listener = (message: SessionStreamMessage) => void;
@@ -155,8 +155,8 @@ export function publishRuntime(sessionId: string, running: boolean): void {
 }
 
 /** A chat's queue changed: every screen showing the chat gets the whole queue. */
-export function publishMessageQueue(sessionId: string, messages: unknown[]): void {
-  publish(sessionChannel(sessionId), { kind: 'queue', messages });
+export function publishMessageQueue(sessionId: string, messages: unknown[], limit: unknown = null): void {
+  publish(sessionChannel(sessionId), { kind: 'queue', messages, limit });
 }
 
 /** Publish the authoritative per-session background state and refresh the rail. */

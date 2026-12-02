@@ -27,3 +27,9 @@ html:root .ri-message-queue-row {
 }
 html:root .ri-message-queue-row + .ri-message-queue-row { border-top: 1px solid var(--line); }
 html:root .ri-message-queue-row[data-busy] { opacity: 0.6; }
+/* Up next folds after two rows: the rest wait under one line, split from
+   the rows above by the same hairline (docs/send-later.md). */
+html:root .ri-message-queue-fold {
+  border-top: 1px solid var(--line);
+  padding: 4px 12px;
+}

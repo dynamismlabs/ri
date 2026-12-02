@@ -46,9 +46,9 @@ describe('queued messages', () => {
     const other = chat();
     const first = uuidv7();
     const second = uuidv7();
-    q.addQueuedMessage({ id: second, chatSessionId: id, content: 'then this' });
-    q.addQueuedMessage({ id: first, chatSessionId: id, content: 'look at [[file:01a2-shot.png]]', attachments: [file], draft: { type: 'doc', content: [] } });
-    q.addQueuedMessage({ id: uuidv7(), chatSessionId: other, content: 'another chat' });
+    q.addQueuedMessage({ automatic: false, id: second, chatSessionId: id, content: 'then this' });
+    q.addQueuedMessage({ automatic: false, id: first, chatSessionId: id, content: 'look at [[file:01a2-shot.png]]', attachments: [file], draft: { type: 'doc', content: [] } });
+    q.addQueuedMessage({ automatic: false, id: uuidv7(), chatSessionId: other, content: 'another chat' });
 
     const queue = q.listQueuedMessages(id);
     expect(queue.map((message) => message.content)).toEqual(['look at [[file:01a2-shot.png]]', 'then this']);
@@ -64,23 +64,23 @@ describe('queued messages', () => {
     const { q, chat } = await load();
     const id = chat();
     const messageId = uuidv7();
-    expect(q.addQueuedMessage({ id: messageId, chatSessionId: id, content: 'once' }).created).toBe(true);
-    const again = q.addQueuedMessage({ id: messageId, chatSessionId: id, content: 'once' });
+    expect(q.addQueuedMessage({ automatic: false, id: messageId, chatSessionId: id, content: 'once' }).created).toBe(true);
+    const again = q.addQueuedMessage({ automatic: false, id: messageId, chatSessionId: id, content: 'once' });
     expect(again.created).toBe(false);
     expect(again.message.content).toBe('once');
     expect(q.listQueuedMessages(id)).toHaveLength(1);
-    expect(() => q.addQueuedMessage({ id: messageId, chatSessionId: chat(), content: 'elsewhere' })).toThrow(/another chat/);
+    expect(() => q.addQueuedMessage({ automatic: false, id: messageId, chatSessionId: chat(), content: 'elsewhere' })).toThrow(/another chat/);
   });
 
   it('removes a message once, and goes with its chat', async () => {
     const { q, chat } = await load();
     const id = chat();
     const messageId = uuidv7();
-    q.addQueuedMessage({ id: messageId, chatSessionId: id, content: 'gone soon' });
+    q.addQueuedMessage({ automatic: false, id: messageId, chatSessionId: id, content: 'gone soon' });
     expect(q.removeQueuedMessage(id, messageId)?.content).toBe('gone soon');
     expect(q.removeQueuedMessage(id, messageId)).toBeNull();
 
-    q.addQueuedMessage({ id: uuidv7(), chatSessionId: id, content: 'deleted with the chat' });
+    q.addQueuedMessage({ automatic: false, id: uuidv7(), chatSessionId: id, content: 'deleted with the chat' });
     const { getRawDb } = await import('@/lib/db');
     getRawDb().prepare('DELETE FROM chat_sessions WHERE id = ?').run(id);
     expect(q.listQueuedMessages(id)).toEqual([]);
@@ -88,7 +88,7 @@ describe('queued messages', () => {
 
   it('counts a queued message\'s files as in use, so the sweep never archives them', async () => {
     const { q, chat } = await load();
-    q.addQueuedMessage({ id: uuidv7(), chatSessionId: chat(), content: '[[file:01a2-shot.png]]', attachments: [file] });
+    q.addQueuedMessage({ automatic: false, id: uuidv7(), chatSessionId: chat(), content: '[[file:01a2-shot.png]]', attachments: [file] });
     expect(q.listQueuedMessageAttachmentFileNames()).toEqual(['01a2-shot.png']);
     const { collectReferencedFileNames } = await import('@/lib/export/mirror/attachments-gc');
     expect(collectReferencedFileNames().has('01a2-shot.png')).toBe(true);

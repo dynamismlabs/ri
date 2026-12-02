@@ -48,6 +48,7 @@ function s(id: string, iso: string): RailSession {
     externalSyncOffset: null,
     externalSyncLastEventId: null,
     externalHistoryCheckpoint: null,
+    limitState: null,
     permissionMode: 'auto_all',
     model: null,
     modelVariant: null,

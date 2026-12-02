@@ -18,7 +18,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowUp, ListEnd, Mic, Square, Loader2, Check, X } from 'lucide-react';
+import { ClockArrowUp, Mic, Repeat, Square, Loader2, Check, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
@@ -34,6 +34,7 @@ import {
   usePicker,
   pickerQueryOptions,
   useSessionEvents,
+  useLoadOlderEvents,
 } from '@/hooks/use-execution';
 import { textToDocJSON } from '@/components/chat/editor/history-recall';
 import { useMessageRecall } from '@/hooks/use-message-recall';
@@ -90,19 +91,27 @@ import { useChatCapabilities } from '@/components/chat-ui/chat-capabilities';
 import { AppContextStrip } from '@/components/chat-ui/references/app-context-strip';
 import { useAppPromptPicker } from '@/components/chat-ui/app-prompts/use-app-prompt-picker';
 import { useConnectedContextGroups } from '@/hooks/use-connected-context';
-import { MessageQueueStrip, sendNowHint } from '@/components/chat-ui/queue/message-queue-strip';
-import { appendDraft, composerSendRoute, queuePlaceholder } from './composer-send-route';
+import { MessageQueueStrip, type UpNextSchedule } from '@/components/chat-ui/queue/message-queue-strip';
+import { describeRepeat, type RepeatChoice, type SendLaterChoice } from '@/components/chat-ui/queue/send-later-repeat';
+import { useCreateTrigger, useDeleteTrigger, useTriggers, useUpdateTrigger } from '@/hooks/use-triggers';
+import { chatRepeatInput, CHECK_IN_MESSAGE } from '@/lib/triggers/chat-schedule';
+import { openSchedulesWindow } from '@/lib/client/schedules-window';
+import { apiErrorText } from '@/lib/api/client';
+import { appendDraft, composerSendRoute, limitPlaceholder, queuePlaceholder } from './composer-send-route';
+import { ComposerSendControl } from './composer-send-control';
+import { engineName, whenSentence } from '@/components/chat-ui/queue/send-later-time';
+import { useStillBefore } from '@/hooks/use-still-before';
+import { SendLaterPicker } from '@/components/chat-ui/queue/send-later-picker';
 import {
   queueInput,
   useMessageQueue,
   useQueueMessage,
   useRemoveQueuedMessage,
+  useRescheduleQueued,
   useSendQueuedNow,
   type QueuedMessage,
 } from '@/hooks/use-message-queue';
 import { Button } from '@/components/ui/button';
-import { Kbd } from '@/components/ui/kbd';
-import { HoverCard, HoverCardTrigger, HoverPreviewContent } from '@/components/system/hover-preview';
 
 /**
  * What the box is for, and a pointer to the two menus. Each menu explains
@@ -115,6 +124,8 @@ export const DEFAULT_COMPOSER_PLACEHOLDER = 'Ask for anything. @ to mention, / f
  * hint itself: its width past the editor's padding, plus a small gap.
  * `execution-composer-placeholder.browser.test.ts` checks it against the drawn hint.
  */
+/** How many earlier pages History's pick loads to reach its message (1,000 events each). */
+const SHOW_MESSAGE_MAX_PAGES = 5;
 const FOCUS_HINT_CLEARANCE = 'sm:[&_.ProseMirror_p.is-editor-empty:first-child::before]:pr-[66px]';
 
 /**
@@ -265,11 +276,51 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const chatCapabilities = useChatCapabilities();
     const queueAvailable = !!sessionId && chatCapabilities.messageQueue !== false;
     const { data: queuedData } = useMessageQueue(sessionId || null, queueAvailable);
-    const queued = queueAvailable ? queuedData ?? [] : [];
+    const queueSnapshot = queueAvailable ? queuedData : undefined;
+    const queued = queueSnapshot?.messages ?? [];
     const queueMessage = useQueueMessage(sessionId);
     const removeQueued = useRemoveQueuedMessage(sessionId);
     const sendQueuedNow = useSendQueuedNow(sessionId);
-    const queueing = queueAvailable && !!isRunning;
+    const rescheduleQueued = useRescheduleQueued(sessionId);
+    // A usage limit the chat waits out (docs/send-later.md). Until the reset,
+    // the chat waits like a working one: the send key queues for the reset
+    // and ⌘↩ tries now.
+    const chatLimit = queueSnapshot?.limit ?? null;
+    const limitWaitUntil = chatLimit ? queued.find((message) => message.waitsForLimit && message.sendAt)?.sendAt ?? chatLimit.resumeAt : null;
+    const limited = useStillBefore(limitWaitUntil);
+    const queueing = queueAvailable && (!!isRunning || limited);
+    // Send later from the + menu: the time the next message goes at, shown
+    // as a band over the box until it's sent or set aside.
+    // Kept with the chat it was set in, so it never follows the box to another chat.
+    const [armed, setArmed] = useState<{ sessionId: string; choice: SendLaterChoice } | null>(null);
+    const armedChoice = armed && armed.sessionId === sessionId ? armed.choice : null;
+    const armedAt = armedChoice?.kind === 'once' ? armedChoice.at.toISOString() : null;
+    const armedRepeat = armedChoice?.kind === 'repeat' ? armedChoice.repeat : null;
+    const setArmedChoice = useCallback((choice: SendLaterChoice | null) => setArmed(choice ? { sessionId, choice } : null), [sessionId]);
+    const setArmedAt = useCallback((at: string | null) => setArmedChoice(at ? { kind: 'once', at: new Date(at) } : null), [setArmedChoice]);
+    const [changingArmedAt, setChangingArmedAt] = useState(false);
+
+    // Up next (docs/send-later.md): the schedules that send into this chat,
+    // beside the queue, and what already arrived by time, for History.
+    const { data: chatSchedules } = useTriggers({ targetKind: 'session' }, queueAvailable);
+    const upNextSchedules = useMemo<UpNextSchedule[]>(() => (chatSchedules ?? [])
+      .filter((trigger) => trigger.targetSessionId === sessionId && (trigger.kind === 'at' || trigger.kind === 'every' || trigger.kind === 'cron'))
+      .map((trigger) => ({
+        id: trigger.id,
+        prompt: trigger.prompt,
+        kind: trigger.kind as UpNextSchedule['kind'],
+        intervalSeconds: trigger.intervalSeconds ?? null,
+        cronExpression: trigger.cronExpression ?? null,
+        timezone: trigger.timezone ?? null,
+        nextRunAt: trigger.nextRunAt ?? null,
+        enabled: trigger.enabled,
+      })), [chatSchedules, sessionId]);
+    const createTrigger = useCreateTrigger();
+    const updateTrigger = useUpdateTrigger();
+    const deleteTrigger = useDeleteTrigger();
+    const scheduleFailed = useCallback((error: unknown) => {
+      toast.error("Couldn't change that schedule", { description: apiErrorText(error) });
+    }, []);
     // Send now goes into the turn under way only where the harness takes
     // messages mid-turn. Elsewhere it stops the turn first.
     const takesMessagesMidTurn = harnessDefinition(harness ?? DEFAULT_HARNESS).maximumCapabilities.concurrentSend;
@@ -426,6 +477,35 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // the person's messages out of reach. Live sends merge in without a fetch.
     const { data: sessionEvents, isSuccess: transcriptReady } = useSessionEvents(sessionId || null);
     const messageHistory = useMessageRecall(sessionId || null, sessionEvents, transcriptReady);
+    // Send later's History picks a message to show. One further back than the
+    // transcript has loaded brings in earlier pages first, a few at most,
+    // as Load earlier messages would.
+    const { loadOlder } = useLoadOlderEvents(sessionId || null, sessionEvents);
+    const showSentMessage = useCallback(async (eventId: string) => {
+      const loaded = () => (queryClient.getQueryData<{ id: string }[]>(['session', sessionId, 'events']) ?? []).some((event) => event.id === eventId);
+      try {
+        for (let page = 0; !loaded() && page < SHOW_MESSAGE_MAX_PAGES; page++) {
+          if (await loadOlder() === 0) break;
+        }
+      } catch (error) {
+        toast.error("Couldn't load earlier messages", { description: apiErrorText(error) });
+        return;
+      }
+      if (!loaded()) {
+        toast('That message is further back in this chat', { description: 'Scroll up and choose Load earlier messages to reach it.' });
+        return;
+      }
+      // It's in the transcript's data. Wait for it to draw, then bring it into view.
+      for (let frame = 0; frame < 60; frame++) {
+        const element = document.querySelector(`[data-event-id="${CSS.escape(eventId)}"]`);
+        if (element) {
+          element.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          return;
+        }
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+    }, [loadOlder, queryClient, sessionId]);
+    const sentHistory = useMemo(() => (queueAvailable && sessionId ? { sessionId, onShow: (eventId: string) => void showSentMessage(eventId) } : undefined), [queueAvailable, sessionId, showSentMessage]);
 
     // The chip shows the explicit user selection, never what last ran. Claude
     // tier aliases (`opus`/`sonnet`/`haiku`/`fable`) stay generic because the precise
@@ -563,7 +643,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const handleSend = useCallback(
       async (
         override?: { text: string; attachments: Attachment[] },
-        opts?: { viaVoice?: boolean; mode?: 'auto' | 'queue' | 'now' },
+        opts?: { viaVoice?: boolean; mode?: 'auto' | 'queue' | 'now'; sendAt?: string; repeat?: RepeatChoice },
       ) => {
         const editor = editorRef.current;
         const out = override ??
@@ -603,17 +683,87 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           setHasContent(false);
         }
 
-        const route = composerSendRoute({ working: !!isRunning, queueAvailable, takesMessagesMidTurn }, opts?.mode ?? 'auto');
+        // Repeat: picked from the send button's menu, or set from the + menu.
+        // It becomes a schedule that sends this message into this chat.
+        const repeat = queueAvailable && sessionId ? opts?.repeat ?? (opts?.sendAt ? undefined : armedRepeat ?? undefined) : undefined;
+        if (repeat) {
+          const restore = () => {
+            if (!snapshot) return;
+            editor?.restore(snapshot);
+            setHasContent(true);
+          };
+          if (out.attachments.length > 0) {
+            restore();
+            toast.error("A repeating message can't carry files yet", { description: 'Send the files once, then repeat the words.' });
+            return;
+          }
+          const wasArmedRepeat = !opts?.repeat;
+          setSending(true);
+          try {
+            const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+            const { trigger } = await createTrigger.mutateAsync(chatRepeatInput(sessionId, text, repeat, zone));
+            if (wasArmedRepeat) setArmedChoice(null);
+            toast(`Repeats ${describeRepeat(repeat).toLowerCase()}`, {
+              description: 'It shows in Up next above the message box.',
+              action: {
+                label: 'Undo',
+                onClick: () => deleteTrigger.mutate(trigger.id, {
+                  onSuccess: () => {
+                    restore();
+                    if (wasArmedRepeat) setArmedChoice({ kind: 'repeat', repeat });
+                  },
+                }),
+              },
+            });
+          } catch (error) {
+            restore();
+            toast.error("Couldn't set that to repeat", { description: apiErrorText(error) });
+          } finally {
+            setSending(false);
+          }
+          return;
+        }
+
+        // Send later: picked from the send button's menu, or set from the + menu.
+        const sendAt = queueAvailable ? opts?.sendAt ?? armedAt ?? undefined : undefined;
+        // Set from the + menu: Undo arms the box again, as it was.
+        const wasArmed = !opts?.sendAt && !!armedAt;
+        const route = sendAt ? 'later' : composerSendRoute({ working: !!isRunning, limited, queueAvailable, takesMessagesMidTurn }, opts?.mode ?? 'auto');
         if (route !== 'send') {
           setSending(true);
           try {
-            await queueMessage.mutateAsync(queueInput({
+            const input = queueInput({
               content: text,
               attachments: out.attachments,
               // The document itself, so Edit puts the chips back as they were.
               draft: (snapshot?.doc as Record<string, unknown> | undefined) ?? null,
               sendNow: route === 'queue-and-send-now',
-            }));
+              sendAt,
+            });
+            await queueMessage.mutateAsync(input);
+            if (sendAt) {
+              setArmedAt(null);
+              toast(`Sends ${whenSentence(sendAt)}`, {
+                action: {
+                  label: 'Undo',
+                  onClick: () => {
+                    // Back in the box as it was, if it hasn't gone yet.
+                    removeQueued.mutate({ ...input, attachments: input.attachments ?? [], createdAt: new Date().toISOString(), sendAt, automatic: false, waitsForLimit: false }, {
+                      onSuccess: (removed) => {
+                        if (!removed) return;
+                        const editor = editorRef.current;
+                        if (!editor) return;
+                        const doc = removed.draft ?? textToDocJSON(removed.content);
+                        const current = editor.snapshot();
+                        editor.restore({ doc: current ? appendDraft(current.doc, doc) : doc });
+                        setHasContent(true);
+                        if (wasArmed) setArmedAt(sendAt);
+                      },
+                    });
+                  },
+                },
+              });
+            }
           } catch {
             // The hook said why. Put the message back to try again.
             if (snapshot) {
@@ -653,7 +803,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           setSending(false);
         }
       },
-      [sending, disabled, onSend, sessionId, markRead, queryClient, isRunning, queueAvailable, takesMessagesMidTurn, queueMessage],
+      [sending, disabled, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**
@@ -674,7 +824,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       const current = editor.snapshot();
       editor.restore({ doc: current ? appendDraft(current.doc, doc) : doc });
       setHasContent(true);
-    }, [removeQueued]);
+      // A scheduled message keeps its time: the box is armed with it again.
+      if (removed.sendAt && Date.parse(removed.sendAt) > Date.now()) setArmedAt(removed.sendAt);
+    }, [removeQueued, setArmedAt]);
 
     // What connected apps attached to the next message, one group per app.
     const contextGroups = useConnectedContextGroups(sessionId || null);
@@ -772,6 +924,20 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 
     // The "⌘I to focus" nudge: an empty, idle composer that ⌘I would reach.
     const showFocusHint = !voiceActive && !disabled && !hasContent && !editorFocused && hotkeyTarget;
+    /**
+     * Send later before the message is written (the + menu, or the send
+     * arrow with an empty box): the box takes the time, and Enter sends it
+     * then. A repeat with nothing written starts from the usual check-in.
+     */
+    const armSendLater = (choice: SendLaterChoice) => {
+      setArmedChoice(choice);
+      const editor = editorRef.current;
+      if (choice.kind === 'repeat' && editor && !hasContent) {
+        editor.insertTextAtCursor(CHECK_IN_MESSAGE);
+        setHasContent(true);
+      }
+      editor?.focus();
+    };
     return (
       <div className="flex-shrink-0" onKeyDown={handleKeyDown}>
         {queueAvailable && (
@@ -783,6 +949,20 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
             onSendNow={(message) => sendQueuedNow.mutate(message as QueuedMessage)}
             onEdit={(message) => void editQueued(message as QueuedMessage)}
             onDelete={(message) => removeQueued.mutate(message as QueuedMessage)}
+            onReschedule={(message, at) => rescheduleQueued.mutate({ message: message as QueuedMessage, sendAt: at.toISOString() })}
+            schedules={upNextSchedules}
+            onPauseSchedule={(schedule, pause) => updateTrigger.mutate({ id: schedule.id, enabled: !pause }, { onError: scheduleFailed })}
+            onRepeatSchedule={(schedule, repeat) => updateTrigger.mutate({
+              id: schedule.id,
+              kind: repeat.kind,
+              intervalSeconds: repeat.kind === 'every' ? repeat.intervalSeconds : null,
+              cronExpression: repeat.kind === 'cron' ? repeat.cronExpression : null,
+              timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+            }, { onError: scheduleFailed })}
+            onMoveCheckIn={(schedule, at) => updateTrigger.mutate({ id: schedule.id, runAt: at.toISOString() }, { onError: scheduleFailed })}
+            onEditSchedule={(schedule) => openSchedulesWindow({ triggerId: schedule.id })}
+            onDeleteSchedule={(schedule) => deleteTrigger.mutate(schedule.id, { onError: scheduleFailed })}
+            limit={limited ? chatLimit : null}
           />
         )}
         {/* No top padding: a band of solid background above the card would
@@ -793,6 +973,43 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               {externalConversation.team && ' Visible to the Ri team.'}
             </p>}
             <CoordinationControls sessionId={sessionId} />
+            {armedChoice && (
+              // Send later from the + menu: the next message goes at this time, or on repeat.
+              <div data-slot="composer-band" className="flex items-center gap-2">
+                {armedRepeat ? <Repeat size={13} aria-hidden className="shrink-0" /> : <ClockArrowUp size={13} aria-hidden className="shrink-0" />}
+                <span className="min-w-0 flex-1 truncate">
+                  {armedRepeat
+                    ? <>Repeats <span className="font-medium text-foreground">{describeRepeat(armedRepeat).toLowerCase()}</span></>
+                    : <>Sends <span className="font-medium text-foreground">{whenSentence(armedAt!)}</span></>}
+                </span>
+                <Popover open={changingArmedAt} onOpenChange={setChangingArmedAt}>
+                  <PopoverTrigger asChild>
+                    <Button type="button" size="xs" variant="ghost">Change</Button>
+                  </PopoverTrigger>
+                  <PopoverContent side="top" align="end" padding="xs" className="w-72">
+                    <SendLaterPicker
+                      limit={limited ? chatLimit : null}
+                      touch={touchFirst}
+                      autoFocus={!touchFirst}
+                      startOn={armedRepeat ? 'repeat' : 'once'}
+                      onPick={(at) => {
+                        setChangingArmedAt(false);
+                        setArmedAt(at.toISOString());
+                        editorRef.current?.focus();
+                      }}
+                      onRepeat={(repeat) => {
+                        setChangingArmedAt(false);
+                        setArmedChoice({ kind: 'repeat', repeat });
+                        editorRef.current?.focus();
+                      }}
+                    />
+                  </PopoverContent>
+                </Popover>
+                <IconButton type="button" size="xs" variant="ghost" label="Send normally instead" onClick={() => { setArmedAt(null); editorRef.current?.focus(); }}>
+                  <X size={12} />
+                </IconButton>
+              </div>
+            )}
             {/* Top: rich editor, or the voice row while a recording is under
               way: the live waveform, then Transcribing… from Stop until the
               words arrive. The editor stays mounted underneath (hidden), so
@@ -853,7 +1070,13 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                 <ChatInputEditor
                   sourceChatId={sessionId ?? undefined}
                   ref={editorRef}
-                  placeholder={queueing ? queuePlaceholder(touchFirst) : placeholder ?? DEFAULT_COMPOSER_PLACEHOLDER}
+                  placeholder={armedRepeat
+                    ? `Write the message to send ${describeRepeat(armedRepeat).toLowerCase()}`
+                    : armedAt
+                    ? `Write the message to send ${whenSentence(armedAt)}`
+                    : limited && !isRunning && chatLimit
+                      ? limitPlaceholder(engineName(chatLimit.harness), chatLimit.resetAt ?? limitWaitUntil!)
+                      : queueing ? queuePlaceholder(touchFirst) : placeholder ?? DEFAULT_COMPOSER_PLACEHOLDER}
                   // The placeholder wraps short of the focus hint rather than
                   // under it, in the composer ⌘I reaches. Held while focused
                   // too (the hint hides then), so nothing reflows on click.
@@ -922,6 +1145,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   {/* ─── Left: add · mode ─────────────────── */}
                   <ChatAddMenu
                     sessionId={sessionId}
+                    history={sentHistory}
+                    onSendLater={queueAvailable ? armSendLater : undefined}
                     editor={editorRef}
                     onPick={(file) => {
                       void editorRef.current?.uploadFile(file);
@@ -1044,59 +1269,37 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                       <Square size={10} className="fill-current" />
                     )}
                   </IconButton>
-              ) : !voiceActive && queueing ? (
-                  // While the chat works the button queues. Hovering it shows
-                  // both ways to send and their keys.
-                  <HoverCard openDelay={150} closeDelay={150}>
-                    <HoverCardTrigger asChild>
-                      <Button
-                        type="button"
-                        onClick={() => handleSend(undefined, { mode: 'queue' })}
-                        disabled={!canSend}
-                        aria-label="Queue message"
-                        variant="primary"
-                        icon
-                        size={touchFirst ? "touch" : "sm"}
-                      >
-                        {sending ? <Loader2 size={13} className="animate-spin" /> : <ListEnd size={13} />}
-                      </Button>
-                    </HoverCardTrigger>
-                    <HoverPreviewContent side="top" align="end" sideOffset={6} padding="xs" className="w-60">
-                      <MenuAction
-                        density="compact"
-                        disabled={!canSend}
-                        onClick={() => handleSend(undefined, { mode: 'queue' })}
-                        label="Queue"
-                        description="Sends when this turn finishes"
-                        trailing={<Kbd>{HOTKEYS.queueMessage.label}</Kbd>}
-                      />
-                      <MenuAction
-                        density="compact"
-                        disabled={!canSend}
-                        onClick={() => handleSend(undefined, { mode: 'now' })}
-                        label="Send now"
-                        description={sendNowHint(true, !takesMessagesMidTurn)}
-                        trailing={<Kbd>{HOTKEYS.sendMessageNow.label}</Kbd>}
-                      />
-                    </HoverPreviewContent>
-                  </HoverCard>
-              ) : !voiceActive ? (
+              ) : !voiceActive && armedChoice ? (
+                  // Set from the + menu: the button schedules for the band's time, or sets the repeat.
                   <IconButton
                     type="button"
                     onClick={() => handleSend()}
                     disabled={!canSend}
-                    label="Send message"
-                    tooltip={hasPendingUploads ? 'Waiting for upload to finish…' : 'Send'}
-                    shortcut={hasPendingUploads
-                      ? undefined
-                      : touchFirst
-                        ? HOTKEYS.sendMessageAnywhere.label
-                        : HOTKEYS.sendMessage.label}
+                    label={armedRepeat ? `Repeat ${describeRepeat(armedRepeat).toLowerCase()}` : `Schedule for ${whenSentence(armedAt!)}`}
+                    tooltip={hasPendingUploads ? 'Waiting for upload to finish…' : armedRepeat ? `Repeats ${describeRepeat(armedRepeat).toLowerCase()}` : `Sends ${whenSentence(armedAt!)}`}
+                    shortcut={hasPendingUploads ? undefined : touchFirst ? HOTKEYS.sendMessageAnywhere.label : HOTKEYS.sendMessage.label}
                     variant="primary"
+                    tone="working"
                     size={touchFirst ? "touch" : "sm"}
                   >
-                    {sending ? <Loader2 size={13} className="animate-spin" /> : <ArrowUp size={13} />}
+                    {sending ? <Loader2 size={13} className="animate-spin" /> : armedRepeat ? <Repeat size={13} /> : <ClockArrowUp size={13} />}
                   </IconButton>
+              ) : !voiceActive ? (
+                  <ComposerSendControl
+                    state={isRunning && queueAvailable ? 'working' : queueing ? 'waiting' : 'idle'}
+                    canSend={canSend}
+                    sending={sending}
+                    touch={touchFirst}
+                    hasPendingUploads={hasPendingUploads}
+                    takesMessagesMidTurn={takesMessagesMidTurn}
+                    limit={limited ? chatLimit : null}
+                    waitUntil={limitWaitUntil}
+                    onSend={(mode) => handleSend(undefined, { mode })}
+                    onSendLater={queueAvailable ? (choice) => (canSend
+                      ? handleSend(undefined, choice.kind === 'once' ? { sendAt: choice.at.toISOString() } : { repeat: choice.repeat })
+                      : armSendLater(choice)) : undefined}
+                    history={sentHistory}
+                  />
               ) : null}
             </>}</ComposerControls>
         </ChatComposer>

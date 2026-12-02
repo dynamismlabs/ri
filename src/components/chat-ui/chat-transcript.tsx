@@ -27,6 +27,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'rea
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { ActivityGroup } from '@/components/chat-ui/activity/activity-group';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
+import { LimitLine } from '@/components/chat-ui/activity/limit-line';
 import { TurnFilesFooter } from '@/components/chat-ui/artifacts/file-chip';
 import { ThinkingState } from '@/components/executions/thinking-state';
 import { buildTranscriptNodes, handoffPlacements } from '@/components/chat-ui/activity/transcript-grouping';
@@ -205,9 +206,9 @@ export function ChatTranscript({ session, events: rawEvents, isLoading, clientSt
           const event = node.event;
           const idx = eventIndex.get(event.id) ?? -1;
           return (
-            <div key={event.id}>
+            <div key={event.id} data-event-id={event.id}>
               {eventHeader?.(event)}
-              <ExecutionEvent
+              {event.limitFailure ? <LimitLine event={event} /> : <ExecutionEvent
               event={event}
               sessionId={session.id}
               // Merge result summaries onto call rows only in condensed
@@ -229,7 +230,7 @@ export function ChatTranscript({ session, events: rawEvents, isLoading, clientSt
               clientStatus={clientStatus[event.id]}
               approvalGroup={approvalGroups.get(event.id)}
               handoff={placements.get(event.id)}
-            />
+            />}
               {eventFooter?.(event)}
             </div>
           );

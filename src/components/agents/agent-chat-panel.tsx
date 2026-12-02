@@ -11,7 +11,6 @@ import { useMainChat, useNewMainChat } from '@/hooks/use-main-chat';
 import { useDevice } from '@/hooks/use-devices';
 import type { WorkspaceRecord } from '@/db/types';
 import { ChatMenu } from '@/components/chat-ui/chat-menu';
-import { ScheduleChatButton } from '@/components/triggers/schedule-chat-button';
 import { ReadStateButton } from '@/components/chat-ui/read-state-button';
 import { Tip } from '@/components/ui/tip';
 import { useSession } from '@/hooks/use-execution';
@@ -73,7 +72,6 @@ export function AgentChatPanel({
         <div className="flex items-center gap-1.5">
           {/* Opening the agent reads its chat. This puts it back, to come back to. */}
           <ReadStateButton sessionId={sessionId ?? current?.session?.id ?? null} />
-          <ScheduleChatButton sessionId={sessionId ?? current?.session?.id ?? null} />
           <ChatMenu sessionId={sessionId ?? current?.session?.id ?? null} />
           {sessionId ? <Button
             onClick={() => openAgent(workspace.id)}
