@@ -539,7 +539,7 @@ function SentLaterExample() {
     />
     <ChatComposer status={status}>
       <ChatInputEditor ref={editor} ariaLabel="Example message" attachmentsEnabled={false} onContentChange={setHasText}
-        placeholder="Write a message, then right-click the send button" />
+        placeholder="Write a message, then open the arrow beside send" />
       <div className="flex justify-end px-2 pb-2">
         <ComposerSendControl
           state="idle"

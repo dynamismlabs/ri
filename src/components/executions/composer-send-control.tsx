@@ -1,23 +1,25 @@
 'use client';
 /**
  * The composer's send button and its menu (docs/message-queue.md,
- * docs/send-later.md). The menu answers one question, "when does this
- * message go?":
+ * docs/send-later.md), split like Slack's and Gmail's: the button sends, and
+ * the arrow beside it opens the menu. The menu answers one question, "when
+ * does this message go?":
  *
- * - While the chat works, or waits out a usage limit, hovering the button
- *   shows Queue, Send now and Send later.
- * - While it's idle, right-click (or press and hold on a touch screen) shows
- *   Send and Send later. The tooltip names the right-click.
+ * - While the chat works, or waits out a usage limit: Queue, Send now and
+ *   Send later.
+ * - While it's idle: Send and Send later.
  *
- * Send later turns the menu into the time picker in place. Picking a time
- * sends the message then (`onSendLater`).
+ * Right-click on the button opens the same menu. A touch screen has no
+ * arrow, as Slack's phone app has none: pressing and holding the button is
+ * the phone's way in, and every target there stays 40px. Send later turns it into the time picker in place, with Repeat
+ * and History. Picking a time sends the message then (`onSendLater`), or,
+ * with nothing written yet, sets the box to send then.
  */
 import { useRef, useState, type ReactNode } from 'react';
-import { ArrowUp, ChevronRight, ListEnd, Loader2 } from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronRight, ListEnd, Loader2 } from 'lucide-react';
 import { Button } from '@/components/system/button';
-import { HoverCard, HoverCardTrigger, HoverPreviewContent } from '@/components/system/hover-preview';
 import { MenuAction } from '@/components/system/menu-action';
-import { Popover, PopoverAnchor, PopoverContent } from '@/components/system/popover';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
 import { Kbd } from '@/components/ui/kbd';
 import { Tip } from '@/components/ui/tip';
 import { SendLaterPicker } from '@/components/chat-ui/queue/send-later-picker';
@@ -57,21 +59,22 @@ export function ComposerSendControl({
   /** When a waiting chat's queued message goes. */
   waitUntil?: string | null;
   onSend: (mode: 'auto' | 'queue' | 'now') => void;
-  /** Send later, once or on repeat. Without it the menu has no Send later, and an idle button has no menu. */
+  /** Send later, once or on repeat. Without it the menu has no Send later, and an idle button has no arrow. */
   onSendLater?: (choice: SendLaterChoice) => void;
   /** This chat's History in the picker, and how to show one of its messages. */
   history?: { sessionId: string; onShow: (eventId: string) => void };
 }) {
   const [page, setPage] = useState<Page | null>(null);
-  const [hovering, setHovering] = useState(false);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const held = useRef(false);
   const queues = state !== 'idle';
+  // The arrow shows whenever the menu has something in it.
+  const hasMenu = queues || !!onSendLater;
 
-  const openMenu = (next: Page = 'menu') => {
-    if (!canSend || (!queues && !onSendLater)) return;
-    setHovering(false);
-    setPage(next);
+  /** Right-click or a held touch: the menu for the message written. */
+  const openMenu = () => {
+    if (!canSend || !hasMenu) return;
+    setPage('menu');
   };
   const close = () => setPage(null);
   const cancelHold = () => {
@@ -115,8 +118,7 @@ export function ComposerSendControl({
     <MenuAction
       density="compact"
       size={touch ? 'touch' : undefined}
-      disabled={!canSend}
-      onClick={() => { setHovering(false); setPage('picker'); }}
+      onClick={() => setPage('picker')}
       label="Send later"
       description="Pick a time. It waits on your Home"
       trailing={<ChevronRight size={14} aria-hidden className="text-muted-foreground" />}
@@ -124,20 +126,22 @@ export function ComposerSendControl({
   );
 
   const button: ReactNode = queues ? (
-    <Button
-      type="button"
-      onClick={() => onSend('queue')}
-      disabled={!canSend}
-      aria-label="Queue message"
-      variant="primary"
-      icon
-      size={touch ? 'touch' : 'sm'}
-    >
-      {sending ? <Loader2 size={13} className="animate-spin" /> : <ListEnd size={13} />}
-    </Button>
+    <Tip label={state === 'waiting' ? 'Queue for the reset' : 'Queue'} shortcut={touch ? undefined : HOTKEYS.queueMessage.label}>
+      <Button
+        type="button"
+        onClick={() => onSend('queue')}
+        disabled={!canSend}
+        aria-label="Queue message"
+        variant="primary"
+        icon
+        size={touch ? 'touch' : 'sm'}
+      >
+        {sending ? <Loader2 size={13} className="animate-spin" /> : <ListEnd size={13} />}
+      </Button>
+    </Tip>
   ) : (
     <Tip
-      label={hasPendingUploads ? 'Waiting for upload to finish…' : touch || !onSendLater ? 'Send' : <span className="flex flex-col"><span>Send</span><span className="opacity-70">Right-click to send later</span></span>}
+      label={hasPendingUploads ? 'Waiting for upload to finish…' : 'Send'}
       shortcut={hasPendingUploads ? undefined : touch ? HOTKEYS.sendMessageAnywhere.label : HOTKEYS.sendMessage.label}
     >
       <Button
@@ -155,51 +159,49 @@ export function ComposerSendControl({
   );
 
   return (
-    <Popover open={page !== null} onOpenChange={(open) => { if (!open) close(); }}>
-      <PopoverAnchor asChild>
-        <span
-          className="inline-flex"
-          // Right-click, or a held touch, opens the menu instead of sending.
-          onContextMenu={(event) => {
-            if (touch || (!queues && !onSendLater)) return;
-            event.preventDefault();
+    <Popover open={page !== null} onOpenChange={(open) => setPage(open ? 'menu' : null)}>
+      <span
+        data-slot="send-split"
+        className="inline-flex"
+        // Right-click, or a held touch, opens the menu instead of sending.
+        onContextMenu={(event) => {
+          if (touch || !hasMenu) return;
+          event.preventDefault();
+          openMenu();
+        }}
+        onPointerDown={(event) => {
+          if (event.pointerType === 'mouse' || !canSend || !hasMenu) return;
+          cancelHold();
+          held.current = false;
+          holdTimer.current = setTimeout(() => {
+            held.current = true;
+            navigator.vibrate?.(8);
             openMenu();
-          }}
-          onPointerDown={(event) => {
-            if (event.pointerType === 'mouse' || !canSend || (!queues && !onSendLater)) return;
-            cancelHold();
-            held.current = false;
-            holdTimer.current = setTimeout(() => {
-              held.current = true;
-              navigator.vibrate?.(8);
-              openMenu();
-            }, HOLD_MS);
-          }}
-          onPointerUp={cancelHold}
-          onPointerLeave={cancelHold}
-          onPointerCancel={cancelHold}
-          onClickCapture={(event) => {
-            // The release that ends a hold doesn't also send.
-            if (!held.current) return;
-            held.current = false;
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-          style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
-        >
-          {queues && !touch ? (
-            // While the chat works or waits, hovering shows the ways to send and their keys.
-            <HoverCard open={hovering && page === null} onOpenChange={setHovering} openDelay={150} closeDelay={150}>
-              <HoverCardTrigger asChild>{button}</HoverCardTrigger>
-              <HoverPreviewContent side="top" align="end" sideOffset={6} padding="xs" className="w-64">
-                {queueRow}
-                {sendNowRow}
-                {laterRow}
-              </HoverPreviewContent>
-            </HoverCard>
-          ) : button}
-        </span>
-      </PopoverAnchor>
+          }, HOLD_MS);
+        }}
+        onPointerUp={cancelHold}
+        onPointerLeave={cancelHold}
+        onPointerCancel={cancelHold}
+        onClickCapture={(event) => {
+          // The release that ends a hold doesn't also send.
+          if (!held.current) return;
+          held.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
+      >
+        {button}
+        {hasMenu && !touch && (
+          <PopoverTrigger asChild>
+            <Tip label="More ways to send">
+              <Button type="button" variant="primary" icon size="sm" aria-label="More ways to send">
+                <ChevronDown size={12} aria-hidden />
+              </Button>
+            </Tip>
+          </PopoverTrigger>
+        )}
+      </span>
       <PopoverContent side="top" align="end" sideOffset={6} padding="xs" className={page === 'picker' ? 'w-72' : 'w-64'}>
         {page === 'picker' ? (
           <SendLaterPicker

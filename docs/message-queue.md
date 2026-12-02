@@ -17,7 +17,7 @@ one per turn. Each queued message has **Send now**, **Edit** and **Delete**.
 | Enter (or the send button) | Send | Queue |
 | ⌘Enter | Send | Send now |
 
-Hovering the send button while the chat works shows both, with their keys.
+The arrow beside the send button shows both, with their keys (docs/send-later.md).
 The placeholder names ⌘↩ while the chat works, since Enter's new meaning is
 the one the person would otherwise have to discover. On a touch device Enter
 adds a line and the button queues. Send now is on the queued row.

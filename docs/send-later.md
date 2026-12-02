@@ -24,11 +24,13 @@ line in the transcript has a checkbox, on by default, to turn that off.
 
 Ways in, with no new permanent button:
 
-1. **The send button's menu.** While the chat works (or waits out a limit),
-   hovering send shows Queue and Send now. Send later is a third row. While
-   the chat is idle, right-click (or press and hold on a phone) opens the
-   same menu with Send and Send later.
-2. **A Send later row in the + menu,** for people who never right-click.
+1. **The arrow beside send.** Send is split like Slack's and Gmail's: the
+   button sends, and a small arrow beside it opens the menu. While the chat
+   works (or waits out a limit) the menu has Queue, Send now and Send later.
+   While it's idle, Send and Send later. Right-click on send (or press and
+   hold on a phone) opens the same menu. (Round 1 hid this behind hover and
+   right-click. Trey, 2026-12-01: Slack's arrow is clearly there.)
+2. **A Send later row in the + menu.**
 3. **The limit line,** automatic, with its checkbox.
 
 The picker starts simple (three times and a box) and goes further only when
@@ -64,18 +66,29 @@ limit and moved to Codex.
 
 ### 1. The send button's menu
 
-The send arrow looks the same as today. Its menu answers one question,
-"when does this message go?"
+The send button is split, like Slack's and Gmail's: the button sends (or
+queues), and an arrow joined to its right opens the menu. The menu answers
+one question, "when does this message go?" The arrow is the visible way in.
+Right-click and a held touch are shortcuts to the same menu.
 
-| Chat | How it opens | Rows |
-| --- | --- | --- |
-| Working, or waiting out a limit | Hover (existing `HoverCard`), or right-click / hold | Queue ↩ · Send now ⌘↩ · **Send later ›** |
-| Idle, with text | Right-click, or press and hold on a touch screen | Send ↩ · **Send later ›** |
-| Empty box, or Stop showing | Nothing new | |
+| Chat | Rows |
+| --- | --- |
+| Working, or waiting out a limit | Queue ↩ · Send now ⌘↩ · **Send later ›** |
+| Idle | Send ↩ · **Send later ›** |
+| Stop showing | No arrow |
 
-- The idle send button's tooltip gains a second line, "Right-click to send
-  later". Touch screens show no tooltip, and the hold is the phone's
-  ordinary long-press.
+- The arrow opens with an empty box too. Its Send later then sets the box
+  to send at that time (the band), as the + menu does, so History and
+  Repeat are always one click away. Send, Queue and Send now stay disabled
+  until there's a message.
+- The arrow (`data-slot="send-split"`, styled in `chat-composer.css`) is 70%
+  of the button's width, square where it meets the button, with a hairline
+  in the button's ink between them. Its tooltip is "More ways to send". The
+  hover menu round 1 used while working is gone: one way in, in every state.
+- Touch screens have no arrow, as Slack's phone app has none: there the
+  hold (the phone's ordinary long-press) opens the menu, the + menu has
+  Send later for an empty box, and every control in the row stays a 40px
+  target on a 360px screen (`execution-composer-controls.browser.test.ts`).
 - Hold is 450 ms of pointer-down on a touch pointer. The release that ends a
   hold doesn't also send. The button sets `-webkit-touch-callout: none` and
   `user-select: none` so iOS doesn't offer text selection.

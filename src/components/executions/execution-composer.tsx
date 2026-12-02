@@ -924,6 +924,20 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 
     // The "⌘I to focus" nudge: an empty, idle composer that ⌘I would reach.
     const showFocusHint = !voiceActive && !disabled && !hasContent && !editorFocused && hotkeyTarget;
+    /**
+     * Send later before the message is written (the + menu, or the send
+     * arrow with an empty box): the box takes the time, and Enter sends it
+     * then. A repeat with nothing written starts from the usual check-in.
+     */
+    const armSendLater = (choice: SendLaterChoice) => {
+      setArmedChoice(choice);
+      const editor = editorRef.current;
+      if (choice.kind === 'repeat' && editor && !hasContent) {
+        editor.insertTextAtCursor(CHECK_IN_MESSAGE);
+        setHasContent(true);
+      }
+      editor?.focus();
+    };
     return (
       <div className="flex-shrink-0" onKeyDown={handleKeyDown}>
         {queueAvailable && (
@@ -1132,16 +1146,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   <ChatAddMenu
                     sessionId={sessionId}
                     history={sentHistory}
-                    onSendLater={queueAvailable ? (choice) => {
-                      setArmedChoice(choice);
-                      const editor = editorRef.current;
-                      // A repeat with nothing written yet starts from the usual check-in.
-                      if (choice.kind === 'repeat' && editor && !hasContent) {
-                        editor.insertTextAtCursor(CHECK_IN_MESSAGE);
-                        setHasContent(true);
-                      }
-                      editor?.focus();
-                    } : undefined}
+                    onSendLater={queueAvailable ? armSendLater : undefined}
                     editor={editorRef}
                     onPick={(file) => {
                       void editorRef.current?.uploadFile(file);
@@ -1290,7 +1295,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     limit={limited ? chatLimit : null}
                     waitUntil={limitWaitUntil}
                     onSend={(mode) => handleSend(undefined, { mode })}
-                    onSendLater={queueAvailable ? (choice) => handleSend(undefined, choice.kind === 'once' ? { sendAt: choice.at.toISOString() } : { repeat: choice.repeat }) : undefined}
+                    onSendLater={queueAvailable ? (choice) => (canSend
+                      ? handleSend(undefined, choice.kind === 'once' ? { sendAt: choice.at.toISOString() } : { repeat: choice.repeat })
+                      : armSendLater(choice)) : undefined}
                     history={sentHistory}
                   />
               ) : null}

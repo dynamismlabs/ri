@@ -146,12 +146,12 @@ it('sends as before when the chat is idle', async () => {
   } finally { await page.close(); }
 });
 
-it('shows both ways to send, with their keys, on the send button while the chat works', async () => {
+it('shows both ways to send, with their keys, under the arrow beside the send button while the chat works', async () => {
   const { page } = await open({ harness: 'claude', running: true });
   try {
     await type(page, 'one more thing');
-    await page.getByRole('button', { name: 'Queue message' }).hover();
-    const menu = page.locator('[data-slot="hover-preview"]');
+    await page.getByRole('button', { name: 'More ways to send' }).click();
+    const menu = page.locator('[data-slot="popover-content"]');
     await menu.waitFor();
     const text = await menu.textContent();
     expect(text).toContain('Queue');
@@ -230,8 +230,8 @@ it('offers Send later beside Queue and Send now while the chat works', async () 
   const { page } = await open({ harness: 'claude', running: true });
   try {
     await type(page, 'one more thing');
-    await page.getByRole('button', { name: 'Queue message' }).hover();
-    const menu = page.locator('[data-slot="hover-preview"]');
+    await page.getByRole('button', { name: 'More ways to send' }).click();
+    const menu = page.locator('[data-slot="popover-content"]');
     await menu.waitFor();
     expect(await menu.textContent()).toContain('Send later');
   } finally { await page.close(); }
@@ -324,5 +324,26 @@ it("shows what already went by time in Send later's History, with nothing up nex
     await page.getByRole('button', { name: /Check on progress and keep going/ }).click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __shown: string[] }).__shown)).toEqual(['sent-schedule']);
     expect(await page.locator('[data-slot="send-later-picker"]').count()).toBe(0);
+  } finally { await page.close(); }
+});
+
+it('opens the ways to send from the arrow beside the send button, written or not', async () => {
+  const { page, home } = await open({ harness: 'claude', running: false });
+  try {
+    // Written: the arrow's Send later sends it at the time.
+    await type(page, 'check CI on #212');
+    await page.getByRole('button', { name: 'More ways to send' }).click();
+    await page.getByRole('button', { name: /^Send later/ }).click();
+    await page.getByRole('button', { name: /^In 1 hour/ }).click();
+    await expect.poll(() => home.adds.length).toBe(1);
+    expect(home.adds[0]).toMatchObject({ content: 'check CI on #212' });
+
+    // Not written yet: the box takes the time, and nothing is queued.
+    await page.getByRole('button', { name: 'More ways to send' }).click();
+    await page.getByRole('button', { name: /^Send later/ }).click();
+    await page.getByRole('button', { name: /^Tomorrow morning/ }).click();
+    await expect.poll(() => page.locator('[data-slot="composer-band"]').textContent()).toContain('Sends');
+    expect(home.adds).toHaveLength(1);
+    expect(await sends(page)).toEqual([]);
   } finally { await page.close(); }
 });

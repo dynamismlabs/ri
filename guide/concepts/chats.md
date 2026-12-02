@@ -87,7 +87,7 @@ Each queued message has three controls:
 - **Edit** moves it back into the message box.
 - **Delete** removes it.
 
-To send a message now instead of queuing it, press ⌘Enter. Hover the send button to see both choices and their keys.
+To send a message now instead of queuing it, press ⌘Enter. The arrow beside the send button shows both choices and their keys.
 
 If you stop a turn, or a turn fails, the queue waits for you rather than carrying on. Send one of its messages now, and the rest follow.
 
@@ -95,7 +95,7 @@ If you stop a turn, or a turn fails, the queue waits for you rather than carryin
 
 Sometimes a message is ready before it should go: check CI in an hour, write the weekly update on Monday morning. Write it now and pick the time, and your Home sends it then, as your own message, with any files you attached. Nothing needs to stay open.
 
-Right-click the send button, or press and hold it on a phone, and choose **Send later**. While a chat is working, hover the send button to see it with **Queue** and **Send now**. You can also open **+** and choose **Send later** before you write. A strip on top of the message box then says when it will go.
+Open the arrow beside the send button and choose **Send later**. On a phone, press and hold the send button instead. If you haven't written the message yet, the time waits for it: a strip on top of the message box says when it will go, and Enter sends it then. **Send later** in the **+** menu works the same way.
 
 Pick a time from the list, or type one, like "4pm", "tomorrow 8am" or "in 2 hours". The message waits above the message box with its time. Click the time to move it, or use **Send now**, **Edit** or **Delete** as with any queued message.
 
