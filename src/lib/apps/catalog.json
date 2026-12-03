@@ -1,5 +1,5 @@
 {
-  "serial": 23,
+  "serial": 24,
   "apps": [
     {
       "id": "crm",
@@ -62,8 +62,8 @@
         "Ri's AI model"
       ],
       "git": "https://github.com/dynamismlabs/app-bloom.git",
-      "version": "v0.1.4",
-      "checksum": "sha256-49361d2d0ceb80e1b2c4a60a9f405317e0d3fd929c6720fd370cf069ec67136d"
+      "version": "v0.1.5",
+      "checksum": "sha256-f72f8913c5c235779a0204abc487f20343f0382b05a387716c7f5206f5270b6e"
     }
   ]
 }
