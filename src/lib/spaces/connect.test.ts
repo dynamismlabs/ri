@@ -331,3 +331,33 @@ it('reads an unselected connected Team logo without exposing its credential and 
     await expect(caller.identity({ id: connection.id })).rejects.toThrow('This team is not connected.');
   } finally { await api.team.setLogo.mutate({ image: null }); }
 }, 60_000);
+
+it("carries the team's color into My Ri, with this person's own pick over it", async () => {
+  const { ensureHomeIdentity } = await import('@/lib/home/identity');
+  ensureHomeIdentity();
+  const { connectTeam } = await import('./connect');
+  const { requestTeamSync } = await import('./sync');
+  const { spacesRouter } = await import('./router');
+  const api = await owner();
+  const connection = await connectTeam({ link: await invitation(), name: 'Color reader' });
+  const caller = spacesRouter.createCaller({ request: new Request('http://personal.test'), key: { scope: 'viewer', location: 'home', apiKeyId: 'fixture', workerDeviceId: null, sessionChatId: null } });
+  const mine = async () => (await caller.list()).find((c) => c.id === connection.id);
+  try {
+    await api.setHomeColor.mutate({ color: '#E8664F' });
+    await requestTeamSync({ minIntervalMs: 0 });
+    expect(await mine()).toMatchObject({ teamColor: '#e8664f', colorOverride: null });
+
+    // This person's own pick wins in My Ri, and changes nothing at the team.
+    expect(await caller.setColor({ id: connection.id, color: '#2FB67C' })).toMatchObject({ teamColor: '#e8664f', colorOverride: '#2fb67c' });
+    expect((await api.team.me.query()).team.color).toBe('#e8664f');
+    await expect(caller.setColor({ id: connection.id, color: 'red' })).rejects.toThrow();
+    await expect(caller.setColor({ id: 'not-a-team', color: null })).rejects.toThrow('This team is not connected.');
+
+    // The team changes its color: the next pass reads it, and the pick stays.
+    await api.setHomeColor.mutate({ color: null });
+    await requestTeamSync({ minIntervalMs: 0 });
+    expect(await mine()).toMatchObject({ teamColor: null, colorOverride: '#2fb67c' });
+    await caller.setColor({ id: connection.id, color: null });
+    expect(await mine()).toMatchObject({ teamColor: null, colorOverride: null });
+  } finally { await api.setHomeColor.mutate({ color: null }); }
+}, 60_000);

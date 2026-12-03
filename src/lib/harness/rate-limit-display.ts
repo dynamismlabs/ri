@@ -76,7 +76,12 @@ export function rateLimitWarning(
       const tone = row.blocked ? 'critical' : thresholds.findLast(({ percent }) => used > 0 && used >= percent)?.tone;
       return tone && fresh.has(row.key) ? [{ ...row, tone }] : [];
     })
-    .sort((a, b) => Number(b.blocked) - Number(a.blocked) || (b.percent ?? 0) - (a.percent ?? 0))[0];
+    .sort(byUrgency)[0];
+}
+
+/** Closest to stopping work first: a reached limit, then the fullest allowance. */
+export function byUrgency(a: Pick<RateLimitRow, 'blocked' | 'percent'>, b: Pick<RateLimitRow, 'blocked' | 'percent'>): number {
+  return Number(b.blocked) - Number(a.blocked) || (b.percent ?? 0) - (a.percent ?? 0);
 }
 
 export function rateLimitStatus(row: RateLimitRow): string | undefined {

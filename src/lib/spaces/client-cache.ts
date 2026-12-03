@@ -4,6 +4,8 @@ import { trpc } from '@/lib/trpc/client';
 
 export const teamConnectionsKey = () => trpc.spaces.list.queryKey();
 export const teamIdentityKey = (id: string) => trpc.spaces.identity.queryKey({ id });
+/** My Ri's own Home context, read from a team's space for My Ri's row of the selector. */
+export const myRiContextKey = () => trpc.spaces.personalContext.queryKey();
 
 /** Shared writes and membership changes affect references as well as tasks. */
 export function invalidateTeamContent(qc: QueryClient): void {

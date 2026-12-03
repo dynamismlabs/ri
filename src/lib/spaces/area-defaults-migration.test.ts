@@ -5,17 +5,41 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createTestHome, openAsServer, type TestHome } from '@/test/fixtures/home';
 import * as q from '@/lib/db/queries';
 import { getDb, getRawDb, resetDb } from '@/lib/db';
-import { allowMigrations, PendingMigrationsError } from '@/lib/db/migrate';
+import { allowMigrations, PendingMigrationsError, runMigrations } from '@/lib/db/migrate';
 import { ensureHomeIdentity, resetHomeIdentityCache } from '@/lib/home/identity';
 import { writeTeamIntent } from '@/lib/home/team-intent';
 import { resetAuthorityCache } from '@/lib/home/authority';
 import { saveTeamAiApiKey, hasTeamAiApiKey } from '@/lib/team/ai/secrets';
 import { resumeTeamAiAfterStart } from '@/lib/team/ai/chat';
+import Database from 'better-sqlite3';
 
 let home: TestHome;
 const checkout = process.cwd();
 beforeEach(async () => { home = await createTestHome({ prefix: 'ri-genuine-0019-', openDb: false }); resetHomeIdentityCache(); resetAuthorityCache(); vi.stubEnv('RI_MIRROR_DISABLED', '1'); });
 afterEach(async () => { await home.cleanup(); resetHomeIdentityCache(); resetAuthorityCache(); vi.unstubAllEnvs(); });
+
+/**
+ * Today's code stands in for the predecessor's while seeding, and reads and
+ * writes every column its tables have now. Lend the newer ones, plain and
+ * empty, until seeding is done, then drop them so the upgrade adds them itself.
+ */
+function lendNewerColumns(raw: ReturnType<typeof getRawDb>): () => void {
+  const columns = (db: ReturnType<typeof getRawDb>, table: string) => new Set((db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>).map(column => column.name));
+  const head = new Database(':memory:');
+  const lent: Array<[table: string, column: string]> = [];
+  try {
+    runMigrations(head, path.join(checkout, 'drizzle'));
+    const tables = head.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%'").pluck().all() as string[];
+    for (const table of tables) {
+      const had = columns(raw, table);
+      // A table the predecessor never had is left to the upgrade.
+      if (!had.size) continue;
+      for (const column of columns(head, table)) if (!had.has(column)) lent.push([table, column]);
+    }
+  } finally { head.close(); }
+  for (const [table, column] of lent) raw.exec(`ALTER TABLE "${table}" ADD "${column}"`);
+  return () => { for (const [table, column] of lent) raw.exec(`ALTER TABLE "${table}" DROP COLUMN "${column}"`); };
+}
 
 it.each([['personal', 18], ['team', 18], ['personal', 19], ['team', 19], ['personal', 20], ['team', 20], ['personal', 21], ['team', 21], ['personal', 23], ['team', 23]] as const)('boots populated %s predecessor %s without changing data, rowids or sealed credentials', async (kind, predecessorIndex) => {
   const predecessor = path.join(home.root, 'predecessor'); fs.mkdirSync(path.join(predecessor, 'drizzle/meta'), { recursive: true });
@@ -26,10 +50,11 @@ it.each([['personal', 18], ['team', 18], ['personal', 19], ['team', 19], ['perso
   for (const entry of journal.entries) fs.copyFileSync(path.join(checkout, 'drizzle', entry.tag + '.sql'), path.join(predecessor, 'drizzle', entry.tag + '.sql'));
   vi.stubEnv('RI_RUNTIME_REPO', predecessor);
   if (kind === 'team') writeTeamIntent({ creationId: 'upgrade-fixture', name: 'Existing team' });
-  ensureHomeIdentity();
   const raw = getRawDb();
   expect(raw.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual({ n: journal.entries.length });
   if (predecessorIndex <= 23) expect(raw.prepare('PRAGMA table_info(chat_sessions)').all()).not.toEqual(expect.arrayContaining([expect.objectContaining({ name: 'created_by_member_id' })]));
+  const takeBackLent = lendNewerColumns(raw);
+  ensureHomeIdentity();
   const insert = (table: string, values: Record<string, string | number | null>) => {
     const columns = Object.keys(values); raw.prepare(`INSERT INTO ${table} (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`).run(...Object.values(values));
   };
@@ -67,6 +92,7 @@ it.each([['personal', 18], ['team', 18], ['personal', 19], ['team', 19], ['perso
     raw.prepare('UPDATE notes SET source_team_id = ?, source_note_id = ?, source_state = ?, source = ? WHERE id = ?').run(connection.id, 'canonical-note', 'active', JSON.stringify({ addedAt: note.createdAt, bodyRevision: 0, updatedAt: note.updatedAt, syncedAt: note.updatedAt, area: null }), note.id);
     insert('entity_links', { id: 'retained-link', source_type: 'task', source_id: reference.id, target_type: 'note', target_id: note.id });
   }
+  takeBackLent();
   const tables = ['areas', 'team_connections', 'entity_links', 'home', 'devices', 'members', 'api_keys', 'tasks', 'notes', 'chat_sessions', 'chat_events', 'team_chat_turns', 'team_ai_settings'];
   const columns = new Map(tables.map(table => [table, (raw.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(column => column.name).join(',')]));
   const snapshot = () => Object.fromEntries(tables.map(table => [table, getRawDb().prepare(`SELECT rowid, ${columns.get(table)} FROM ${table} ORDER BY rowid`).all()]));
