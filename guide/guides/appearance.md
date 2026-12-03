@@ -36,6 +36,8 @@ The top bar and the bottom of the sidebar stay quiet: their buttons and counts s
 
 Hover over an icon button, or move to it with the keyboard, to see what it does.
 
+To restore the default panels and equal widths, hover at the bottom of the divider and choose **Reset layout to default**. You can also reach it with Tab.
+
 Use the arrow keys, Home or End to move along a rounded switch. Tabs open their panel as you move. Filters such as Unread and Working apply the focused choice when you press Space or Enter. On a task, press the selected Energy or Effort again to clear it.
 
 In a narrow file header, More actions holds the actions for revealing the file or opening it in your editor or an app.
