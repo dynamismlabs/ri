@@ -115,7 +115,11 @@ for (const theme of ['light', 'dark']) for (const width of [360, 390]) for (cons
   });
 }
 
-/** The space button's fill, and anything inside it drawn on a fill of its own. */
+/**
+ * The space button's fill, and anything inside it drawn on a fill of its own.
+ * The fill eases between colors (a personal pick can land after the team's),
+ * so assertions on it poll until it settles.
+ */
 async function spaceButton(page: Page) {
   // By its name in the markup: an open menu hides the rest of the page from roles.
   return page.locator('header button[aria-label^="Space: "]').evaluate(el => ({
@@ -137,30 +141,30 @@ it("draws the team's color on its mark, and this person's own pick over it", asy
   // The team's space reads its own color live, before My Ri's last copy.
   let page = await open({ teams: '1', here: 'team-1', own: '#2fb67c', theirs: '#e8664f' });
   try {
-    expect(await markColor(page)).toEqual({ attr: '#2fb67c', fill: 'rgb(47, 182, 124)' });
+    await expect.poll(() => markColor(page)).toEqual({ attr: '#2fb67c', fill: 'rgb(47, 182, 124)' });
     // The button is the mark: the color fills it, with no tile drawn inside.
-    expect(await spaceButton(page)).toMatchObject({ color: '#2fb67c', fill: 'rgb(47, 182, 124)', glyph: 'A', tiles: 0 });
+    await expect.poll(() => spaceButton(page)).toMatchObject({ color: '#2fb67c', fill: 'rgb(47, 182, 124)', glyph: 'A', tiles: 0 });
   } finally { await page.close(); }
   page = await open({ teams: '1', here: 'team-1', own: '#2fb67c', theirs: '#e8664f', override: '#4F7CF0' });
   try {
-    expect(await markColor(page)).toEqual({ attr: '#4f7cf0', fill: 'rgb(79, 124, 240)' });
+    await expect.poll(() => markColor(page)).toEqual({ attr: '#4f7cf0', fill: 'rgb(79, 124, 240)' });
   } finally { await page.close(); }
   // An older team says nothing of its color: My Ri's copy stands in.
   page = await open({ teams: '1', here: 'team-1', theirs: '#e8664f' });
   try {
-    expect((await markColor(page)).attr).toBe('#e8664f');
+    await expect.poll(async () => (await markColor(page)).attr).toBe('#e8664f');
   } finally { await page.close(); }
   // A team that picked none keeps the plain mark.
   page = await open({ teams: '1', here: 'team-1', own: '' });
   try {
     await page.getByRole('button', { name: /^Space: Acme/ }).waitFor();
     expect(await page.locator('header [data-space-color]').count()).toBe(0);
-    expect(await spaceButton(page)).toMatchObject({ glyph: 'A', tiles: 0 });
+    await expect.poll(() => spaceButton(page)).toMatchObject({ glyph: 'A', tiles: 0 });
   } finally { await page.close(); }
   // Rounded-square controls make a rounded-square mark.
   page = await open({ teams: '1', here: 'team-1', own: '#2fb67c', shape: 'rect' });
   try {
-    expect(await spaceButton(page)).toMatchObject({ fill: 'rgb(47, 182, 124)', radius: '8px', tiles: 0 });
+    await expect.poll(() => spaceButton(page)).toMatchObject({ fill: 'rgb(47, 182, 124)', radius: '8px', tiles: 0 });
     await page.screenshot({ path: path.join(shots, 'bar-team-rect-390.png'), clip: { x: 0, y: 0, width: 390, height: 64 } });
   } finally { await page.close(); }
 });
@@ -168,8 +172,8 @@ it("draws the team's color on its mark, and this person's own pick over it", asy
 it("shows My Ri's color on its mark and in the menu beside each team's", async () => {
   const page = await open({ teams: '1', own: '#8b6cf0', theirs: '#e8664f', override: '#f2a93b' });
   try {
-    expect((await markColor(page)).attr).toBe('#8b6cf0');
-    expect(await spaceButton(page)).toMatchObject({ fill: 'rgb(139, 108, 240)', tiles: 0 });
+    await expect.poll(async () => (await markColor(page)).attr).toBe('#8b6cf0');
+    await expect.poll(() => spaceButton(page)).toMatchObject({ fill: 'rgb(139, 108, 240)', tiles: 0 });
     await page.screenshot({ path: path.join(shots, 'bar-my-ri-color-390.png'), clip: { x: 0, y: 0, width: 390, height: 64 } });
     await page.getByRole('button', { name: /^Space: My Ri/ }).tap();
     const menu = page.getByRole('menu');
