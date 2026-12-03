@@ -206,11 +206,17 @@ it.skipIf(!enabled)('shows a quiet badge from 50%, and changes color only at the
     await page.clock.runFor(200);
   };
   const badge = (usedPercent: number) => page.getByRole('button', { name: new RegExp(`^Usage\\. Claude Code, Weekly, ${usedPercent} percent`) });
-  const percentClass = (usedPercent: number) => badge(usedPercent).locator('.font-mono').getAttribute('class');
+  // The color the percentage really renders in, as a theme tone. A class can be
+  // present and still lose to the button's own label color.
+  const percentInk = (usedPercent: number) => badge(usedPercent).locator('.font-mono').evaluate(el => {
+    const tone = (value: string) => { const probe = document.createElement('span'); probe.style.color = value; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; };
+    const color = getComputedStyle(el).color;
+    return color === tone('var(--warning-ink)') ? 'warn' : color === tone('var(--danger)') ? 'critical' : 'plain';
+  });
 
   await setClaude(60);
   await badge(60).waitFor();
-  expect(await percentClass(60)).not.toMatch(/text-(amber|red)/);
+  expect(await percentInk(60)).toBe('plain');
   await badge(60).click();
   await threshold(page, 50).click();
   await page.getByRole('button', { name: 'Usage', exact: true }).waitFor();
@@ -222,13 +228,13 @@ it.skipIf(!enabled)('shows a quiet badge from 50%, and changes color only at the
 
   await setClaude(85);
   await badge(85).waitFor();
-  expect(await percentClass(85)).toMatch(/text-amber/);
+  expect(await percentInk(85)).toBe('warn');
   await threshold(page, 80).click();
-  await expect.poll(() => percentClass(85)).not.toMatch(/text-(amber|red)/);
+  await expect.poll(() => percentInk(85)).toBe('plain');
 
   await setClaude(95);
   await badge(95).waitFor();
-  expect(await percentClass(95)).toMatch(/text-red/);
+  expect(await percentInk(95)).toBe('critical');
   await page.close();
 });
 

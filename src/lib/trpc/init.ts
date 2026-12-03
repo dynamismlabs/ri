@@ -108,6 +108,9 @@ export const memberProcedure = admitted(teamMember);
 /** A team owner's: people, invitations, the team's name. */
 export const ownerProcedure = admitted(teamOwner);
 
+/** This Home's owner: the person at a personal home, or a team's owner in a team. */
+export const homeOwnerProcedure = admitted((key) => (isTeamAuthority() ? teamOwner(key) : viewerOnly(key)));
+
 /** Named team action admission, shared by all role-sensitive procedures. */
 export function teamCapabilityProcedure(action: TeamAction) { return admitted(key => { teamMember(key); requireTeamCapability(key, action); }); }
 

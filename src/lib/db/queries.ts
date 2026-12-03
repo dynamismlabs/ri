@@ -4813,6 +4813,13 @@ export function getHome(): HomeRecord | null {
   return getDb().select().from(home).get() ?? null;
 }
 
+/** This Home's own color (src/lib/home/home-color.ts), or null for the plain mark. */
+export function setHomeColor(color: string | null): HomeRecord {
+  const row = getDb().update(home).set({ color, updatedAt: new Date().toISOString() }).returning().get();
+  if (!row) throw new TeamError('not_found', 'Ri is not ready yet.');
+  return row;
+}
+
 // The authority check reads the home row's kind through this, so it never
 // imports the database itself (src/lib/home/authority.ts), and only from a
 // database already open: checking is never what opens one.
@@ -5853,6 +5860,8 @@ export function updateTeamConnection(
     lastSyncedAt: string | null;
     lastError: string | null;
     lastErrorAt: string | null;
+    teamColor: string | null;
+    colorOverride: string | null;
   }>,
 ): TeamConnectionRecord | null {
   const current = getTeamConnection(id);

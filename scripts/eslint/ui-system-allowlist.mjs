@@ -532,8 +532,8 @@ export const uiSystemAllowlist = [
     "reason": "Native file/hidden form transport, not a product text field."
   },
   {
-    "id": "identity-editor-Swatch-button-42",
-    "file": "src/components/coordinator/identity-editor.tsx",
+    "id": "color-swatches-Swatch-button-42",
+    "file": "src/components/shared/color-swatches.tsx",
     "owner": "Swatch",
     "elements": [
       "button"

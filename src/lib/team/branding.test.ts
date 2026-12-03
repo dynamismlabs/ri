@@ -55,3 +55,21 @@ it('refuses non-images, unsafe paths and image metadata without an upload', asyn
     expect(q.getUserState()?.coordinatorImage).toEqual(logo);
   }
 });
+
+it("lets the owner pick the team's color for everyone, and refuses members and colors off the palette", async () => {
+  const member = await fixture.joinAs('Luis');
+  const owner = await teamTrpc(fixture.owner.token), reader = await teamTrpc(member.token);
+  expect((await reader.homeContext.query()).home.color).toBeNull();
+  expect(await owner.setHomeColor.mutate({ color: '#4F7CF0' })).toEqual({ color: '#4f7cf0' });
+  expect(q.getHome()?.color).toBe('#4f7cf0');
+  expect((await reader.homeContext.query()).home.color).toBe('#4f7cf0');
+  expect((await reader.team.me.query()).team.color).toBe('#4f7cf0');
+
+  await expect(reader.setHomeColor.mutate({ color: '#e8664f' })).rejects.toMatchObject({ data: { httpStatus: 403 } });
+  await expect(owner.setHomeColor.mutate({ color: '#123456' })).rejects.toMatchObject({ data: { httpStatus: 400 } });
+  expect(q.getHome()?.color).toBe('#4f7cf0');
+
+  await owner.setHomeColor.mutate({ color: null });
+  expect((await reader.team.me.query()).team.color).toBeNull();
+  expect(q.getHome()?.name).toBe('Acme');
+});
