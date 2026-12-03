@@ -15,6 +15,19 @@ In **Settings**, open **Notifications**. It tells you in one line whether you're
 
 Each channel can send a test, and you can turn one off or remove it.
 
+## When a chat pings you
+
+Ri makes one promise: if it hasn't pinged you, no chat needs you. So a ping means something, and you can stop checking.
+
+- **A question or an approval** always pings.
+- **A chat that ends its turn needing you** pings, whoever started that turn. The ping starts with what it needs from you, like "Give the go for staging".
+- **Work you asked for** pings when it's done. If the agent handed parts to subagents, you hear when it has their results, not before.
+- **An answer to another chat or a scheduled run's result** pings only when it needs you or failed. When the agent says nothing is needed, the answer has already gone where it was asked for.
+- **Work that stops before it reports back** pings, so a chat that was Working never goes quiet on you. Its chat is marked unread.
+- **A failed turn** always pings.
+
+An agent that doesn't say where it stands still pings when it's done. Only an agent saying nothing is needed holds a ping back.
+
 ## Choose what reaches you
 
 The routing table sets which events go to which channel:

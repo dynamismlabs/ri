@@ -52,13 +52,15 @@ When a chat ends a turn, it writes one line under its title: what it did and wha
 
 The rail and the top bar sort your chats so you can see at a glance what needs you: **Needs approval**, **Unread**, **Waiting response** and **Working**. A chat counts as read once you engage with it or leave it.
 
-A chat is unread when it has something new for you: a reply, or a subagent it left running reporting back. Commands it leaves running, like a test run or a dev server, don't mark it unread, and neither does anything its subagents start. Its reply once that work is done does.
+A chat is **Working** while its agent is in a turn, and also while subagents it started are still going and it hasn't said it needs you. Its agent picks up when they report back, and you hear from it then. A chat that asked you something shows it needs you, even with work still going, so a question never hides behind Working.
+
+A chat is unread when it has something new for you: a reply, or a subagent it left running reporting back. Commands it leaves running, like a test run or a dev server, don't mark it unread or keep it Working, and neither does anything its subagents start. Its reply once that work is done does. [Notifications](/docs/guides/notifications) says when a chat pings you.
 
 ## Work still going
 
 You should be able to tell at a glance whether a chat needs you or is still working. So the chat itself shows what its agent says and does, and the work it hands off shows elsewhere:
 
-- **The strip on top of the message box** says what is still going, like **2 subagents working** or **Start the dev server · running**. A subagent reports back when it's done, and the chat turns unread then, so you can leave and come back. A command can run for hours, like a dev server for a preview, so the strip says it's running without the chat waiting on it. When the strip is gone, nothing the chat started is still going.
+- **The strip on top of the message box** says what is still going, like **2 subagents working** or **Start the dev server · running**. While a subagent works and the agent hasn't asked you anything, it ends with **you'll hear back**: the agent picks up when the subagent reports, and you get a ping then. So you can leave and come back. A command can run for hours, like a dev server for a preview, so the strip says it's running without the chat waiting on it. When the strip is gone, nothing the chat started is still going.
 - **Subagents** keep their steps under the row that started them. Open the row to read them.
 - **Commands it left running** say how they ended on the row that started them: **in background**, **finished**, **failed** or **stopped**.
 - **The background list** opens from the strip. **Running** shows how long each task has run. **Finished** folds away and counts any that failed. Click a subagent to read its steps and its report. In Claude Code chats you can stop a task from there.

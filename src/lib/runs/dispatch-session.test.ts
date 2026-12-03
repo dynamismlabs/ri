@@ -32,6 +32,7 @@ const live = vi.hoisted(() => ({ running: new Set<string>() }));
 vi.mock('@/lib/executor/live-state', () => ({
   isRunning: (id: string) => live.running.has(id),
   hasBackgroundTasks: () => false,
+  listBackgroundTaskIds: () => [],
 }));
 
 const TEST_DB = path.join(os.tmpdir(), `ri-dispatch-session-test-${process.pid}.db`);

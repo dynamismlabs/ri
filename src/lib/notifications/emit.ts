@@ -3,7 +3,7 @@
  * They build the `NotificationEvent` (stable dedupeKey, title/body/deep-link) and hand it to
  * `notify()`. All best-effort — callers `void` them; nothing here throws into the lifecycle path.
  */
-import type { RunRecord } from '@/db/types';
+import type { ChatSessionRecord, RunRecord } from '@/db/types';
 import { getRun, getExecution, getTrigger, getChatSession, getUserState } from '@/lib/db/queries';
 import { notify, queueNotification, type NotifyOptions, type QueuedNotification } from './notify';
 import type { NotificationEvent } from './types';
@@ -13,29 +13,39 @@ import { checkInNoteForRun } from '@/lib/heartbeat/handoff';
 import { isNoMessageReply } from '@/lib/heartbeat/prompt';
 import { resolveCoordinatorName } from '@/lib/coordinator/name';
 import { RESERVED_TRIGGER_IDS } from '@/lib/triggers/reserved';
+import { decideTurnEnd, needsYouText, recordTurnEnd, runStarter, turnPingTitle, type TurnEndDecision } from './turn-pings';
+
+type BuiltNotification = { event: NotificationEvent; options?: NotifyOptions };
 
 /**
  * A run reached a terminal status. Picks the event by target:
  *   - coordinator-target scheduled run (no execution) → `trigger.run_completed` (binding routing,
  *     delivered to the trigger's `deliverResultTo[]`);
- *   - any execution run (manual or scheduled) → `execution.finished` (matrix routing);
+ *   - an execution run (manual or scheduled) → `execution.finished` (matrix routing), when the
+ *     turn-end rule says it pings (turn-end.ts): it needs you, it's done, or it failed;
  *   - the main agent's turn on a heartbeat check-in's note → `agent.message` (matrix routing).
  * A check-in itself never notifies: what it found reaches the user as the main agent's message.
  * dedupeKey is the runId, so calling this from multiple terminal call-sites never double-sends.
  */
-export function runTerminalNotification(runId: string): { event: NotificationEvent; options?: NotifyOptions } | null {
+export function runTerminalNotification(runId: string): BuiltNotification | null {
+  return runTerminal(runId).notification;
+}
+
+/** The notification, and for an execution's turn how it ended, which `recordTurnEnd` keeps. */
+function runTerminal(runId: string): { notification: BuiltNotification | null; turn?: { chatSessionId: string; decision: TurnEndDecision } } {
+  const notification = (built: BuiltNotification | null) => ({ notification: built });
   const run = getRun(runId);
-  if (!run || (run.status !== 'completed' && run.status !== 'failed')) return null;
-  if (run.triggerId === RESERVED_TRIGGER_IDS.heartbeat) return null;
+  if (!run || (run.status !== 'completed' && run.status !== 'failed')) return notification(null);
+  if (run.triggerId === RESERVED_TRIGGER_IDS.heartbeat) return notification(null);
   const ok = run.status === 'completed';
   const note = !run.executionId && !run.triggerId ? checkInNoteForRun(runId) : null;
-  if (note) return agentMessageNotification(run, note);
+  if (note) return notification(agentMessageNotification(run, note));
   const trigger = run.triggerId ? getTrigger(run.triggerId) : undefined;
 
   if (!run.executionId && trigger?.targetKind === 'coordinator') {
     const deliverTo = trigger.deliverResultTo ?? [];
-    if (deliverTo.length === 0) return null; // digest not bound to any channel
-    return {
+    if (deliverTo.length === 0) return notification(null); // digest not bound to any channel
+    return notification({
       event: {
         type: 'trigger.run_completed',
         userId: trigger.userId,
@@ -45,25 +55,35 @@ export function runTerminalNotification(runId: string): { event: NotificationEve
         url: `/triggers/${trigger.id}`,
       },
       options: { deliverTo },
-    };
+    });
   }
 
-  if (!run.executionId) return null;
+  if (!run.executionId) return notification(null);
   const execution = getExecution(run.executionId);
-  if (!execution) return null;
+  if (!execution) return notification(null);
+  const chat = run.chatSessionId ? getChatSession(run.chatSessionId) : undefined;
+  const decision = chat ? decideOrPing(chat, run, ok) : null;
+  const turn = chat && decision ? { chatSessionId: chat.id, decision } : undefined;
+  const ping = decision ? decision.ping : ok ? 'done' : 'failed';
+  if (!ping) return { notification: null, turn };
   return {
-    event: {
-      type: 'execution.finished',
-      userId: execution.userId,
-      dedupeKey: `execution.finished:${runId}`,
-      title: `${ok ? '✅' : '❌'} ${execution.label ?? 'Execution'}`,
-      ...runText(run, ok ? 'Execution completed.' : 'Execution failed.'),
-      // Deep-link opens the chat where the transcript lives. The home route is
-      // the only surface that renders a session (`?session=<chatSessionId>`);
-      // there is no `/executions/<id>` page. `runs.chatSessionId` is the exact
-      // chat that ran (null for coordinator/content chats → fall back to home).
-      url: run.chatSessionId ? `/?session=${run.chatSessionId}` : '/',
+    notification: {
+      event: {
+        type: 'execution.finished',
+        userId: execution.userId,
+        dedupeKey: `execution.finished:${runId}`,
+        title: turnPingTitle(ping, execution.label ?? 'Execution'),
+        ...(ping === 'needs_you' && decision?.status
+          ? needsYouText(decision.status, run.chatSessionId ? turnReplyText(run.chatSessionId) : null)
+          : runText(run, ok ? 'Execution completed.' : 'Execution failed.')),
+        // Deep-link opens the chat where the transcript lives. The home route is
+        // the only surface that renders a session (`?session=<chatSessionId>`);
+        // there is no `/executions/<id>` page. `runs.chatSessionId` is the exact
+        // chat that ran (null for coordinator/content chats → fall back to home).
+        url: run.chatSessionId ? `/?session=${run.chatSessionId}` : '/',
+      },
     },
+    turn,
   };
 }
 
@@ -100,6 +120,20 @@ function agentMessageNotification(run: RunRecord, note: NonNullable<ReturnType<t
  * `fullBody` for channels with room for it (render.ts). The reply is the turn that just ended,
  * so a turn that wrote nothing never sends an earlier one's. Without one, a failed run says why.
  */
+/**
+ * How the run's turn ended, for the ping. This runs inside the run's finish,
+ * so a failure here must not undo that: it pings as before instead, the side
+ * of the rule that never leaves the person unaware.
+ */
+function decideOrPing(chat: ChatSessionRecord, run: RunRecord, ok: boolean): TurnEndDecision | null {
+  try {
+    return decideTurnEnd(chat, { failed: !ok, starter: runStarter(run), startedAt: run.startedAt ?? run.createdAt });
+  } catch (error) {
+    console.warn(`[notify] could not tell how ${chat.id}'s turn ended, so it pings:`, error);
+    return null;
+  }
+}
+
 function runText(run: RunRecord, fallback: string): Pick<NotificationEvent, 'body' | 'fullBody'> {
   const reply = run.chatSessionId ? turnReplyText(run.chatSessionId) : run.summary;
   const approvalBlock = run.status === 'failed' && run.errorCode === 'coordination_approval_required' ? run.errorMessage?.trim() : null;
@@ -114,12 +148,14 @@ function runText(run: RunRecord, fallback: string): Pick<NotificationEvent, 'bod
  * recorded inside a transaction, to send after commit.
  */
 export async function notifyRunTerminal(runId: string): Promise<void> {
-  const built = runTerminalNotification(runId);
+  const { notification: built, turn } = runTerminal(runId);
+  if (turn) recordTurnEnd(turn.chatSessionId, turn.decision);
   if (built) await notify(built.event, built.options);
 }
 
 export function queueRunTerminal(runId: string): QueuedNotification | null {
-  const built = runTerminalNotification(runId);
+  const { notification: built, turn } = runTerminal(runId);
+  if (turn) recordTurnEnd(turn.chatSessionId, turn.decision);
   return built ? queueNotification(built.event, built.options) : null;
 }
 

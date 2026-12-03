@@ -1,5 +1,6 @@
 import { conversationViews } from '@/lib/sessions/view-state';
 import { currentPrivateMainChat, listAgentMainChats, listBackgroundTaskChats, listRailSessions, listWorkResultReviewAttentionSessions, runningTeamChatTurn, isTeamError } from '@/lib/db/queries';
+import { listContinuingSessions } from '@/lib/sessions/continuing';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 // Read running/pending state via a leaf snapshot module (globalThis-backed)
@@ -26,7 +27,9 @@ import { executionCatalogAuthority, sessionAuthority, executionOperationFailure 
  * sessions currently have a pending input request or are streaming live.
  *
  * The client classifies each row into a bucket (Needs Approval / Working
- * / Unread / Waiting Response) from these three signals. The bucketizer
+ * / Unread / Waiting Response) from these signals. `continuingSessionIds`
+ * count as Working: no turn runs, but a subagent does, and the agent will
+ * report back when it ends. The bucketizer
  * lives client-side so re-buckets are reactive to the in-memory
  * pending/streaming sets without a server round trip.
  *
@@ -58,6 +61,9 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, request: Opera
     const pendingSessionIds = listSessionsWithPending().filter(id => !authority || ids.has(id));
     const runningSessionIds = [...new Set([...listRunningSessions().filter(visible), ...(authority ? [...ids].filter(id => runningTeamChatTurn(id)) : [])])];
     const backgroundSessionIds = listBackgroundTaskSessions().filter(visible);
+    // Working with no turn running: a subagent is still going and the agent
+    // didn't say it needs you, so it reports back by itself (sessions/continuing.ts).
+    const continuingSessionIds = listContinuingSessions(new Set(runningSessionIds), backgroundSessionIds);
     const backgroundChats = listBackgroundTaskChats(backgroundSessionIds).map(chat => ({
       ...chat,
       taskCount: listBackgroundTaskIds(chat.id).length,
@@ -77,7 +83,7 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, request: Opera
       || (review.status === 'failed' && (review.lastOutcomeEventAt ?? '') > (review.lastViewedAt ?? ''))));
     const home = authority ? null : currentPrivateMainChat();
     const homeChat = home && { id: home.id, lastOutcomeEventAt: home.lastOutcomeEventAt, unreadMarkerAt: home.unreadMarkerAt, lastViewedAt: home.lastViewedAt };
-    return reply({ sessions, pendingSessionIds, runningSessionIds, backgroundSessionIds, backgroundChats, mainChats, homeChat, resultReviewAttention });
+    return reply({ sessions, pendingSessionIds, runningSessionIds, continuingSessionIds, backgroundSessionIds, backgroundChats, mainChats, homeChat, resultReviewAttention });
   } catch (err) {
     const denied = executionOperationFailure(err);
     if (denied) return denied;

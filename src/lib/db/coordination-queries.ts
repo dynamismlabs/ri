@@ -45,6 +45,17 @@ export function assignedAgentRequestsForRun(runId: string): AgentRequestRecord[]
 export function agentRequestForRun(runId: string): AgentRequestRecord | null {
   return getDb().select().from(requests).where(and(eq(requests.runId, runId), inArray(requests.status, [...OPEN]))).get() ?? null;
 }
+/**
+ * The run took in another chat's question, delegation or message: its answer
+ * goes back to that chat, so a "nothing needed" end doesn't ping the person
+ * (notifications/turn-end.ts). A reply to a request this chat made doesn't
+ * count, since that carries on the chat's own work.
+ */
+export function runAnswersAnotherChat(runId: string): boolean {
+  return !!getDb().select({ id: deliveries.id }).from(deliveries)
+    .where(and(eq(deliveries.acceptedByRunId, runId), inArray(deliveries.kind, ['request', 'message']), eq(deliveries.senderKind, 'agent')))
+    .limit(1).get();
+}
 export function hasOutstandingAgentRequests(sessionId: string, parentRequestId?: string): boolean {
   return !!getDb().select({ id: requests.id }).from(requests).where(and(eq(requests.sourceSessionId, sessionId), parentRequestId ? eq(requests.parentRequestId, parentRequestId) : undefined, inArray(requests.status, [...OPEN]))).limit(1).get();
 }

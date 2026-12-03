@@ -46,13 +46,14 @@ import {
 } from './background-task-visibility';
 import { Tip } from '@/components/ui/tip';
 import { isSubagentTaskType } from '@/lib/executor/background-task-event';
-import { backgroundTaskOutcomePresentation, finishedSummary, runningWorkLabel } from './background-task-presentation';
+import { backgroundTaskOutcomePresentation, finishedSummary, runningWorkLabel, runningWorkState } from './background-task-presentation';
 import { SubagentTranscript } from './subagent-transcript';
 
 /**
  * Thin strip above the composer that says work is still going: subagents
- * working and commands running. Renders only while something runs, so when
- * it's gone nothing the agent started is still going. Finished work ends on
+ * working and commands running, and "you'll hear back" when the agent will
+ * report on its own. Renders only while something runs, so when it's gone
+ * nothing the agent started is still going. Finished work ends on
  * the row that started it (lib/executions/main-feed.ts), not as rows in the
  * feed. Click to open the background list: Running with elapsed time and
  * Stop (agentex `stopTask`), Finished folded with its failures, and each
@@ -96,11 +97,13 @@ export function BackgroundTasksBar({
   );
   const running = tasks.filter((t) => t.isActive);
   const [open, setOpen] = useState(false);
+  const { data: session } = useSession(sessionId);
 
   // The list stays open when the last task ends while someone is reading it.
   if (running.length === 0 && !open) return null;
 
   const label = runningWorkLabel(running);
+  const state = runningWorkState(running, !!session?.turnStatus?.needsYou);
   const lone = running.length === 1 ? running[0] : null;
 
   return (
@@ -122,7 +125,7 @@ export function BackgroundTasksBar({
           {lone && <TaskTypeIcon taskType={lone.taskType} className="size-3 shrink-0 text-muted-foreground/70" />}
           <span className="truncate">{label.text}</span>
           <span className="ml-auto flex shrink-0 items-center gap-0.5 text-muted-foreground/60">
-            {label.state} <ChevronRight className="size-3" />
+            {state} <ChevronRight className="size-3" />
           </span>
         </Button>
       </div>}

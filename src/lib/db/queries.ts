@@ -12722,6 +12722,22 @@ export function findActiveRunForChatSession(chatSessionId: string): RunRecord | 
 }
 
 /**
+ * A chat's newest run, whatever its status. A turn the harness starts on its
+ * own carries on this run's work (notifications/turn-pings.ts). Found through
+ * the execution's runs, which `idx_runs_execution_status` holds: runs have no
+ * index by chat.
+ */
+export function latestRunForChat(chatSessionId: string, executionId: string): RunRecord | undefined {
+  return getDb()
+    .select()
+    .from(runs)
+    .where(and(eq(runs.executionId, executionId), eq(runs.chatSessionId, chatSessionId)))
+    .orderBy(desc(runs.createdAt), desc(runs.id))
+    .limit(1)
+    .get();
+}
+
+/**
  * Record entities a run changed, merged into `runs.artifactRefs` and deduped
  * by (kind, id). Read-merge-write inside one IMMEDIATE transaction, so two
  * writers (the server's MCP route and a CLI process in the harness's shell)

@@ -7,6 +7,8 @@ import {
   persistStreamEvent,
 } from './adapter';
 import type { EventWriter } from './event-writer';
+import { homeSink } from './home-sink';
+import type { RunnerSignal } from '@/lib/runner/types';
 
 const automatic = vi.hoisted(() => ({ drain: vi.fn() }));
 vi.mock('@/lib/work-results/automatic', () => ({ dispatchAutomaticWorkResultReviews: automatic.drain }));
@@ -78,6 +80,26 @@ describe('turn liveness from the provider stream', () => {
     await persistStreamEvent('chat-1', turnEnd(), noopWriter);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(automatic.drain).not.toHaveBeenCalled();
+  });
+
+  it('reports the end of a turn the provider started itself, which has no run to finish', async () => {
+    const signals: RunnerSignal[] = [];
+    const spy = vi.spyOn(homeSink, 'signal').mockImplementation((_chatSessionId, signal) => { signals.push(signal); });
+    try {
+      // A turn Ri sent ends through its own `turn_result`, not this.
+      await persistStreamEvent('chat-1', turnStart('send'), noopWriter);
+      await persistStreamEvent('chat-1', turnEnd(), noopWriter);
+      expect(signals.filter((s) => s.type === 'own_turn_ended')).toEqual([]);
+
+      const before = Date.now();
+      await persistStreamEvent('chat-1', turnStart('resume'), noopWriter);
+      await persistStreamEvent('chat-1', turnEnd(), noopWriter);
+      const own = signals.filter((s) => s.type === 'own_turn_ended');
+      expect(own).toEqual([{ type: 'own_turn_ended', turnId: 't1', startedAt: expect.any(String), reason: 'result' }]);
+      expect(Date.parse((own[0] as { startedAt: string }).startedAt)).toBeGreaterThanOrEqual(before);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('waits for the last background author and drains its terminal live edge', async () => {

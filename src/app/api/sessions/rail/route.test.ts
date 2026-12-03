@@ -12,16 +12,19 @@ import path from 'node:path';
 
 const TEST_DB = path.join(os.tmpdir(), `ri-rail-route-${process.pid}.db`);
 const pending = new Map<string, unknown[]>();
+const background = new Map<string, string[]>();
 
 vi.mock('@/lib/executor/live-state', () => ({
   listRunningSessions: () => [],
-  listBackgroundTaskSessions: () => [],
+  listBackgroundTaskSessions: () => [...background.keys()],
+  listBackgroundTaskIds: (id: string) => background.get(id) ?? [],
   listSessionsWithPending: () => [...pending.keys()],
   listForSession: (id: string) => pending.get(id) ?? [],
 }));
 
 beforeEach(async () => {
   pending.clear();
+  background.clear();
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(TEST_DB + suffix, { force: true });
   process.env.RI_DB_PATH = TEST_DB;
   const { getDb, resetDb } = await import('@/lib/db');
@@ -46,6 +49,7 @@ async function fetchRail() {
   const res = await GET(new Request('http://127.0.0.1/api/sessions/rail'));
   return (await res.json()) as {
     pendingSessionIds: string[];
+    continuingSessionIds: string[];
     mainChats: Array<{ id: string; workspaceId: string; preview: string | null; waitingOn: string | null }>;
   };
 }
@@ -75,5 +79,31 @@ describe('GET /api/sessions/rail mainChats', () => {
     const body = await fetchRail();
     expect(body.pendingSessionIds).toContain(chat.id);
     expect(body.mainChats[0].waitingOn).toBe('Email links or passwords?');
+  });
+});
+
+describe('GET /api/sessions/rail continuingSessionIds', () => {
+  /** An execution chat with a task it started still running. */
+  async function chatRunning(taskType: string, label: string) {
+    const q = await import('@/lib/db/queries');
+    const { parseStreamEvent } = await import('@/lib/runner/parse');
+    const ws = q.createWorkspace({ name: label, cwd: os.tmpdir(), isGit: false, filesToCopy: [], status: 'active' });
+    const chat = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label }).session;
+    q.insertChatEvent(parseStreamEvent(chat.id, {
+      type: 'background_task', phase: 'started', taskId: `task-${label}`, taskType, description: label, status: 'running',
+      providerType: 'claude', sessionId: 'native', messageId: null, eventId: null, parentToolCallId: null, timestamp: new Date().toISOString(), raw: {},
+    } as never)!);
+    background.set(chat.id, [`task-${label}`]);
+    return chat;
+  }
+
+  it('lists a chat whose subagent still works and that needs nothing from you, so the list shows it Working', async () => {
+    const q = await import('@/lib/db/queries');
+    const working = await chatRunning('subagent', 'Review');
+    await chatRunning('process', 'Dev server');
+    const asked = await chatRunning('subagent', 'Asked');
+    q.setChatTurnStatus(asked.id, { line: 'Pick a branch', needsYou: true, effort: 'quick', unblocks: null, at: new Date().toISOString() });
+    const body = await fetchRail();
+    expect(body.continuingSessionIds).toEqual([working.id]);
   });
 });
