@@ -2,14 +2,15 @@
 import { MenuAction } from '@/components/system/menu-action';
 
 import { Button } from '@/components/system/button';
-import type { ChatEventRecord } from '@/lib/api/dto/records';
-import { formatSpanSeconds } from '@/lib/executions/duration';
+import type { ChatEventDTO } from '@/lib/api/dto/chat-event';
+import { formatElapsed, formatSpanSeconds } from '@/lib/executions/duration';
 import { cn } from '@/lib/utils';
 import { useQuery } from '@tanstack/react-query';
 import {
 	Bot,
 	Boxes,
 	CheckCircle2,
+	ChevronDown,
 	ChevronLeft,
 	ChevronRight,
 	CircleSlash,
@@ -18,7 +19,7 @@ import {
 	Terminal,
 	XCircle,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import {
 	Sheet,
@@ -45,13 +46,17 @@ import {
 } from './background-task-visibility';
 import { Tip } from '@/components/ui/tip';
 import { isSubagentTaskType } from '@/lib/executor/background-task-event';
+import { backgroundTaskOutcomePresentation, finishedSummary, runningWorkLabel } from './background-task-presentation';
+import { SubagentTranscript } from './subagent-transcript';
 
 /**
- * Thin background-task strip above the composer. Renders only while something
- * is running (finished jobs already appear inline in the transcript as the
- * Bash/Task tool call that launched them). Click to open a sheet with the
- * running list, per-task detail (command/output/updates from existing
- * events, no file watcher), and a Stop button (agentex 0.0.22 `stopTask`).
+ * Thin strip above the composer that says work is still going: subagents
+ * working and commands running. Renders only while something runs, so when
+ * it's gone nothing the agent started is still going. Finished work ends on
+ * the row that started it (lib/executions/main-feed.ts), not as rows in the
+ * feed. Click to open the background list: Running with elapsed time and
+ * Stop (agentex `stopTask`), Finished folded with its failures, and each
+ * task's detail, a subagent's own steps included.
  */
 export function BackgroundTasksBar({
   sessionId,
@@ -92,12 +97,11 @@ export function BackgroundTasksBar({
   const running = tasks.filter((t) => t.isActive);
   const [open, setOpen] = useState(false);
 
-  if (running.length === 0) return null;
+  // The list stays open when the last task ends while someone is reading it.
+  if (running.length === 0 && !open) return null;
 
-  const label =
-    running.length === 1
-      ? running[0].description ?? '1 background task'
-      : `${running.length} background tasks`;
+  const label = runningWorkLabel(running);
+  const lone = running.length === 1 ? running[0] : null;
 
   return (
     <>
@@ -105,7 +109,7 @@ export function BackgroundTasksBar({
           edges, rounded on top only, no borders. Render it directly before
           the composer so the two touch. Drawing: background-tasks-bar.css.
           Up next under it continues the same tab (message-queue-strip.css). */}
-      <div data-slot="background-tasks-bar" className="mx-auto max-w-3xl px-5">
+      {running.length > 0 && <div data-slot="background-tasks-bar" className="mx-auto max-w-3xl px-5">
         <Button
           type="button"
           onClick={() => setOpen(true)}
@@ -115,12 +119,13 @@ export function BackgroundTasksBar({
         >
           {/* Sky and still: background work, not the agent working. */}
           <span aria-hidden className={cn('size-1.5 shrink-0', BACKGROUND_DOT)} />
-          <span className="truncate">{label}</span>
+          {lone && <TaskTypeIcon taskType={lone.taskType} className="size-3 shrink-0 text-muted-foreground/70" />}
+          <span className="truncate">{label.text}</span>
           <span className="ml-auto flex shrink-0 items-center gap-0.5 text-muted-foreground/60">
-            running <ChevronRight className="size-3" />
+            {label.state} <ChevronRight className="size-3" />
           </span>
         </Button>
-      </div>
+      </div>}
 
       <BackgroundTasksSheet
         open={open}
@@ -143,14 +148,17 @@ function BackgroundTasksSheet({
   open: boolean;
   onOpenChange: (o: boolean) => void;
   sessionId: string;
-  events: ChatEventRecord[];
+  events: ChatEventDTO[];
   tasks: BackgroundTask[];
 }) {
   const running = tasks.filter((t) => t.isActive);
   const done = tasks.filter((t) => !t.isActive);
+  const finished = finishedSummary(done);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
   const selected = tasks.find((t) => t.taskId === selectedId) ?? null;
+  // Running rows count up while the list is open.
+  const now = useNow(open && running.length > 0);
 
   return (
     <Sheet
@@ -176,37 +184,57 @@ function BackgroundTasksSheet({
             <SheetHeader divider>
               <SheetTitle>Background tasks</SheetTitle>
             </SheetHeader>
-            <ul className="flex-1 overflow-y-auto">
-              {running.map((t) => (
-                <TaskListRow
-                  key={t.taskId}
-                  sessionId={sessionId}
-                  task={t}
-                  onSelect={() => setSelectedId(t.taskId)}
-                />
-              ))}
-              {showDone &&
-                done.map((t) => (
-                  <TaskListRow
-                    key={t.taskId}
-                    sessionId={sessionId}
-                    task={t}
-                    onSelect={() => setSelectedId(t.taskId)}
-                    muted
-                  />
-                ))}
+            <div className="flex-1 space-y-4 overflow-y-auto p-3">
+              {running.length > 0 && (
+                <section>
+                  <h3 className="mb-1 px-2 text-[11px] text-muted-foreground">
+                    Running <span className="tabular-nums">{running.length}</span>
+                  </h3>
+                  <ul className="space-y-1">
+                    {running.map((t) => (
+                      <TaskListRow
+                        key={t.taskId}
+                        sessionId={sessionId}
+                        task={t}
+                        now={now}
+                        onSelect={() => setSelectedId(t.taskId)}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              )}
               {done.length > 0 && (
-                <li>
+                <section>
                   <MenuAction
                     type="button"
+                    aria-expanded={showDone}
                     onClick={() => setShowDone((v) => !v)}
-                    className="flex w-full items-center justify-center gap-1"
+                    muted
+                    density="compact"
+                    className="flex w-full items-center gap-1"
                   >
-                    {showDone ? 'Hide finished' : `Show ${done.length} finished`}
+                    {showDone ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+                    Finished <span className="tabular-nums">{finished.count}</span>
+                    {finished.failed > 0 && (
+                      <span className="text-red-600 dark:text-red-500">· {finished.failed} failed</span>
+                    )}
                   </MenuAction>
-                </li>
+                  {showDone && (
+                    <ul className="mt-1 space-y-1">
+                      {done.map((t) => (
+                        <TaskListRow
+                          key={t.taskId}
+                          sessionId={sessionId}
+                          task={t}
+                          now={now}
+                          onSelect={() => setSelectedId(t.taskId)}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                </section>
               )}
-            </ul>
+            </div>
           </>
         )}
       </SheetContent>
@@ -214,36 +242,42 @@ function BackgroundTasksSheet({
   );
 }
 
+/** Claude's shape: what it is, how long it has run (or ran), Stop while it runs. */
 function TaskListRow({
   sessionId,
   task,
+  now,
   onSelect,
-  muted,
 }: {
   sessionId: string;
   task: BackgroundTask;
+  now: number;
   onSelect: () => void;
-  muted?: boolean;
 }) {
+  const outcome = task.isActive ? null : backgroundTaskOutcomePresentation(task.status);
+  const time = task.isActive ? elapsedSince(task.startedAt, now) : ranFor(task);
   return (
-    <li className="border-b last:border-b-0">
-      <div className={cn('flex items-center gap-2.5 pr-2 text-xs', muted && 'opacity-70')}>
+    <li className="rounded-md bg-muted/40">
+      <div className="flex items-center gap-1.5 pr-2 text-xs">
         <MenuAction
           type="button"
           onClick={onSelect}
-          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
           <TaskTypeIcon
             taskType={task.taskType}
             className="size-3.5 shrink-0 text-muted-foreground"
           />
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-mono text-[11px] text-foreground/90">
-              {task.description ?? task.taskId}
-            </div>
-            <div className="truncate text-[10px] text-muted-foreground/70">{metaLine(task)}</div>
-          </div>
-          <StatusBadge status={task.status} active={task.isActive} />
+          <span className={cn('min-w-0 flex-1 truncate', task.isActive ? 'text-foreground/90' : 'text-foreground/75')}>
+            {taskName(task)}
+          </span>
+          {outcome && outcome.tone !== 'success' && outcome.tone !== 'neutral' && (
+            <span className={cn('shrink-0 text-[10.5px]', outcome.tone === 'failure' ? 'text-red-600 dark:text-red-500' : 'text-muted-foreground')}>
+              {outcome.label}
+            </span>
+          )}
+          {time && <span className="shrink-0 tabular-nums text-[10.5px] text-muted-foreground">{time}</span>}
+          <ChevronRight className="size-3 shrink-0 text-muted-foreground/40" />
         </MenuAction>
         {task.isActive && (
           <StopButton
@@ -252,7 +286,6 @@ function TaskListRow({
             providerType={task.providerType}
           />
         )}
-        <ChevronRight className="size-3 shrink-0 text-muted-foreground/40" />
       </div>
     </li>
   );
@@ -265,11 +298,12 @@ function TaskDetail({
   onBack,
 }: {
   sessionId: string;
-  events: ChatEventRecord[];
+  events: ChatEventDTO[];
   task: BackgroundTask;
   onBack: () => void;
 }) {
   const detail = deriveTaskDetail(events, task);
+  const subagent = isSubagentTaskType(task.taskType);
   return (
     <>
       <SheetHeader divider className="gap-2">
@@ -284,7 +318,7 @@ function TaskDetail({
         </Button>
         <SheetTitle className="flex items-center gap-2">
           <TaskTypeIcon taskType={task.taskType} className="size-4 text-muted-foreground" />
-          <span className="truncate">{task.description ?? task.taskId}</span>
+          <span className="truncate">{taskName(task)}</span>
         </SheetTitle>
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] text-muted-foreground">{metaLine(task)}</span>
@@ -302,15 +336,27 @@ function TaskDetail({
       </SheetHeader>
 
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        {subagent && task.summary && (
+          <Section label="Report">
+            <p className="whitespace-pre-wrap break-words text-[11px] text-foreground/90">
+              {task.summary}
+            </p>
+          </Section>
+        )}
+
+        {subagent && task.toolUseId && (
+          <SubagentSteps events={events} sessionId={sessionId} callId={task.toolUseId} />
+        )}
+
         {detail.command && (
-          <Section label="Command">
+          <Section label={subagent ? 'Prompt' : 'Command'}>
             <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-muted/50 p-2 font-mono text-[11px] text-foreground/90">
               {detail.command}
             </pre>
           </Section>
         )}
 
-        {task.summary && (
+        {!subagent && task.summary && (
           <Section label="Summary">
             <p className="whitespace-pre-wrap break-words text-[11px] text-foreground/90">
               {task.summary}
@@ -318,7 +364,7 @@ function TaskDetail({
           </Section>
         )}
 
-        <Section label="Output">
+        {!subagent && <Section label="Output">
           {detail.output ? (
             <pre
               className={cn(
@@ -336,9 +382,9 @@ function TaskDetail({
           ) : (
             <p className="text-[11px] italic text-muted-foreground/70">No output captured.</p>
           )}
-        </Section>
+        </Section>}
 
-        <Section label="Updates">
+        {!subagent && <Section label="Updates">
           <ol className="space-y-1.5">
             {detail.updates.map((u, i) => (
               <li key={i} className="flex items-start gap-2 text-[11px]">
@@ -351,7 +397,7 @@ function TaskDetail({
               </li>
             ))}
           </ol>
-        </Section>
+        </Section>}
       </div>
     </>
   );
@@ -398,6 +444,55 @@ function StopButton({
       </Button>
     </Tip>
   );
+}
+
+/** A subagent's own steps, under its detail. */
+function SubagentSteps({ events, sessionId, callId }: { events: ChatEventDTO[]; sessionId: string; callId: string }) {
+  const hasSteps = events.some((e) => e.externalParentToolCallId === callId);
+  if (!hasSteps) return null;
+  return (
+    <Section label="Steps">
+      <div className="text-[11px]">
+        <SubagentTranscript events={events} sessionId={sessionId} callId={callId} />
+      </div>
+    </Section>
+  );
+}
+
+/** Now, ticking each second while `live`. */
+function useNow(live: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!live) return;
+    const tick = () => setNow(Date.now());
+    const first = setTimeout(tick, 0);
+    const id = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [live]);
+  return now;
+}
+
+function taskName(task: BackgroundTask): string {
+  return task.description ?? (isSubagentTaskType(task.taskType) ? 'Subagent' : 'Background task');
+}
+
+/** How long a running task has run, counting each second. */
+function elapsedSince(startedAt: string | undefined, now: number): string | null {
+  if (!startedAt) return null;
+  const started = Date.parse(startedAt);
+  if (!Number.isFinite(started)) return null;
+  return formatElapsed((now - started) / 1000);
+}
+
+/** How long a finished task ran: what the harness reported, else its first to last event. */
+function ranFor(task: BackgroundTask): string | null {
+  if (typeof task.durationMs === 'number') return formatDuration(task.durationMs);
+  if (!task.startedAt) return null;
+  const ms = Date.parse(task.updatedAt) - Date.parse(task.startedAt);
+  return Number.isFinite(ms) && ms >= 0 ? formatDuration(ms) : null;
 }
 
 function Section({ label, children }: { label: string; children: React.ReactNode }) {

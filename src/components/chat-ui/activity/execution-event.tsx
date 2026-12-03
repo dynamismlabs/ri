@@ -71,6 +71,7 @@ import {
 	Loader2,
 	LogIn,
 	MessageCircleMore,
+	MessageSquare,
 	Pencil,
 	RefreshCw,
 	Search,
@@ -87,6 +88,9 @@ import { withoutScheduleHeader } from '@/lib/sessions/schedule-message';
 import { clockTime, whenShort } from '@/components/chat-ui/queue/send-later-time';
 import { useMemo, useState, type ReactNode } from 'react';
 import { backgroundTaskOutcomePresentation } from './background-task-presentation';
+import { useBackgroundTaskForCall } from './background-task-context';
+import { ranInBackground } from '@/lib/executions/main-feed';
+import { isSubagentEvent } from '@/lib/executions/subagent';
 import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection-request-card';
 import { IntegrationApprovalCard } from '@/components/chat-ui/approvals/integration-approval-card';
 import { DiffLines, FileChip } from '@/components/chat-ui/artifacts/file-chip';
@@ -178,6 +182,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
   hot(`render ExecutionEvent[${event.source}]`);
   const [expanded, setExpanded] = useState(false);
   const capabilities = useChatCapabilities();
+  const backgroundTask = useBackgroundTaskForCall(event.source === 'tool_call' ? event.externalToolCallId : null);
   const coordinationMessage = (event.raw as {agentCoordination?: {checkIn?: {at?: string}; deliveryId?: string; content?: string; senderKind?: string; sourceSessionId?: string; sourceEventId?: string; kind?: string; directions?: string; originalRequest?: string; relatedRequestId?: string; lateFollowup?: boolean}} | null)?.agentCoordination;
   // A system-authored outcome retains its saved role and error source, with
   // the same provenance and full-message presentation as other received sends.
@@ -270,9 +275,34 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       );
     }
 
-    case 'agent':
+    case 'agent': {
       // The main agent chose not to pass a check-in's note on.
       if (isNoMessageReply(event.content)) return null;
+      // A subagent's note is work in progress, not a reply to the person:
+      // one quiet line in its log, opened on click, like a thinking row.
+      if (isSubagentEvent(event)) {
+        const note = (event.content ?? '').trim();
+        if (!note) return null;
+        return (
+          <InlineAction purpose="caption"
+            onClick={() => setExpanded((v) => !v)}
+            className="group/row w-full text-left"
+            data-slot="subagent-note"
+          >
+            <div className="flex items-center gap-1.5">
+              <RowDisclosure expanded={expanded}>
+                <MessageSquare size={11} className="opacity-50" />
+              </RowDisclosure>
+              <span className="truncate">{expanded ? 'Note' : truncate(note, 120)}</span>
+            </div>
+            {expanded && (
+              <div className="mt-1.5 ml-5 border-l border-border/50 pl-3 whitespace-pre-wrap break-words text-muted-foreground/80">
+                {note}
+              </div>
+            )}
+          </InlineAction>
+        );
+      }
       return (
         <div className="group flex flex-col">
           <Message from="assistant">
@@ -291,6 +321,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
           )}
         </div>
       );
+    }
 
     case 'thinking': {
       const content = (event.content ?? '').trim();
@@ -339,6 +370,13 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
         : null;
       const pairedError = paired?.toolIsError === true;
       const resultText = paired?.content ?? '';
+      // Work the agent left running in the background ends here, on the row
+      // that started it, not as a row of its own (lib/executions/main-feed.ts).
+      // Its result only says it started, so the task's outcome replaces it.
+      const leftRunning = backgroundTask && ranInBackground(event) ? backgroundTask : undefined;
+      const leftRunningOutcome = leftRunning && !leftRunning.isActive
+        ? backgroundTaskOutcomePresentation(leftRunning.status)
+        : null;
       const pr =
         extractPullRequestUrl(paired?.content) ??
         extractPullRequestUrl(typeof event.toolInput === 'string' ? event.toolInput : null);
@@ -403,7 +441,16 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
                   <span className="tabular-nums">{nestedStepLabel(nestedEvents!)}</span>
                 </span>
               )}
-              {(resultSummary || pairedError) && (
+              {leftRunning ? (
+                <span
+                  className={cn(
+                    'text-[10.5px]',
+                    leftRunningOutcome?.tone === 'failure' ? 'text-red-500' : 'text-muted-foreground/55',
+                  )}
+                >
+                  {leftRunningOutcome?.label ?? 'in background'}
+                </span>
+              ) : (resultSummary || pairedError) && (
                 <span className="tabular-nums text-[10.5px] text-muted-foreground/55">
                   {pairedError && !resultSummary ? 'error' : resultSummary}
                 </span>
@@ -440,10 +487,17 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
                   ownCallId={event.externalToolCallId}
                 />
               )}
-              {paired && resultText && (
+              {/* Left running, its result only said it started: the task's
+                  own summary below says how it went. */}
+              {paired && resultText && !leftRunning && (
                 <pre className="text-[10.5px] text-muted-foreground whitespace-pre-wrap wrap-anywhere font-mono border-l border-border/40 pl-2">
                   {resultText.length > 4000 ? resultText.slice(0, 4000) + '…' : resultText}
                 </pre>
+              )}
+              {leftRunning?.summary && (
+                <div className="whitespace-pre-wrap break-words border-l border-border/40 pl-2 text-[10.5px] text-muted-foreground">
+                  {leftRunning.summary}
+                </div>
               )}
             </div>
           )}
@@ -497,11 +551,9 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
         : outcome.tone === 'stopped'
           ? CircleSlash
           : CheckCircle2;
-      const outcomeColor = outcome.tone === 'failure'
-        ? 'text-red-500'
-        : outcome.tone === 'stopped' || outcome.tone === 'neutral'
-          ? 'text-muted-foreground'
-          : 'text-emerald-500';
+      // Muted unless it failed: a green check here sat right above a
+      // handoff's "Checked" list and read as part of it.
+      const outcomeColor = outcome.tone === 'failure' ? 'text-red-500' : 'text-muted-foreground';
 
       return (
         <InlineAction purpose="caption"
@@ -1269,7 +1321,7 @@ function nestedStepLabel(events: ChatEventRecord[]): string {
  * standalone. `subagentEventsByCallId` is passed straight through so a
  * subagent that spawns its own subagent nests the same way.
  */
-function NestedTranscript({
+export function NestedTranscript({
   events,
   sessionId,
   resultByCallId,
