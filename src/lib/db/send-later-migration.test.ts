@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import path from 'node:path';
-import { migrationsFolderUpTo } from '@/test/fixtures/migrations';
+import { migrationsFolderUpTo, migrationTags } from '@/test/fixtures/migrations';
 import { initDatabase } from './index';
 import { runMigrations } from './migrate';
 
@@ -19,7 +19,7 @@ it('upgrades a populated Home for Send later with columns only: queued messages,
       INSERT INTO queued_messages(rowid,id,chat_session_id,content,attachments,draft) VALUES (7,'queued','chat','then write the tests','[]','{"type":"doc"}');
     `);
     const history = db.prepare('SELECT * FROM __drizzle_migrations ORDER BY id').all();
-    expect(runMigrations(db, path.resolve('drizzle')).applied).toBe(1);
+    expect(runMigrations(db, path.resolve('drizzle')).applied).toBe(migrationTags().length - history.length);
     expect(db.prepare('SELECT * FROM __drizzle_migrations ORDER BY id').all().slice(0, history.length)).toEqual(history);
 
     // The queued message is untouched, waiting behind the turn as before.

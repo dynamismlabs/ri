@@ -36,6 +36,7 @@ import { SkillLibrary } from '@/components/skills/skill-library';
 const VoiceSection = lazy(async () => ({ default: (await import('@/components/settings/sections/voice-section')).VoiceSection }));
 import { ThemeSettings } from '@/components/settings/sections/theme-settings';
 import { TeamLogo } from './team-logo';
+import { TeamColor } from './team-color';
 
 /**
  * A team's Settings (docs/homes-spec.md §3.2): the team's name and where it's
@@ -157,6 +158,7 @@ function TeamSection() {
   return (
     <Section title="Team" hint={team.hostedOn ? `Hosted on ${team.hostedOn}. When that computer is asleep or offline, the team can't be reached.` : undefined}>
       <TeamLogo />
+      <TeamColor />
       <NameField
         label="Team name"
         value={team.name}
