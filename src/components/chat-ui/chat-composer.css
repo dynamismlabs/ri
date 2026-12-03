@@ -16,7 +16,7 @@ html:root [data-slot="send-split"] > .ri-button:first-child:not(:last-child) {
   border-end-end-radius: 0;
 }
 html:root [data-slot="send-split"] > .ri-button:last-child:not(:first-child) {
-  width: calc(var(--control-size) * 0.8);
+  width: calc(var(--control-size) * 1);
   min-width: 0;
   padding-inline-end: 2px;
   border-start-start-radius: 0;
