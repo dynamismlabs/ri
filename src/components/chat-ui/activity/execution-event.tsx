@@ -71,6 +71,7 @@ import {
 	Loader2,
 	LogIn,
 	MessageCircleMore,
+	MessageSquare,
 	Pencil,
 	RefreshCw,
 	Search,
@@ -89,6 +90,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { backgroundTaskOutcomePresentation } from './background-task-presentation';
 import { useBackgroundTaskForCall } from './background-task-context';
 import { ranInBackground } from '@/lib/executions/main-feed';
+import { isSubagentEvent } from '@/lib/executions/subagent';
 import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection-request-card';
 import { IntegrationApprovalCard } from '@/components/chat-ui/approvals/integration-approval-card';
 import { DiffLines, FileChip } from '@/components/chat-ui/artifacts/file-chip';
@@ -273,9 +275,34 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       );
     }
 
-    case 'agent':
+    case 'agent': {
       // The main agent chose not to pass a check-in's note on.
       if (isNoMessageReply(event.content)) return null;
+      // A subagent's note is work in progress, not a reply to the person:
+      // one quiet line in its log, opened on click, like a thinking row.
+      if (isSubagentEvent(event)) {
+        const note = (event.content ?? '').trim();
+        if (!note) return null;
+        return (
+          <InlineAction purpose="caption"
+            onClick={() => setExpanded((v) => !v)}
+            className="group/row w-full text-left"
+            data-slot="subagent-note"
+          >
+            <div className="flex items-center gap-1.5">
+              <RowDisclosure expanded={expanded}>
+                <MessageSquare size={11} className="opacity-50" />
+              </RowDisclosure>
+              <span className="truncate">{expanded ? 'Note' : truncate(note, 120)}</span>
+            </div>
+            {expanded && (
+              <div className="mt-1.5 ml-5 border-l border-border/50 pl-3 whitespace-pre-wrap break-words text-muted-foreground/80">
+                {note}
+              </div>
+            )}
+          </InlineAction>
+        );
+      }
       return (
         <div className="group flex flex-col">
           <Message from="assistant">
@@ -294,6 +321,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
           )}
         </div>
       );
+    }
 
     case 'thinking': {
       const content = (event.content ?? '').trim();
@@ -459,7 +487,9 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
                   ownCallId={event.externalToolCallId}
                 />
               )}
-              {paired && resultText && (
+              {/* Left running, its result only said it started: the task's
+                  own summary below says how it went. */}
+              {paired && resultText && !leftRunning && (
                 <pre className="text-[10.5px] text-muted-foreground whitespace-pre-wrap wrap-anywhere font-mono border-l border-border/40 pl-2">
                   {resultText.length > 4000 ? resultText.slice(0, 4000) + '…' : resultText}
                 </pre>

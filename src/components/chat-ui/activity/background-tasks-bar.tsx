@@ -384,7 +384,7 @@ function TaskDetail({
           )}
         </Section>}
 
-        <Section label="Updates">
+        {!subagent && <Section label="Updates">
           <ol className="space-y-1.5">
             {detail.updates.map((u, i) => (
               <li key={i} className="flex items-start gap-2 text-[11px]">
@@ -397,7 +397,7 @@ function TaskDetail({
               </li>
             ))}
           </ol>
-        </Section>
+        </Section>}
       </div>
     </>
   );

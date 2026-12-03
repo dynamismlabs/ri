@@ -100,3 +100,29 @@ describe('a command left running in the background', () => {
     expect(text).not.toContain('in background');
   });
 });
+
+describe('a subagent note', () => {
+  const note = (parent: string | null) => ({
+    id: `note-${parent ?? 'main'}`,
+    sessionId: 'chat-1',
+    source: 'agent',
+    role: 'assistant',
+    content: 'Reading the date helpers first.',
+    externalParentToolCallId: parent,
+    externalToolCallId: null,
+    raw: null,
+  }) as unknown as ChatEventRecord;
+
+  it('is one quiet line in the subagent’s log, not a reply', async () => {
+    await act(async () => root.render(createElement(QueryClientProvider, { client: new QueryClient() },
+      createElement(ExecutionEvent, { event: note('agent_1'), sessionId: 'chat-1' }))));
+    const row = container.querySelector('[data-slot="subagent-note"]');
+    expect(row?.textContent).toContain('Reading the date helpers first.');
+  });
+
+  it('leaves the main agent’s message as a reply', async () => {
+    await act(async () => root.render(createElement(QueryClientProvider, { client: new QueryClient() },
+      createElement(ExecutionEvent, { event: note(null), sessionId: 'chat-1' }))));
+    expect(container.querySelector('[data-slot="subagent-note"]')).toBeNull();
+  });
+});
