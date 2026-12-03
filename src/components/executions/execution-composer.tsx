@@ -321,6 +321,16 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const scheduleFailed = useCallback((error: unknown) => {
       toast.error("Couldn't change that schedule", { description: apiErrorText(error) });
     }, []);
+    // A paused repeat leaves Up next (it won't arrive), so the toast says
+    // where it went and can take it back.
+    const pauseSchedule = useCallback((schedule: UpNextSchedule) => {
+      updateTrigger.mutate({ id: schedule.id, enabled: false }, {
+        onError: scheduleFailed,
+        onSuccess: () => toast('Paused. Resume it any time in Schedules', {
+          action: { label: 'Undo', onClick: () => updateTrigger.mutate({ id: schedule.id, enabled: true }, { onError: scheduleFailed }) },
+        }),
+      });
+    }, [updateTrigger, scheduleFailed]);
     // Send now goes into the turn under way only where the harness takes
     // messages mid-turn. Elsewhere it stops the turn first.
     const takesMessagesMidTurn = harnessDefinition(harness ?? DEFAULT_HARNESS).maximumCapabilities.concurrentSend;
@@ -951,7 +961,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
             onDelete={(message) => removeQueued.mutate(message as QueuedMessage)}
             onReschedule={(message, at) => rescheduleQueued.mutate({ message: message as QueuedMessage, sendAt: at.toISOString() })}
             schedules={upNextSchedules}
-            onPauseSchedule={(schedule, pause) => updateTrigger.mutate({ id: schedule.id, enabled: !pause }, { onError: scheduleFailed })}
+            onPauseSchedule={pauseSchedule}
             onRepeatSchedule={(schedule, repeat) => updateTrigger.mutate({
               id: schedule.id,
               kind: repeat.kind,

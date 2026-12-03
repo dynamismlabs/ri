@@ -111,7 +111,7 @@ Each time it goes, the message arrives marked with the schedule that sent it. Fo
 
 Everything a chat is going to receive shows above the message box, in the order it goes. That's queued messages, messages you sent later, the Continue after a usage limit, and schedules that send into this chat, including the ones your agents set up to check back. The next two show, and the rest fold into one line that says how many more there are and when the next one goes.
 
-On a repeat's row you can change how often it goes, pause it, open it in Schedules or delete it.
+On a repeat's row you can change how often it goes, pause it, open it in Schedules or delete it. A paused repeat leaves Up next, since it won't send anything. Resume it in Schedules.
 
 ### History
 
