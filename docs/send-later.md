@@ -354,17 +354,29 @@ In send order (`upNextItems`, `src/components/chat-ui/queue/message-queue-strip.
    schedules with a `nextRunAt` (repeats, and one-time check-ins an agent
    set). A one-time trigger that already fired has no `nextRunAt` and leaves
    the list.
-3. Paused repeats, last, labeled Paused.
+
+One rule decides what's there: it will arrive. A paused repeat won't, so it
+isn't listed (round 1 kept paused repeats last; Trey's first look at a real
+chat, 2026-12-02, showed why not: an agent's check-in pauses itself when its
+work is done, so finished check-ins would sit in Up next for good). It stays
+in the Schedules window, where it resumes.
 
 Schedules come from `triggers.list({ targetKind: 'session' })`, filtered to
 this chat in the composer. A schedule row shows `Repeat` (or `AlarmClock`
 for one time), its message, and how often it goes ("Every hour, next
 4:00 PM", "Weekdays at 9:00 AM"). A one-time row says "A scheduled
-check-in", since the trigger doesn't record who made it. On a narrow strip (a phone) the time moves under the message, and a
-repeat's reads "Next 9:07 AM" there, since its full wording can't fit. Controls: the time
-(opens the picker on Repeat, to change how often), Pause or Resume, Edit
-(opens it in the Schedules window) and Delete (Cancel check-in for one
+check-in", since the trigger doesn't record who made it. On a narrow
+strip (a phone) the time moves under the message, and a repeat's reads
+"Next 9:07 AM" there, since its full wording can't fit. Controls: the time
+(opens the picker on Repeat, to change how often), Pause (the row leaves,
+and the toast says "Paused. Resume it any time in Schedules" with Undo),
+Edit (opens it in the Schedules window) and Delete (Cancel check-in for one
 time).
+
+Under the background-task strip, Up next continues the same tab: no second
+rounded top, a hairline between them (`message-queue-strip.css`, reading
+the bar's `data-slot="background-tasks-bar"`). Pinned in
+`composer-strips.browser.test.ts`.
 
 ### The fold
 

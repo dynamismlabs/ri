@@ -524,7 +524,7 @@ function SentLaterExample() {
     <MessageQueueStrip
       messages={messages}
       schedules={schedules}
-      onPauseSchedule={(schedule, pause) => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, enabled: !pause } : item)); setStatus(pause ? 'Paused in the example.' : 'Resumed in the example.'); }}
+      onPauseSchedule={schedule => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, enabled: false } : item)); setStatus('Paused in the example. A paused repeat leaves Up next.'); }}
       onRepeatSchedule={(schedule, repeat) => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, kind: repeat.kind, intervalSeconds: repeat.kind === 'every' ? repeat.intervalSeconds : null, cronExpression: repeat.kind === 'cron' ? repeat.cronExpression : null } : item)); setStatus(`Now ${describeRepeat(repeat).toLowerCase()} in the example.`); }}
       onDeleteSchedule={schedule => { setSchedules(list => list.filter(item => item.id !== schedule.id)); setStatus('Removed in the example.'); }}
       onMoveCheckIn={(schedule, at) => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, nextRunAt: at.toISOString() } : item)); setStatus('Moved to another time in the example.'); }}
