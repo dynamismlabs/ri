@@ -4,15 +4,14 @@
  * times and a box that reads a typed time. Where a repeat makes sense, one
  * more row opens Repeat: presets, then Custom (how often, which hours, which
  * days), then the Schedules window for anything beyond. The box takes "every
- * 2 hours" too, so a quick repeat needs no extra step. Last, History: what
- * already arrived in this chat by time.
+ * 2 hours" too, so a quick repeat needs no extra step.
  *
  * It lives inside whichever popover opened it (the send button's menu, the +
  * menu, a row's time in Up next, the limit line), so each step is a page,
  * never a side submenu.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Gauge, History, Hourglass, Repeat, Sunrise, type LucideIcon } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Gauge, Hourglass, Repeat, Sunrise, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/system/button';
 import { Field } from '@/components/system/field';
 import { IconButton } from '@/components/system/icon-button';
@@ -22,7 +21,6 @@ import { NativeSelect } from '@/components/system/native-select';
 import { openSchedulesWindow } from '@/lib/client/schedules-window';
 import type { HarnessId } from '@/lib/harness/registry';
 import { parseSendTime, presetTime, sendLaterPresets, whenSentence, type SendLaterPreset } from './send-later-time';
-import { SendLaterHistory } from './send-later-history';
 import {
   DEFAULT_CUSTOM_REPEAT,
   REPEAT_PRESETS,
@@ -52,7 +50,7 @@ function hourLabel(hour: number): string {
   return `${hour % 12} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
-type Page = 'once' | 'repeat' | 'history';
+type Page = 'once' | 'repeat';
 
 export function SendLaterPicker({
   title,
@@ -61,7 +59,6 @@ export function SendLaterPicker({
   onPick,
   onRepeat,
   startOn = 'once',
-  history,
   holdTip = false,
   autoFocus = true,
   touch = false,
@@ -77,8 +74,6 @@ export function SendLaterPicker({
   onRepeat?: (repeat: RepeatChoice) => void;
   /** Open on Repeat, to change how often an existing repeat goes. */
   startOn?: 'once' | 'repeat';
-  /** This chat's History, and how to show one of its messages. Without it, no History row. */
-  history?: { sessionId: string; onShow: (eventId: string) => void };
   /**
    * Teach the phone's shortcut where it's wanted: opened from the + menu on
    * a touch screen, Send later says the send button can be held to get here.
@@ -116,15 +111,6 @@ export function SendLaterPicker({
     </div>
   );
   const trailing = (text: string) => <span className="shrink-0 pl-3 text-[12px] text-muted-foreground tabular-nums">{text}</span>;
-
-  if (page === 'history' && history) {
-    return (
-      <div data-slot="send-later-picker" className="flex flex-col">
-        {header('History', () => setPage('once'))}
-        <SendLaterHistory sessionId={history.sessionId} onShow={history.onShow} touch={touch} />
-      </div>
-    );
-  }
 
   if (page === 'repeat') {
     const customChoice = customRepeatChoice(custom);
@@ -275,7 +261,7 @@ export function SendLaterPicker({
             : 'Not a time yet. Try 4pm or tomorrow 8am'}
         </p>
       </div>
-      {(onRepeat || history) && <div className="mx-1 my-1 h-px bg-border" />}
+      {onRepeat && <div className="mx-1 my-1 h-px bg-border" />}
       {onRepeat && (
         <MenuAction
           density="compact"
@@ -283,16 +269,6 @@ export function SendLaterPicker({
           onClick={() => setPage('repeat')}
           leading={<Repeat size={14} aria-hidden className="shrink-0 text-muted-foreground" />}
           label="Repeat"
-          trailing={<ChevronRight size={14} aria-hidden className="text-muted-foreground" />}
-        />
-      )}
-      {history && (
-        <MenuAction
-          density="compact"
-          size={touch ? 'touch' : undefined}
-          onClick={() => setPage('history')}
-          leading={<History size={14} aria-hidden className="shrink-0 text-muted-foreground" />}
-          label="History"
           trailing={<ChevronRight size={14} aria-hidden className="text-muted-foreground" />}
         />
       )}

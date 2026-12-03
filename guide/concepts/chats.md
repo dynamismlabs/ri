@@ -134,7 +134,7 @@ On a repeat's row you can change how often it goes, pause it, open it in Schedul
 
 ### History
 
-To see what already went by time, choose **History** at the bottom of Send later. It lists messages sent later, after a usage limit or by a schedule, newest first. Pick one to jump to it in the chat.
+To see what already went by time, open the arrow beside the send button and choose **History**, beside **Send later**. On a phone, open **+** and choose **History**. It lists messages sent later, after a usage limit or by a schedule, newest first. Pick one to jump to it in the chat.
 
 ## When a usage limit stops a chat
 
