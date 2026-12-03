@@ -10,6 +10,7 @@
 import { getPrStatus, type PrMergeable, type PrStatus } from './pr-mergeable';
 import type { PrChecks, PrReviewDecision } from './pr-status-types';
 import { resolveSessionPr } from './session-pr';
+import { extractPullRequestUrl } from '@/lib/executions/pr-link';
 import { disableAutoMerge, enableAutoMerge, getAutoMergeEligibility, type MergeMethod } from './auto-merge';
 
 export interface PrInfo {
@@ -80,6 +81,7 @@ export function notOnGithub(err: unknown): boolean {
 }
 
 export type GithubRequest =
+  | { op: 'pr_suggestion'; number: number; repo: string | null }
   | { op: 'pr'; prNumber: number | null; branchName: string }
   | { op: 'merge'; prNumber: number | null; branchName: string; method?: MergeMethod; deleteBranch?: boolean }
   | { op: 'auto_merge'; prNumber: number | null; branchName: string; enable: boolean; method?: MergeMethod };
@@ -92,9 +94,20 @@ export interface GithubAnswer {
 export async function runGithub(cwd: string, request: GithubRequest): Promise<GithubAnswer> {
   const { github, NotInstalledError, NotAuthenticatedError, RepoNotFoundError, GhCommandError } = await import('@agentex/github');
   const repo = github.repo(cwd);
-  const session = { prNumber: request.prNumber, branchName: request.branchName };
   try {
     switch (request.op) {
+      case 'pr_suggestion': {
+        // An issue, a foreign repository or unavailable GitHub stays silent.
+        // Never fall back to the branch or enumerate the repository's PRs.
+        try {
+          const pr = await repo.getPR(request.number);
+          const ref = extractPullRequestUrl(pr.url);
+          if (!ref || ref.number !== request.number || (request.repo && ref.repo.toLowerCase() !== request.repo.toLowerCase())) return { status: 200, body: { pr: null } };
+          return { status: 200, body: { pr: { number: pr.number, title: pr.title, url: ref.url } } };
+        } catch {
+          return { status: 200, body: { pr: null } };
+        }
+      }
       case 'pr': {
         // The linked PR wins, then the branch (exact, then fork-style suffix), open first.
         if (request.prNumber != null) {
@@ -115,7 +128,7 @@ export async function runGithub(cwd: string, request: GithubRequest): Promise<Gi
         return { status: 200, body: { pr: toPrInfo(pr, status) } };
       }
       case 'merge': {
-        const pr = await resolveSessionPr(repo, session);
+        const pr = await resolveSessionPr(repo, request);
         if (!pr || pr.state !== 'OPEN') return { status: 404, body: { error: 'no_open_pr', message: 'No open PR for this session.' } };
         try {
           await repo.merge(pr.number, { method: request.method ?? 'squash', deleteBranch: request.deleteBranch ?? true });
@@ -126,7 +139,7 @@ export async function runGithub(cwd: string, request: GithubRequest): Promise<Gi
         }
       }
       case 'auto_merge': {
-        const pr = await resolveSessionPr(repo, session);
+        const pr = await resolveSessionPr(repo, request);
         if (!pr || pr.state !== 'OPEN') return { status: 404, body: { error: 'no_open_pr', message: 'No open PR for this session.' } };
         try {
           if (request.enable) {

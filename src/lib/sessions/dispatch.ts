@@ -149,10 +149,9 @@ export interface DispatchExecutionSessionArgs {
    *  `prNumber` is set — that path resolves the base via a deterministic
    *  PR head fetch. */
   baseBranch?: string | null;
-  /** When set, this session was started from a GitHub PR. Server fetches
-   *  `refs/pull/<N>/head` from the workspace remote and uses that SHA as
-   *  the worktree base, and stamps `prNumber` on the row so the PR
-   *  link is wired up front. */
+  /** Links this session to a GitHub PR. For a new worktree, also fetches
+   *  `refs/pull/<N>/head` from the workspace remote as the fork point.
+   *  Live mode keeps the link and leaves the checkout as it stands. */
   prNumber?: number | null;
   /** "Live mode" — skip worktree creation entirely. The agent runs in
    *  `workspace.cwd` on whatever branch is currently checked out. No

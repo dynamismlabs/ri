@@ -84,6 +84,27 @@ beforeAll(async () => {
 afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
 describe('provisionWorktreeForSession', () => {
+  it('persists a launcher-selected PR in Live without fetching it or changing the checkout', async () => {
+    const { repo, ws } = await makeGitWorkspace('live-pr');
+    const beforeSha = sh(repo, 'git rev-parse HEAD');
+    const { applyPick, resolveBase } = await import('@/lib/executions/launch-draft');
+    const { dispatchExecutionSession } = await import('./dispatch');
+    const chips = applyPick([], { kind: 'pr', key: '1352', number: 1352, title: 'Track signups' });
+
+    // No remote exists. Attempting to fetch the selected PR would fail.
+    const session = await dispatchExecutionSession({
+      workspaceId: ws.id, harness: 'claude', liveMode: true,
+      ...resolveBase(chips, 'live'),
+    });
+
+    expect(session).toMatchObject({ prNumber: 1352, branchName: 'main', baseSha: beforeSha, worktreePath: repo, setupStartedAt: null });
+    expect(q.getExecution(session.executionId!)?.prNumber).toBe(1352);
+    expect(q.getChatSessionWithExecution(session.id)?.prNumber).toBe(1352);
+    expect(worktrees(repo)).toEqual([]);
+    expect(branches(repo)).toEqual([]);
+    expect(sh(repo, 'git rev-parse HEAD')).toBe(beforeSha);
+  });
+
   it('joins a provision already running for the execution instead of building a second worktree', async () => {
     const { repo, ws } = await makeGitWorkspace('joins');
     const { execution, session: chatSession } = q.createExecutionWithChat({
