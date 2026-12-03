@@ -37,7 +37,7 @@ export async function githubAnswerOnOwner(sessionId: string, request: GithubRequ
   } catch (err) {
     if (err instanceof WorkerUnavailableError) {
       // The pull request chip says nothing rather than fail while it's away.
-      if (request.op === 'pr') return ({ body: { pr: null, unavailable: `${name} is not connected right now.` }, status: ({ status: 200 }).status ?? 200 });
+      if (request.op === 'pr' || request.op === 'pr_suggestion') return ({ body: { pr: null, unavailable: `${name} is not connected right now.` }, status: ({ status: 200 }).status ?? 200 });
       return ({ body: { error: 'unavailable', message: `${name} is not connected right now.` }, status: ({ status: 409 }).status ?? 200 });
     }
     if (err instanceof WorkerRequestError) return ({ body: { error: 'worker_error', message: err.message }, status: ({ status: 424 }).status ?? 200 });

@@ -1323,6 +1323,10 @@ export const home = sqliteTable('home', {
   // A fact set at creation: a personal home, or a team space.
   kind: text({ enum: ['personal', 'team'] }).notNull(),
   name: text().notNull(),
+  // The Home's own color, one of the mark palette (src/lib/home/home-color.ts):
+  // My Ri's as its owner picked it, a team's as its owner picked it for
+  // everyone. Null until someone picks, which keeps the plain mark.
+  color: text(),
   // The device whose in-process runner serves this home. It changes only
   // when the home moves to another machine.
   hostDeviceId: text()
@@ -1416,6 +1420,12 @@ export const teamConnections = sqliteTable('team_connections', {
   lastSyncedAt: text(),
   lastError: text(),
   lastErrorAt: text(),
+  // The team's own color as the last pass read it (its `home.color`). Null
+  // when it has none, or runs a Ri too old to say.
+  teamColor: text(),
+  // This person's own color for the team, which wins over the team's in My Ri
+  // and its spaces. Null follows the team's.
+  colorOverride: text(),
 });
 
 // A team grant is a single-use secret that admits someone (§9.1, §3.1):

@@ -9,15 +9,18 @@ import { UsageWarningsSetting } from '@/components/settings/usage-warnings-setti
 import { useHarnessRateLimits } from '@/hooks/use-harness-rate-limits';
 import { useUserState } from '@/hooks/use-user-state';
 import {
-  ageLabel, enabledUsageWarnings, rateLimitRows, rateLimitStatus, rateLimitWarning, RATE_LIMIT_WARNING_MAX_AGE_MS,
+  ageLabel, byUrgency, enabledUsageWarnings, rateLimitRows, rateLimitStatus, rateLimitWarning, RATE_LIMIT_WARNING_MAX_AGE_MS,
   type RateLimitRow, type RateLimitTone,
 } from '@/lib/harness/rate-limit-display';
+import type { ProviderId } from '@/lib/harness/options';
 import { cn } from '@/lib/utils';
 
 // One control for account usage: inspect all windows, or see each provider's
 // closest-to-full allowance past a threshold that's on. Badges use fresh
-// observations only.
-export function RateLimitsPill() {
+// observations only. The phone's top bar carries the same control as one
+// ring shared by the plans past a threshold (UsageRings), one button wide.
+export function RateLimitsPill({ variant = 'hud' }: { variant?: 'hud' | 'phone' }) {
+  const phone = variant === 'phone';
   const [open, setOpen] = useState(false);
   const preference = useUserState();
   const thresholds = enabledUsageWarnings(preference.data);
@@ -40,6 +43,8 @@ export function RateLimitsPill() {
     const row = rateLimitWarning(entry.buckets, thresholds);
     return row ? [{ ...entry, row }] : [];
   });
+  // The phone puts the plan closest to running out first.
+  const urgent = phone ? [...warnings].sort((a, b) => byUrgency(a.row, b.row)) : warnings;
   const label = warnings.length
     ? `Usage. ${warnings.map(({ name, row }) => [name, row.label, row.percent === undefined ? undefined : usagePercentLabel(row.percent, true), rateLimitStatus(row), row.reset].filter(Boolean).join(', ')).join('. ')}`
     : 'Usage';
@@ -86,23 +91,27 @@ export function RateLimitsPill() {
             }
           }}
           variant="secondary"
-          size="compact"
+          size={phone ? 'touch' : 'compact'}
+          iconOnly={phone}
           className="flex shrink-0 items-center gap-1.5"
         >
-          <Gauge size={11} aria-hidden="true" />
-          {warnings.map(({ harness, row }) => (
-            <span key={harness} aria-hidden="true" className="flex items-center gap-1">
-              <HarnessMark id={harness} />
-              <span className={cn('font-mono text-[11px] leading-none tabular-nums', TEXT_TONE[row.tone])}>
-                {row.percent === undefined ? '!' : usagePercentLabel(row.percent)}
+          {phone ? (urgent.length ? <UsageRings warnings={urgent} /> : <Gauge size={16} aria-hidden="true" />) : <>
+            <Gauge size={11} aria-hidden="true" />
+            {warnings.map(({ harness, row }) => (
+              <span key={harness} aria-hidden="true" className="flex items-center gap-1">
+                <HarnessMark id={harness} />
+                {/* Inline: the button family sets its labels' color and size. */}
+                <span className="font-mono leading-none tabular-nums" style={{ color: INK_TONE[row.tone] }}>
+                  {row.percent === undefined ? '!' : usagePercentLabel(row.percent)}
+                </span>
               </span>
-            </span>
-          ))}
+            ))}
+          </>}
         </ChipButton>
       </PopoverTrigger>
       <PopoverContent
         ref={content}
-        align="start"
+        align={phone ? 'end' : 'start'}
         sideOffset={6}
         aria-label="Subscription usage"
         onPointerEnter={enter}
@@ -151,10 +160,76 @@ export function RateLimitsPill() {
   );
 }
 
+/**
+ * The phone's usage in the room of one button, however many plans there are.
+ * Each plan past a threshold that's on takes an equal arc of the ring around
+ * the button, filled to how much of it is used in the threshold's color, with
+ * its icon just inside. Arcs run clockwise from the top, closest to running
+ * out first. The card has the percentages. Below every threshold, the button
+ * shows the gauge alone, as on a computer.
+ */
+function UsageRings({ warnings }: { warnings: Array<{ harness: ProviderId; row: RateLimitRow }> }) {
+  const share = 100 / warnings.length;
+  // Room between arcs, in the ring's length (100), and the icons smaller as
+  // more share the middle, each centered this far out toward its own arc.
+  const gap = warnings.length > 1 ? 5 : 0;
+  const { icon, reach } = RING_ICONS[Math.min(warnings.length, 3) as 1 | 2 | 3];
+  return (
+    <span aria-hidden="true" className="relative flex shrink-0" style={RING_BOX}>
+      {/* Drawn on the button's edge, in its shape: a circle, or a rounded square. */}
+      <svg viewBox="0 0 40 40" className="absolute inset-0" style={{ width: '100%', height: '100%' }}>
+        {warnings.map(({ harness, row }, i) => {
+          const start = i * share + gap / 2;
+          const length = share - gap;
+          const used = row.blocked ? 100 : Math.min(row.percent ?? 0, 100);
+          return (
+            <g key={harness} data-usage-harness={harness}>
+              <rect {...RING} style={RING_SHAPE} stroke="var(--line-2)" strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={-start} />
+              <rect
+                {...RING}
+                style={RING_SHAPE}
+                data-usage-ring={Math.round(used)}
+                stroke={INK_TONE[row.tone] ?? 'currentColor'} strokeLinecap="round"
+                strokeDasharray={`${(length * used) / 100} 100`} strokeDashoffset={-start}
+              />
+            </g>
+          );
+        })}
+      </svg>
+      {warnings.map(({ harness }, i) => {
+        const angle = ((i + 0.5) / warnings.length) * 2 * Math.PI;
+        return (
+          // The button family sizes every icon inside it, so the size goes through its variable.
+          <span
+            key={harness}
+            data-usage-icon={harness}
+            className="absolute flex -translate-x-1/2 -translate-y-1/2"
+            style={{ left: `${50 + reach * Math.sin(angle)}%`, top: `${50 - reach * Math.cos(angle)}%`, '--control-icon': `${icon}px` } as React.CSSProperties}
+          >
+            <HarnessMark id={harness} />
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+const RING = { x: 1.5, y: 1.5, width: 37, height: 37, rx: 18.5, fill: 'none', strokeWidth: 3, pathLength: 100 } as const;
+// Icon size (px) and how far toward its arc (percent of the button) for one, two and three plans.
+const RING_ICONS = { 1: { icon: 16, reach: 0 }, 2: { icon: 13, reach: 18 }, 3: { icon: 11, reach: 20 } };
+const RING_BOX = { width: 'var(--control-size)', height: 'var(--control-size)' } as React.CSSProperties;
+// Follows the controls' corners. Where the shape can't be read, a circle.
+const RING_SHAPE = { rx: 'max(0px, calc(var(--control-radius) - 1.5px))' } as React.CSSProperties;
+
 const BAR_TONE: Record<RateLimitTone, string> = {
   normal: 'bg-blue-500',
   warn: 'bg-amber-400',
   critical: 'bg-red-500',
+};
+/** The trigger's percentages, in theme colors that follow light and dark. */
+const INK_TONE: Record<RateLimitTone, string | undefined> = {
+  normal: undefined,
+  warn: 'var(--warning-ink)',
+  critical: 'var(--danger)',
 };
 const TEXT_TONE: Record<RateLimitTone, string> = {
   normal: '',

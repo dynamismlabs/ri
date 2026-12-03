@@ -41,7 +41,8 @@ beforeAll(async () => {
     define: { 'process.env': '{"NODE_ENV":"development"}' },
     plugins: [{ name: 'team-settings-fixture', setup(b) {
       b.onResolve({ filter: /contexts\/dashboard-context$/ }, () => ({ path: 'dashboard', namespace: 'fixture' }));
-      b.onResolve({ filter: /team-logo$/ }, () => ({ path: 'logo', namespace: 'fixture' }));
+      b.onResolve({ filter: /team-(?:logo|color)$/ }, () => ({ path: 'logo', namespace: 'fixture' }));
+      b.onResolve({ filter: /dashboard\/rate-limits-pill$/ }, () => ({ path: 'usage', namespace: 'fixture' }));
       b.onResolve({ filter: /settings\/(?:harness-settings-panel|default-model-section)$/ }, () => ({ path: 'models', namespace: 'fixture' }));
       b.onResolve({ filter: /home-context$/ }, () => ({ path: 'home', namespace: 'fixture' }));
       b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
@@ -55,7 +56,8 @@ beforeAll(async () => {
       b.onResolve({ filter: /ui\/confirm-dialog$/ }, () => ({ path: 'confirm', namespace: 'fixture' }));
       b.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ loader: 'tsx', resolveDir: process.cwd(), contents: {
         dashboard: `export const useOptionalDashboard=()=>null;export const useDashboard=()=>({setActiveView:()=>{}});`,
-        logo: `export const TeamLogo=()=>null;`,
+        logo: `export const TeamLogo=()=>null;export const TeamColor=()=>null;`,
+        usage: `export const RateLimitsPill=()=>null;`,
         models: `export const HarnessSettingsPanel=()=>null;export const DefaultModelSection=()=>null;`,
         home: `export const useHomeContext=()=>({home:{id:'team',kind:'team',name:'Team Huffine'},viewer:{id:'owner'},capabilities:{manageSignIns:!location.search.includes('member'),configureAgents:!location.search.includes('member'),administerMembers:!location.search.includes('member'),deletePermanently:!location.search.includes('member'),privatePlanning:false}});export const useOptionalHomeContext=useHomeContext;export const useHomeStorageScope=()=>({homeId:'team',viewerId:'owner'});export const useHomeDocumentScope=useHomeStorageScope;`,
         navigation: `import {useSyncExternalStore} from 'react';const subscribe=fn=>{addEventListener('popstate',fn);return()=>removeEventListener('popstate',fn);};const go=(url,replace=false)=>{history[replace?'replaceState':'pushState']({},'',url);dispatchEvent(new PopStateEvent('popstate'));};const router={push:url=>go(url),replace:url=>go(url,true)};export const useRouter=()=>router;export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(useSyncExternalStore(subscribe,()=>location.search));`,
@@ -64,7 +66,7 @@ beforeAll(async () => {
         'areas-dialog': `export const NewAreaDialog=()=>null;`,
         areas: `export const useAreas=()=>({data:[]});export const useUpdateArea=()=>({});`,
         space: `export const useSpace=()=>new URLSearchParams(location.search).has('connected')?{id:'connected-team'}:null;`,
-        'my-ri': `export const myRiClient={spaces:{list:{query:async()=>[]},identity:{query:async()=>null}}};`,
+        'my-ri': `export const myRiClient={spaces:{list:{query:async()=>[]},identity:{query:async()=>null},personalContext:{query:async()=>null}}};`,
         confirm: `export const useConfirm=()=>async()=>true;`,
         api: `
           window.connectionCalls=[];window.setUpCalls=[];window.linkCalls=[];window.addressCalls=[];let clients=[];const params=new URLSearchParams(location.search);const local=params.has('local');
@@ -80,7 +82,7 @@ beforeAll(async () => {
             aiClients:{list:query('clients',()=>clients),address:query('teamAddress',()=>({mcpUrl:'https://team.example.test/api/team/mcp',reachable:true}))},ai:{coordinator:query('coordinator'),status:query('status',()=>status),configuration:query('configuration',()=>({enabled:status.enabled})),chats:{list:query('chats')}}
           }};
           for(const root of ['tasks','notes','areas']) trpc[root]={pathKey:()=>[root],list:query(root),get:query(root+'-detail')};
-          trpc.spaces={list:query('connected-teams'),identity:query('team-identity',()=>null)};
+          trpc.spaces={list:query('connected-teams'),identity:query('team-identity',()=>null),personalContext:query('my-ri-context',()=>null)};
           trpc.results={capabilities:query('result-capabilities',()=>({handoffsEnabled:false,aiReviewEnabled:false}))};
           trpc.externalAi={list:query('personalClients',()=>clients),address:query('personalAddress',()=>({mcpUrl:(local?'http://localhost:4224':'https://home.example.test')+'/api/home/mcp',reachable:!local,server:'ri',tokenVar:'RI_MCP_TOKEN'})),local:query('localAgents',()=>({device:'Mac Mini',agents}))};
           trpc.harness={skillsGlobalGet:query('skill',()=>({appOnly:false,enabled:true,configured:true,installed:true,conflicts:[],folders:['~/.agents/skills','~/.claude/skills','~/.gemini/config/skills']}))};
