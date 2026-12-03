@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -398,6 +398,53 @@ describe('task↔workstream associations', () => {
     // A top-level output IS reviewable.
     q.insertChatEvent({ id: 'top-out', sessionId: session.id, role: 'assistant', source: 'agent', content: 'final', createdAt: '2999-01-03T00:00:00.000Z' });
     expect(q.getExecutionReviewContext(exec.id).latestOutputEventId).toBe('top-out');
+  });
+
+  it('a finished shell command or a nested subagent is never the review target', async () => {
+    const { q, wsId } = await setup();
+    const exec = q.createExecution({ workspaceId: wsId });
+    const session = q.createChatSession({ type: 'execution', harness: 'claude', workspaceId: wsId, executionId: exec.id, label: null, status: 'active' });
+    const finished = (id: string, taskType: string, toolUseId: string | null, createdAt: string) => q.insertChatEvent({
+      id, sessionId: session.id, role: 'system', source: 'background_task', content: id, createdAt,
+      raw: { type: 'background_task', taskId: id, taskType, phase: 'completed', status: 'completed', summary: id, toolUseId, report: { summary: id, outputFile: null, usage: null } },
+    });
+    q.insertChatEvent({ id: 'answer', sessionId: session.id, role: 'assistant', source: 'agent', content: 'final', createdAt: '2999-01-01T00:00:00.000Z' });
+    q.insertChatEvent({ id: 'outer', sessionId: session.id, role: 'assistant', source: 'tool_call', toolName: 'Agent', externalToolCallId: 'call-outer', createdAt: '2999-01-01T00:00:01.000Z' });
+    q.insertChatEvent({ id: 'bash', sessionId: session.id, role: 'assistant', source: 'tool_call', toolName: 'Bash', externalToolCallId: 'call-bash', externalParentToolCallId: 'call-outer', createdAt: '2999-01-02T00:00:00.000Z' });
+    q.insertChatEvent({ id: 'inner', sessionId: session.id, role: 'assistant', source: 'tool_call', toolName: 'Agent', externalToolCallId: 'call-inner', externalParentToolCallId: 'call-outer', createdAt: '2999-01-02T00:00:01.000Z' });
+    finished('bash-done', 'process', 'call-bash', '2999-01-03T00:00:00.000Z');
+    finished('inner-done', 'subagent', 'call-inner', '2999-01-04T00:00:00.000Z');
+
+    // Newer than the answer, but each reports to an agent, not to you.
+    expect(q.getExecutionReviewContext(exec.id).latestOutputEventId).toBe('answer');
+    for (const outputEventId of ['bash-done', 'inner-done']) {
+      expect(() => q.reviewExecutionOutput({ executionId: exec.id, outputEventId, disposition: 'accepted', actorSource: 'human' }))
+        .toThrow(/not a reviewable output/);
+    }
+
+    // The subagent the session started reporting back is.
+    finished('outer-done', 'subagent', 'call-outer', '2999-01-05T00:00:00.000Z');
+    expect(q.getExecutionReviewContext(exec.id).latestOutputEventId).toBe('outer-done');
+  });
+
+  it('reads launching calls through the tool call index, never the whole chat', async () => {
+    const { q, wsId } = await setup();
+    const exec = q.createExecution({ workspaceId: wsId });
+    q.createChatSession({ type: 'execution', harness: 'claude', workspaceId: wsId, executionId: exec.id, label: null, status: 'active' });
+    const { getRawDb } = await import('@/lib/db');
+    const db = getRawDb();
+    const prepare = vi.spyOn(db, 'prepare');
+    q.getExecutionReviewContext(exec.id);
+    const picker = prepare.mock.calls.map(([sql]) => sql).find((sql) => sql.includes('NOT EXISTS'));
+    prepare.mockRestore();
+    expect(picker).toBeDefined();
+    const params = Array<null>(picker!.split('?').length - 1).fill(null);
+    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${picker}`).all(...params) as { detail: string }[]).map((r) => r.detail);
+    // The newest-first walk of one chat, then only keyed lookups by call id.
+    expect(plan[0]).toMatch(/^SEARCH chat_events USING INDEX idx_chat_events_session_created \(session_id=\?\)/);
+    const lookups = plan.filter((d) => /^SEARCH (sub|launch|launcher)\b/.test(d));
+    expect(lookups).toHaveLength(3);
+    for (const d of lookups) expect(d).toMatch(/USING INDEX idx_chat_events_tool_call_id \(external_tool_call_id=\?\)/);
   });
 
   it('the review target is the newest output across all of an execution\'s chats', async () => {

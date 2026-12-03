@@ -44,6 +44,7 @@ import {
 	withLivePlaceholders,
 } from './background-task-visibility';
 import { Tip } from '@/components/ui/tip';
+import { isSubagentTaskType } from '@/lib/executor/background-task-event';
 
 /**
  * Thin background-task strip above the composer. Renders only while something
@@ -438,7 +439,7 @@ function TaskTypeIcon({ taskType, className }: { taskType?: string; className?: 
   if (taskType === 'local_bash' || taskType === 'process') {
     return <Terminal className={className} />;
   }
-  if (taskType === 'local_agent' || taskType === 'remote_agent' || taskType === 'subagent') {
+  if (isSubagentTaskType(taskType)) {
     return <Bot className={className} />;
   }
   return <Boxes className={className} />;
