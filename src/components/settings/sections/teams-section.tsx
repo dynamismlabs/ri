@@ -4,6 +4,7 @@ import { Card } from '@/components/system/card';
 import { Field } from '@/components/system/field';
 
 import { useConnectedTeams } from '@/components/spaces/space-selector';
+import { SpaceColors } from './space-colors';
 import { teamDisplayName } from '@/lib/home/team-display-name';
 
 import { TEAM_ROLE_LABELS } from '@/lib/team/capabilities';
@@ -43,6 +44,7 @@ export function TeamsSection() {
           </Card>
         </section>
       )}
+      {list.some((c) => c.status === 'active') && <SpaceColors teams={list.filter((c) => c.status === 'active')} />}
       <JoinTeam hasTeams={list.length > 0} />
       <CreateTeam />
     </div>

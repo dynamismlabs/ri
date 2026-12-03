@@ -9,6 +9,7 @@ import { z } from 'zod/v4';
 import * as q from '@/lib/db/queries';
 import type { AreaRecord, TeamConnectionRecord } from '@/db/types';
 import { resolveHomeContext, type HomeContext } from '@/lib/home/context';
+import { homeColor, homeColorInput } from '@/lib/home/home-color';
 import { resolveHomeExecutionChoices } from '@/lib/home/execution-choices';
 import { router, viewerProcedure as p } from '@/lib/trpc/init';
 import { attachment } from '@/lib/trpc/schemas';
@@ -56,7 +57,7 @@ const teamNoteInput = z.object({ teamId: z.string().min(1).max(100), noteId: z.s
 
 export type TeamConnectionView = Pick<TeamConnectionRecord,
   'id' | 'name' | 'url' | 'memberId' | 'memberName' | 'role' | 'status' |
-  'lastSyncedAt' | 'lastError' | 'lastErrorAt'
+  'lastSyncedAt' | 'lastError' | 'lastErrorAt' | 'teamColor' | 'colorOverride'
 > & { connectedAt: TeamConnectionRecord['createdAt'] };
 
 export function teamConnectionView(row: TeamConnectionRecord): TeamConnectionView {
@@ -72,6 +73,8 @@ export function teamConnectionView(row: TeamConnectionRecord): TeamConnectionVie
     lastSyncedAt: row.lastSyncedAt,
     lastError: row.lastError,
     lastErrorAt: row.lastErrorAt,
+    teamColor: homeColor(row.teamColor),
+    colorOverride: homeColor(row.colorOverride),
   };
 }
 
@@ -95,6 +98,11 @@ export const spacesRouter = router({
     applyExisting: p.input(defaultScope.extend({ selected: z.array(z.object({ entityType: z.enum(['task', 'note']), id: z.string().min(1).max(100), areaId: z.string().min(1).max(100) }).strict()).max(500) })).mutation(async ({ input }) => q.applyPersonalAreaDefault(input.teamId, input.sourceAreaId, (await activeSourceAreas(input.teamId)).map((a) => a.id), input.selected)),
   }),
   list: p.query(() => q.listTeamConnections().map(teamConnectionView)),
+  /** This person's own color for a team, over the team's own. Null follows the team's. */
+  setColor: p.input(idInput.extend({ color: homeColorInput })).mutation(({ input }) => {
+    if (!q.getTeamConnection(input.id)) throw new q.TeamError('not_found', 'This team is not connected.');
+    return teamConnectionView(q.updateTeamConnection(input.id, { colorOverride: input.color })!);
+  }),
   /** Read a menu icon independently, so an offline Team never holds up the list. */
   identity: p.input(idInput).query(async ({ input }): Promise<{ logoFileName: string | null }> => {
     const team = await teamFor(input.id);

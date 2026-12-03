@@ -162,6 +162,36 @@ describe('resolveBase', () => {
   it('returns an empty base when nothing is attached', () => {
     expect(resolveBase([])).toEqual({ baseBranch: null, prNumber: null });
   });
+
+  it('keeps a selected PR linked in Live mode', () => {
+    const chips = applyPick([], pr(1352));
+    expect(resolveBase(chips, 'live')).toEqual({ baseBranch: null, prNumber: 1352 });
+    expect(resolveBase(chips, 'worktree')).toEqual({ baseBranch: null, prNumber: 1352 });
+  });
+
+  it('ignores a selected branch in Live without linking an issue as a PR', () => {
+    const chips = applyPick(applyPick([], branch('develop')), issue(1352));
+    expect(resolveBase(chips, 'live')).toEqual({ baseBranch: null, prNumber: null });
+    expect(resolveBase(chips, 'worktree')).toEqual({ baseBranch: 'develop', prNumber: null });
+  });
+
+  it('links the visible PR context in Live even when its fork point is removed', () => {
+    const chips = applyPick([], pr(1352)).filter(c => c.chipKind !== 'base');
+    expect(resolveBase(chips, 'live')).toEqual({ baseBranch: null, prNumber: 1352 });
+    expect(resolveBase(chips, 'worktree')).toEqual({ baseBranch: null, prNumber: null });
+  });
+
+  it('clears the Live association when the visible PR context is removed', () => {
+    const chips = applyPick([], pr(1352));
+    const context = chips.find(c => c.chipKind === 'context')!;
+    expect(resolveBase(removeChip(chips, context.id), 'live').prNumber).toBeNull();
+  });
+
+  it('does not choose one PR when several are attached in Live', () => {
+    const chips = applyPick(applyPick([], pr(1352)), pr(1353));
+    expect(resolveBase(chips, 'live').prNumber).toBeNull();
+    expect(resolveBase(chips, 'worktree').prNumber).toBe(1353);
+  });
 });
 
 describe('composePrompt', () => {

@@ -16,7 +16,8 @@ import { listRunningSessions } from '@/lib/executor/status-snapshot';
 import { completeTaskForViewer, transitionTaskForViewer } from '@/lib/tasks/viewer-lifecycle';
 import { TRPCError, type inferRouterInputs, type inferRouterOutputs } from '@trpc/server';
 import { z } from 'zod/v4';
-import { viewerProcedure as p, sharedProcedure as sp, sharedActionProcedure, router } from './init';
+import { viewerProcedure as p, sharedProcedure as sp, sharedActionProcedure, homeOwnerProcedure, router } from './init';
+import { homeColorInput } from '@/lib/home/home-color';
 import { assertTeamAreaPatch, assertTeamNotePatch, assertTeamTaskPatch, requireBodyRevision, sharedCaller, teamWriteSource, versionMeta } from '@/lib/team/shared-work';
 import { teamRouter } from '@/lib/team/router';
 import { listTaskPublishedResults, publishTaskResult } from '@/lib/team/published-results';
@@ -87,6 +88,8 @@ const editContent = sharedActionProcedure('editContent');
 export const appRouter = router({
   conversationIntegrations: conversationIntegrationsRouter,
   homeContext: sp.query(({ ctx }) => resolveHomeContext(ctx.key)),
+  /** This Home's own color (src/lib/home/home-color.ts): My Ri's at home, the team's for everyone in a team. */
+  setHomeColor: homeOwnerProcedure.input(z.object({ color: homeColorInput }).strict()).mutation(({ input }) => ({ color: q.setHomeColor(input.color).color })),
   homeExecutionChoices: sp.query(({ ctx }) => resolveHomeExecutionChoices(ctx.key)),
   coordination: coordinationRouter,
   feedback: feedbackRouter,

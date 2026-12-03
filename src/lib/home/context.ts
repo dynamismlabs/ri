@@ -5,10 +5,12 @@ import type { HomeRecord, MemberRecord } from '@/db/types';
 import { hasTeamCapability, teamCapabilities } from '@/lib/team/capabilities';
 import type { TeamCapabilities } from '@/lib/team/capabilities';
 import { pageViewerKey } from '@/lib/auth/page-key';
+import { homeColor } from './home-color';
 
 /** Data ownership and execution ownership are deliberately separate. */
 export interface HomeContext {
-  home: Pick<HomeRecord, 'id' | 'kind' | 'name'>;
+  /** `color` is the Home's own (src/lib/home/home-color.ts). A team on an older Ri leaves it out. */
+  home: Pick<HomeRecord, 'id' | 'kind' | 'name'> & { color?: string | null };
   viewer: { id: string; name: string; role: MemberRecord['role'] | 'personal' };
   executionChoices: {
     id: string;
@@ -29,7 +31,7 @@ export async function resolveHomeContext(key: RequestKey | null): Promise<HomeCo
   if (home.kind === 'personal') {
     if (key?.scope !== 'viewer') throw new TeamError('not_allowed', 'Sign in to your Ri.');
     return {
-      home: { id: home.id, kind: home.kind, name: home.name },
+      home: { id: home.id, kind: home.kind, name: home.name, color: homeColor(home.color) },
       viewer: { id: 'local', name: home.name, role: 'personal' },
       executionChoices: [executionChoice(home)],
       capabilities: { ...teamCapabilities({ role: 'owner', status: 'active' }), administerMembers: false, privatePlanning: true, personalServices: true },
@@ -38,7 +40,7 @@ export async function resolveHomeContext(key: RequestKey | null): Promise<HomeCo
   const member = key?.scope === 'member' && key.memberId ? memberForApiKey(key.apiKeyId) : null;
   if (!member || member.id !== key?.memberId) throw new TeamError('not_allowed', `Sign in as an active member of ${home.name}.`);
   return {
-    home: { id: home.id, kind: home.kind, name: home.name },
+    home: { id: home.id, kind: home.kind, name: home.name, color: homeColor(home.color) },
     viewer: { id: member.id, name: member.name, role: member.role },
     executionChoices: [executionChoice(home)],
     ...(hasTeamCapability(member, 'configureAgents') ? { sharedComputer: teamSharesPersonalComputer() } : {}),

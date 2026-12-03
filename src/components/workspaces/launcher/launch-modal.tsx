@@ -320,9 +320,9 @@ function LaunchModalInner({
 
   const base = resolveBase(chips);
   const continuation = continuationOf(chips);
-  // A base chip is meaningless in Live mode, and showing one the launch will
-  // ignore is worse than showing nothing. Hidden rather than deleted, so
-  // toggling back to Worktree restores the fork point you picked.
+  // Live uses the visible PR context for its link, not the fork point.
+  // Hide base chips without deleting them, so switching back to Worktree
+  // restores the fork point you picked.
   const visibleChips = useMemo(
     () => (mode === 'live' ? chips.filter((c) => c.chipKind !== 'base') : chips),
     [chips, mode],
@@ -554,12 +554,11 @@ function LaunchModalInner({
           await sessionsApi.continueWork(targetSessionId);
         }
       } else {
-        // Live has no fork point — the agent runs in the checkout as it
-        // stands. Sending a base anyway stamped `prNumber` on a session that
-        // never branched from it, which then read back as "Branched main from
-        // PR #90". The controls already hide in Live; this makes the payload
-        // agree with them.
+        // Live has no fork point, but a selected PR still belongs to the chat.
+        // Dispatch skips provisioning in Live, so keeping its number links
+        // the PR without checking it out or changing the current branch.
         const live = mode === 'live';
+        const launchBase = resolveBase(chips, mode);
         // Normally the server names an execution from its first message. An
         // "Open only" launch never sends one, so without help it lands in the
         // rail as "Untitled" forever — and the branch inherits the same
@@ -574,8 +573,7 @@ function LaunchModalInner({
         const { sessionId } = startExecution(qc, {
           workspaceId,
           label: seedLabel,
-          baseBranch: live ? null : base.baseBranch,
-          prNumber: live ? null : base.prNumber,
+          ...launchBase,
           liveMode: live,
           harness: selection.harness,
           model: selection.model,

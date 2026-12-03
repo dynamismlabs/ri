@@ -1,3 +1,4 @@
+import * as prSuggestion from '@/lib/server/operations/sessions/[id]/pr-suggestion';
 import * as launchPicker from '@/lib/server/operations/workspaces/picker';
 import * as skillCommands from '@/lib/server/operations/skills/commands';
 import { operationContext, unwrapOperation } from '@/lib/server/operation';
@@ -530,6 +531,7 @@ export const internalRouters = {
     pinPost: sp.input(operation143.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation143.POST(input, operationContext(ctx.request, input, "/sessions/[id]/pin")))),
     prGet: sp.input(operation144.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation144.GET(input, operationContext(ctx.request, input, "/sessions/[id]/pr")))),
     prPost: sp.input(operation144.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation144.POST(input, operationContext(ctx.request, input, "/sessions/[id]/pr")))),
+    prSuggestionGet: sp.input(prSuggestion.GETInput).query(async ({ input, ctx }) => unwrapOperation(await prSuggestion.GET(input, operationContext(ctx.request, input, '/sessions/[id]/pr-suggestion')))),
     prLinkGet: sp.input(operation145.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation145.GET(input, operationContext(ctx.request, input, "/sessions/[id]/pr-link")))),
     prsGet: sharedActionProcedure('read').input(operation146.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation146.GET(input, operationContext(ctx.request, input, "/sessions/[id]/prs")))),
     pullBasePost: sp.input(operation147.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation147.POST(input, operationContext(ctx.request, input, "/sessions/[id]/pull-base")))),

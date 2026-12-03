@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ageLabel, enabledUsageWarnings, rateLimitRows, rateLimitTone, resetLabel, rateLimitWarning, rateLimitStatus, USAGE_WARNING_THRESHOLDS } from './rate-limit-display';
+import { ageLabel, byUrgency, enabledUsageWarnings, rateLimitRows, rateLimitTone, resetLabel, rateLimitWarning, rateLimitStatus, USAGE_WARNING_THRESHOLDS } from './rate-limit-display';
 import type { StoredRateLimitBucket } from './rate-limits';
 
 const NOW = new Date(2026, 9, 9, 14, 0, 0);
@@ -216,6 +216,18 @@ describe('real harness reads', () => {
       { label: 'Weekly', percent: 100, detail: undefined, blocked: true },
       { label: 'Credits', percent: undefined, detail: (48592.16).toLocaleString([], { maximumFractionDigits: 2 }), blocked: false },
     ]);
+  });
+});
+
+describe('byUrgency', () => {
+  it('puts a reached limit first, then the fullest allowance, so one number can stand for every plan', () => {
+    const rows = [
+      { name: 'claude', blocked: false, percent: 84 },
+      { name: 'codex', blocked: false, percent: 93 },
+      { name: 'cursor', blocked: false, percent: undefined },
+      { name: 'antigravity', blocked: true, percent: undefined },
+    ];
+    expect([...rows].sort(byUrgency).map((row) => row.name)).toEqual(['antigravity', 'codex', 'claude', 'cursor']);
   });
 });
 

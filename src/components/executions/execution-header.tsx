@@ -39,6 +39,8 @@ import { Archive, ArrowUpRight, Check, ChevronLeft, Copy, Eye, EyeOff, FolderOpe
 
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
+import { PrSuggestion } from './pr-suggestion';
+import { usePrSuggestions } from '@/hooks/use-pr-suggestions';
 import { ExecutionActionBar } from './action-bar/execution-action-bar';
 import { ChatStatusText, useChatStatus } from './chat-status';
 import { ChatTitleInput, useChatRename } from './chat-title-rename';
@@ -96,6 +98,8 @@ export function ExecutionHeader({
   toolsBadgeClass,
 }: ExecutionHeaderProps) {
   const { openAgent } = useWorkNavigation();
+  const prSuggestions = usePrSuggestions(session, !!workspace?.isGit);
+  const prSuggestion = <PrSuggestion prs={prSuggestions.prs} onLink={prSuggestions.link} onDismiss={prSuggestions.dismiss} pending={prSuggestions.pending} error={prSuggestions.error} />;
   const { archive } = useArchiveExecution();
   const markRead = useMarkSessionRead();
   const markUnread = useMarkSessionUnread();
@@ -430,6 +434,8 @@ export function ExecutionHeader({
           />
         )}
 
+        {prSuggestion}
+
         {showGit && workspace && (
           // The chip renders nothing in some states (a clean worktree with
           // no branch commits yet). `has-[>div:empty]` drops the divider too.
@@ -441,6 +447,7 @@ export function ExecutionHeader({
           </div>
         )}
       </div>
+      <div className="lg:hidden flex justify-end px-3 empty:hidden">{prSuggestion}</div>
       {/* What this workstream is working — one task or several. */}
       {session.executionId && <ExecutionTaskChips executionId={session.executionId} />}
     </div>
