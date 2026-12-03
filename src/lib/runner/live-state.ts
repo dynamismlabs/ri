@@ -114,9 +114,10 @@ export interface RunnerState {
    * harness names it, or that the harness started it on its own (`resume`),
    * and its run once known. The run is fixed for the turn, so a message
    * whose result settles before the turn's last events are handled doesn't
-   * change it.
+   * change it. `startedAt` (epoch ms) dates a turn the harness started on
+   * its own, whose end is reported as `own_turn_ended`.
    */
-  openTurnOpeners: Map<string, { commandUuid: string | null; resume: boolean; runId?: string | null }>;
+  openTurnOpeners: Map<string, { commandUuid: string | null; resume: boolean; runId?: string | null; startedAt: number }>;
 }
 
 const STATE_KEY = Symbol.for('@ri/executor-state');

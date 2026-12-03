@@ -7,7 +7,7 @@ import { hot } from '@/lib/_debug/hot-path';
 
 /**
  * Bridge from the rail GET response into the dashboard context's
- * pending-input, root runtime, and background-work sets. The rail endpoint
+ * pending-input, working, and background-work sets. The rail endpoint
  * snapshots all lists server-side on every fetch — much cheaper than a long-lived
  * cross-session SSE, and the per-session stream's result/runtime
  * frames invalidate the rail so we re-fetch as soon as anything
@@ -30,7 +30,9 @@ export function useRailContextHydrate(): void {
     hot('effect useRailContextHydrate');
     if (!data) return;
     setPendingInputSessions(data.pendingSessionIds);
-    setStreamingSessions(data.runningSessionIds);
+    // A chat still working on its own (a subagent running, nothing asked of
+    // you) reads as working everywhere a chat's state is drawn.
+    setStreamingSessions(data.continuingSessionIds?.length ? [...data.runningSessionIds, ...data.continuingSessionIds] : data.runningSessionIds);
     setBackgroundSessions(data.backgroundSessionIds ?? []);
   }, [data, setBackgroundSessions, setPendingInputSessions, setStreamingSessions]);
 }

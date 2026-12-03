@@ -4,6 +4,7 @@ import { isInstallationOwner } from '@/lib/service/owner-auth';
 import { listRailSessions } from '@/lib/db/queries';
 import { listRunningSessions, listSessionsWithPending } from '@/lib/executor/status-snapshot';
 import { classifySession } from '@/lib/sessions/classification';
+import { listContinuingSessions } from '@/lib/sessions/continuing';
 import { sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
 import { withStartedChats } from '@/lib/sessions/started-chats';
 import {
@@ -15,12 +16,14 @@ const json = (value: unknown, status = 200) => NextResponse.json(value, { status
 
 /** One row per active execution, exactly like the rail and Agents view.
  * A blocked turn counts once as needsInput, never as both running and input.
- * Provider background tasks alone are not running turns. */
+ * Provider background tasks alone are not running turns, except a subagent
+ * the agent will report back on (sessions/continuing.ts), as in the rail. */
 export function GET(request: NextRequest) {
   if (!isDesktopRequest(request) || !isInstallationOwner(request)) return json({ error: 'Use the local owner desktop to view activity.' }, 403);
   try {
     const pending = new Set(listSessionsWithPending());
     const running = new Set(listRunningSessions());
+    for (const id of listContinuingSessions(running)) running.add(id);
     const counts = { needsInput: 0, unread: 0, running: 0 };
     const targets: Record<DesktopActivityKind, DesktopActivityTarget[]> = { needsInput: [], unread: [], running: [] };
     // With where each came from, so a started chat whose answer went back

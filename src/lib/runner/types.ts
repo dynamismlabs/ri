@@ -180,7 +180,17 @@ export type RunnerSignal =
   | { type: 'pending_resolved'; pending: PendingInput; response: UserInputResponse }
   | { type: 'pending_changed'; pending: PendingInput[] }
   /** `stopped`: a person stopped the turn. It ends normally (`ok`), but the work it was doing is unfinished. */
-  | { type: 'turn_result'; turnId: string; runId: string | null; ok: boolean; error: string | null; summary?: string | null; stopped?: boolean };
+  | { type: 'turn_result'; turnId: string; runId: string | null; ok: boolean; error: string | null; summary?: string | null; stopped?: boolean }
+  /**
+   * A turn the harness started on its own ended: Claude, woken when a
+   * background task it started finished. No message opened it, so it has no
+   * run and no `turn_result`. `reason` is agentex's (`result` is a normal end,
+   * `session_closed` means the harness went away mid-turn). `startedAt` is
+   * when it opened, on the runner's clock: it tells what the agent said in
+   * this turn from what it said before, and two turns with the same harness
+   * `turnId` apart across harness restarts.
+   */
+  | { type: 'own_turn_ended'; turnId: string; startedAt: string; reason: string };
 
 /** Where chat events go: inserted, or replacing a cumulative provider part. */
 export interface EventWriter {

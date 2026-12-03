@@ -187,6 +187,14 @@ export function applyRunnerSignal(
         if (signal.ok && !signal.stopped) turnFinished(chatSessionId);
       });
       return;
+    case 'own_turn_ended':
+      // No run to finish: the ping is all it needs (notifications/turn-pings.ts).
+      if (current) after.tasks.push(() => {
+        void import('@/lib/notifications/turn-pings')
+          .then((pings) => pings.notifyOwnTurnEnded(chatSessionId, signal))
+          .catch((error) => console.warn(`[notify] could not ping the end of ${chatSessionId}'s turn:`, error));
+      });
+      return;
   }
 }
 
@@ -456,6 +464,8 @@ function scheduleQuietWorkResultDispatch(sessionId: string): void {
   setImmediate(() => {
     void import('./live-state').then(async ({ isRunning, hasBackgroundTasks }) => {
       if (isRunning(sessionId) || hasBackgroundTasks(sessionId)) return;
+      // A report the last turn promised on work that has now ended.
+      void import('@/lib/notifications/turn-pings').then((pings) => pings.noteChatQuiet(sessionId)).catch(() => {});
       const automatic = await import('@/lib/work-results/automatic');
       await automatic.dispatchAutomaticWorkResultReviews(sessionId);
       const runtime = await import('@/lib/work-results/runtime');

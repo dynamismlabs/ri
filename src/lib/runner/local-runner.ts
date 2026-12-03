@@ -168,12 +168,29 @@ function trackTurnBoundary(chatSessionId: string, event: StreamEvent): void {
       commandUuid,
       resume: trigger === 'resume',
       ...(commandUuid && sends?.has(commandUuid) ? { runId: sends.get(commandUuid) ?? null } : {}),
+      startedAt: Date.now(),
     });
   } else if (type === 'turn_end') {
+    const opener = state.openTurnOpeners.get(chatSessionId);
     state.openStreamTurns.delete(chatSessionId);
     state.openTurnOpeners.delete(chatSessionId);
+    // A turn the harness started on its own has no send, so no run and no
+    // `turn_result`. The home still needs its end: that turn may be the one
+    // that needs the person (docs/chat-sessions.md, "Pings at the end of a turn").
+    const { turnId, reason } = event as { turnId?: unknown; reason?: unknown };
+    reportOwnTurnEnded(chatSessionId, opener, typeof turnId === 'string' ? turnId : '', typeof reason === 'string' ? reason : 'result');
   } else return;
   refreshRunning(chatSessionId);
+}
+
+function reportOwnTurnEnded(
+  chatSessionId: string,
+  opener: { resume: boolean; startedAt: number } | undefined,
+  turnId: string,
+  reason: string,
+): void {
+  if (!opener?.resume) return;
+  report(chatSessionId, { type: 'own_turn_ended', turnId, startedAt: new Date(opener.startedAt).toISOString(), reason });
 }
 
 /**
@@ -263,8 +280,10 @@ function clearBackgroundTasks(chatSessionId: string): void {
 
 /** Forget a torn-down session's turn state so it cannot read working forever. */
 function clearStreamTurn(chatSessionId: string): void {
+  const opener = state.openTurnOpeners.get(chatSessionId);
   state.openTurnOpeners.delete(chatSessionId);
   if (!state.openStreamTurns.delete(chatSessionId)) return;
+  reportOwnTurnEnded(chatSessionId, opener, '', 'session_closed');
   refreshRunning(chatSessionId);
 }
 

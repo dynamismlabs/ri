@@ -50,6 +50,18 @@ export function runningWorkLabel(running: readonly TaskLike[]): { text: string; 
   return { text: parts.join(' · '), state: null };
 }
 
+/**
+ * The strip's closing words. While a subagent runs and the agent hasn't said
+ * it needs you, "you'll hear back": the agent is woken when the subagent
+ * finishes, and that turn pings you (lib/sessions/continuing.ts, the same
+ * rule that shows the chat as Working in the list). Otherwise what a lone
+ * task is doing, and nothing for a mix.
+ */
+export function runningWorkState(running: readonly TaskLike[], needsYou: boolean): string | null {
+  if (!needsYou && running.some((t) => isSubagentTaskType(t.taskType))) return 'you’ll hear back';
+  return runningWorkLabel(running).state;
+}
+
 /** "Finished 15", and how many of those failed. */
 export function finishedSummary(finished: readonly TaskLike[]): { count: number; failed: number } {
   return { count: finished.length, failed: finished.filter((t) => t.status === 'failed').length };
