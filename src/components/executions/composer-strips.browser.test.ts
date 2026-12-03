@@ -72,3 +72,12 @@ it('keeps its own rounded top on its own, and lists only what will arrive', asyn
     expect(text).not.toContain('Check the independent review');
   } finally { await page.close(); }
 });
+
+it("draws the send arrow's chevron the size of the model chip's beside it", async () => {
+  const page = await open(false);
+  try {
+    const size = (selector: string) => page.locator(selector).first().evaluate((el) => el.getBoundingClientRect().width);
+    const model = await size('button[aria-label^="Model and settings"] svg.lucide-chevron-down');
+    expect(await size('[data-slot="send-split"] svg.lucide-chevron-down')).toBe(model);
+  } finally { await page.close(); }
+});

@@ -81,9 +81,13 @@ Right-click and a held touch are shortcuts to the same menu.
   to send at that time (the band), as the + menu does, so History and
   Repeat are always one click away. Send, Queue and Send now stay disabled
   until there's a message.
-- The arrow (`data-slot="send-split"`, styled in `chat-composer.css`) is 70%
-  of the button's width, square where it meets the button, with a hairline
-  in the button's ink between them. Its tooltip is "More ways to send". The
+- The split (`data-slot="send-split"`, styled in `chat-composer.css`) is a
+  63×28 pill: send at 1.25× the control size, the arrow a square 1×, flat
+  where they meet, with a hairline in the button's ink between them. The
+  arrow's chevron is the model chip's size (the button's icon size), so one
+  glyph means "opens a menu" across the row, and the square half gives it
+  about the send arrow's room (Trey, 2026-12-03, after 9px read as too
+  small). Its tooltip is "More ways to send". The
   hover menu round 1 used while working is gone: one way in, in every state.
 - Touch screens have no arrow, as Slack's phone app has none: there the
   hold (the phone's ordinary long-press) opens the menu, the + menu has
