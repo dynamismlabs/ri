@@ -1130,8 +1130,10 @@ async function start() {
   if (process.platform === 'darwin') appSigned = await appleSigned(path.resolve(app.getPath('exe'), '../../..'));
   if (process.platform === 'linux') app.setDesktopName('app.ri.desktop.desktop');
   const backgroundLaunch = desktopLogin.launchedInBackground();
+  // The window icon for Windows and Linux. On a Mac the Dock shows the bundle's
+  // icon.icns, which macOS draws like every other app's icon. Setting this PNG
+  // as the Dock icon replaced that and drew Ri bigger than its neighbors.
   const icon = nativeImage.createFromPath(path.join(repo, 'public/brand/ri-desktop-icon.png'));
-  app.dock?.setIcon(icon);
   const ses = session.fromPartition('persist:ri-desktop-demo');
   let saved: unknown;
   try { saved = JSON.parse(fs.readFileSync(path.join(profile, 'window.json'), 'utf8')); } catch { /* first window */ }

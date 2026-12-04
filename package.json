@@ -65,6 +65,7 @@
     "test:watch": "vitest",
     "test:browser": "RI_BROWSER_E2E=1 vitest run src/lib/browser/browser.integration.test.ts",
     "desktop:package": "node desktop/package.mjs",
+    "icon:mac": "node scripts/compile-mac-icon.mjs",
     "desktop:relay": "node desktop/relay/server.mjs",
     "desktop:release": "node desktop/package.mjs --release",
     "desktop:dmg": "node desktop/package.mjs --share",

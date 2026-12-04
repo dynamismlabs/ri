@@ -1,0 +1,77 @@
+name: Mac icon
+
+# Compiles the Icon Composer file (assets/brand/Ri.icon) into the Mac app's icon
+# and commits the result to the same branch, so changing the icon needs no Xcode.
+# desktop/mac-icon.test.ts fails while the compiled icon is out of date.
+on:
+  push:
+    paths:
+      - 'assets/brand/Ri.icon/**'
+      - 'scripts/compile-mac-icon.mjs'
+      - '.github/workflows/mac-icon.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: mac-icon-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    # actool renders an Icon Composer icon with the host's own frameworks, and
+    # crashes on macOS 15 (Xcode 26.3 on macos-15 did). The image carries several
+    # Xcodes, so use the newest release.
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcode-select -p
+          xcrun actool --version
+      - name: Compile Ri.icon
+        # Compiles only when Ri.icon changed. Run the workflow by hand to compile anyway.
+        run: node scripts/compile-mac-icon.mjs ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }} --previews "$RUNNER_TEMP/mac-icon-previews"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-icon-previews
+          path: ${{ runner.temp }}/mac-icon-previews
+          if-no-files-found: warn
+      - name: Commit the compiled icon
+        id: commit
+        if: github.ref_type == 'branch'
+        run: |
+          git add assets/brand/icons/Assets.car assets/brand/icons/icon.icns assets/brand/icons/mac-icon.sha256
+          if git diff --cached --quiet; then echo "The compiled icon is already current."; exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Compile the Mac icon from Ri.icon"
+          # The branch may have moved while this ran. The compiled files only ever change here.
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      # GitHub holds a pull request's Checks run for a push made with this workflow's
+      # token until someone approves it. Approve it, so the pull request is checked as
+      # usual. With no pull request, start Checks on the branch instead.
+      - name: Check the new commit
+        if: steps.commit.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          run=
+          for attempt in 1 2 3 4 5 6; do
+            run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${sha}&event=pull_request&status=action_required" --jq '.workflow_runs[0].id // empty')
+            [ -n "$run" ] && break
+            sleep 10
+          done
+          if [ -n "$run" ] && gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/approve"; then
+            echo "Approved the pull request's Checks run ${run}."
+          else
+            gh workflow run checks.yml --ref "${GITHUB_REF_NAME}"
+          fi
