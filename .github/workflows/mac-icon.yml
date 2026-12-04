@@ -20,8 +20,10 @@ concurrency:
 
 jobs:
   compile:
-    # macos-15 starts at once in this organization. It carries several Xcodes, so pick the newest release.
-    runs-on: macos-15
+    # actool renders an Icon Composer icon with the host's own frameworks, and
+    # crashes on macOS 15 (Xcode 26.3 on macos-15 did). The image carries several
+    # Xcodes, so use the newest release.
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
