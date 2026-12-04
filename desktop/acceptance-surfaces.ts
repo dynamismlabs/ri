@@ -53,20 +53,36 @@ async function pageForTarget(app: ElectronApplication, target: string): Promise<
   return undefined;
 }
 
+/** Enough of the window to tell a view that never attached from one that attached showing something
+ * else. Page addresses lose their query and fragment, which can carry a pairing token. */
+export function describeWindow(state: Awaited<ReturnType<typeof nativeWindowSnapshot>>, views: (string | null)[] = []) {
+  const address = (raw: string) => { try { const url = new URL(raw); return `${url.origin}${url.pathname}`; } catch { return raw.split(/[?#]/)[0]; } };
+  return JSON.stringify({
+    visible: state.visible, viewer: address(state.viewer.url),
+    local: state.local.map(({ visible, bounds, separateSession }) => ({ visible, bounds, separateSession })),
+    ...(views.length ? { localViews: views } : {}),
+  });
+}
+
 async function findPage(app: ElectronApplication, select: (state: Awaited<ReturnType<typeof nativeWindowSnapshot>>) => string[], view?: LocalSurface) {
   const deadline = Date.now() + 30_000;
+  let seen = 'no window';
   do {
-    for (const target of select(await nativeWindowSnapshot(app))) {
+    const state = await nativeWindowSnapshot(app);
+    const views: (string | null)[] = [];
+    for (const target of select(state)) {
       const page = await pageForTarget(app, target);
       if (!page) continue;
       if (!view || await page.locator(`html[data-ri-local-view="${view}"]`).count().catch(() => 0)) {
         page.setDefaultTimeout(30_000);
         return page;
       }
+      views.push(await page.evaluate(() => document.documentElement.dataset.riLocalView ?? null).catch(() => 'unreadable'));
     }
+    seen = describeWindow(state, views);
     await new Promise(resolve => setTimeout(resolve, 100));
   } while (Date.now() < deadline);
-  throw new Error(`Timed out finding ${view ?? 'main'} renderer attached to Ri's native window`);
+  throw new Error(`Timed out finding ${view ?? 'main'} renderer attached to Ri's native window. Last seen: ${seen}`);
 }
 
 /** The app says why it gave up only in its own output (`fail` in desktop/main.ts), and a smoke run quits
