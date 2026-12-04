@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { MAC_ICON_CATALOG, MAC_ICON_NAME } from '../scripts/compile-mac-icon.mjs';
 
-const revision = 1;
+const revision = 2;
 const name = 'Ri Demo';
 
 /** app.setName only changes Electron's internal name. macOS reads its menu and
@@ -18,10 +19,11 @@ export function developmentExecutable({ electron, repo, platform = process.platf
   const plist = path.join(source, 'Contents/Info.plist');
   if (!source.endsWith('.app') || !fs.statSync(plist).isFile()) throw new Error('The development Electron executable is not in a macOS app bundle.');
   const icon = path.join(repo, 'assets/brand/icons/icon.icns');
+  const catalog = path.join(repo, MAC_ICON_CATALOG);
   const sourceStat = fs.statSync(original);
   const identity = createHash('sha256').update(fs.realpathSync(repo)).digest('hex').slice(0, 16);
   const key = createHash('sha256').update(JSON.stringify({ revision, original, size: sourceStat.size, modified: sourceStat.mtimeMs }))
-    .update(fs.readFileSync(plist)).update(fs.readFileSync(icon)).digest('hex').slice(0, 20);
+    .update(fs.readFileSync(plist)).update(fs.readFileSync(icon)).update(fs.readFileSync(catalog)).digest('hex').slice(0, 20);
   const cache = path.join(repo, '.electron-demo/development-shell');
   const target = path.join(cache, key);
   const executable = path.join(target, `${name}.app/Contents/MacOS`, path.basename(original));
@@ -34,14 +36,16 @@ export function developmentExecutable({ electron, repo, platform = process.platf
     fs.cpSync(source, bundle, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true, mode: fs.constants.COPYFILE_FICLONE });
     const copiedPlist = path.join(bundle, 'Contents/Info.plist');
     const values = {
-      CFBundleName: name, CFBundleDisplayName: name, CFBundleIdentifier: `app.ri.desktop.demo.${identity}`,
+      CFBundleName: name, CFBundleDisplayName: name, CFBundleIdentifier: `app.ri.desktop.demo.${identity}`, CFBundleIconName: MAC_ICON_NAME,
       NSMicrophoneUsageDescription: 'Ri uses the microphone when you record a voice message.',
       NSCameraUsageDescription: 'Ri uses the camera when you scan a pairing code.',
     };
     for (const [key, value] of Object.entries(values)) run('/usr/bin/plutil', ['-replace', key, '-string', value, copiedPlist]);
     // Retain the executable name and default_app.asar so Electron continues to
     // report isPackaged=false and opens the live dist/desktop/main.cjs entry.
+    // macOS 26 and later show Assets.car, older Macs electron.icns (scripts/compile-mac-icon.mjs).
     fs.copyFileSync(icon, path.join(bundle, 'Contents/Resources/electron.icns'));
+    fs.copyFileSync(catalog, path.join(bundle, 'Contents/Resources/Assets.car'));
     run('/usr/bin/codesign', ['--force', '--sign', '-', bundle]);
     run('/usr/bin/codesign', ['--verify', '--strict', bundle]);
     fs.writeFileSync(path.join(temporary, 'complete.json'), JSON.stringify({ revision, key, identity }));

@@ -14,8 +14,10 @@ The mark keeps the original proportions and subtle corner shapes. The square can
 | `public/brand/ri-app-icon.svg` and `.png` | 1024px square master, charcoal mark on warm white |
 | `public/brand/ri-app-icon-dark.svg` and `.png` | Inverse square master |
 | `public/brand/ri-desktop-icon.svg` and `.png` | Rounded tile with transparent outer margin for the Windows and Linux window icon and notifications |
-| `assets/brand/mac-icon.svg` | macOS tile on Apple's icon grid, the source of `icon.icns` |
-| `assets/brand/icons/icon.icns` | Multi-resolution macOS icon, also what the Dock shows while Ri runs |
+| `assets/brand/Ri.icon` | The Mac icon, an Icon Composer file. The source of `Assets.car` and `icon.icns` |
+| `assets/brand/icons/Assets.car` | The compiled Mac icon that macOS 26 and later show, with Liquid Glass and dark, tinted and clear looks |
+| `assets/brand/icons/icon.icns` | The same icon for macOS 13 to 15, compiled from `Ri.icon` |
+| `assets/brand/icons/mac-icon.sha256` | A hash of `Ri.icon` as last compiled, so a test notices a stale compile |
 | `assets/brand/icons/icon.ico` | Windows icon with 16, 24, 32, 48, 64, 128 and 256px PNG frames |
 | `assets/brand/icons/icon-*.png` | 16 through 1024px desktop exports, including Linux sizes |
 | `assets/brand/icons/tray-template.svg`, `trayTemplate.png`, `trayTemplate@2x.png` | Monochrome macOS tray template. Set the shell's template-icon option |
@@ -30,11 +32,21 @@ Use the tight mark on onboarding, an About dialog, or a startup screen. Keep ord
 
 Give a standalone logo an accessible name. The onboarding image is decorative (`alt=""`) because the adjacent text already names Ri. Do not set both width and height to the same number on a tight mark. Preserve its aspect ratio.
 
-For Tauri, the square SVG can feed `pnpm tauri icon public/brand/ri-app-icon.svg` once Tauri is installed. Review the resulting macOS silhouette and use the provided desktop ICNS if appropriate. For Electron, point the platform packager at `assets/brand/icons/icon.icns` or `icon.ico`. These assets do not choose a shell framework.
+For Tauri, the square SVG can feed `pnpm tauri icon public/brand/ri-app-icon.svg` once Tauri is installed. Review the resulting macOS silhouette and use the provided desktop ICNS if appropriate. For Electron, point the platform packager at `assets/brand/icons/icon.icns` (with `Assets.car` and `CFBundleIconName` for macOS 26) or `icon.ico`. These assets do not choose a shell framework.
 
-## The macOS icon grid
+## The Mac icon
 
-Every Mac app icon sits on one grid. On a 1024px canvas the tile is 824px square, 100px in from each edge, with superellipse corners and a soft shadow below it. Ri's Mac icon follows it so it looks the same size as its neighbors in the Dock. The corner and shadow values were fitted to icons that Brave, VS Code and Bitwarden ship, and land within about 2px of them. `desktop/mac-icon.test.ts` reads the 1024px image in `icon.icns` and fails if the tile leaves the grid.
+The Mac icon is made in Apple's Icon Composer and kept as `Ri.icon`: warm white with the charcoal mark, inverted in dark mode. macOS draws the tile, its Liquid Glass, its size in the Dock and the tinted and clear looks itself, so Ri matches every other app.
+
+To change it:
+
+1. Open `assets/brand/Ri.icon` in Icon Composer (`open assets/brand/Ri.icon`). Icon Composer is in Xcode under Open Developer Tool, or a free download from Apple's developer downloads page.
+2. Make the change and save.
+3. Commit and push the branch. The Mac icon workflow (`.github/workflows/mac-icon.yml`) compiles `Ri.icon` on a Mac runner with Xcode and commits `Assets.car`, `icon.icns` and `mac-icon.sha256` back to the branch. Its run keeps PNG previews of every look as an artifact.
+
+With Xcode 26 or later installed, `pnpm icon:mac` compiles it locally instead (`--previews <folder>` also exports the previews). `desktop/mac-icon.test.ts` fails while the compiled icon is older than `Ri.icon`, and checks that `icon.icns` sits on Apple's grid (an 824px tile on a 1024px canvas).
+
+The app never sets its Dock icon at runtime. A picture set that way skips macOS's own drawing and comes out bigger than its neighbors.
 
 Windows and Linux keep the larger tile in `ri-desktop-icon`, since their launchers do not use Apple's grid.
 
@@ -46,7 +58,7 @@ After the repo dependencies are installed:
 pnpm exec node scripts/generate-brand-assets.mjs
 ```
 
-The exporter uses the existing `sharp` dependency. It regenerates variants from the checked-in SVG, so retracing the raster is unnecessary. ICNS regeneration uses macOS `iconutil`. On other operating systems, the existing ICNS stays intact while the other formats regenerate.
+The exporter uses the existing `sharp` dependency. It regenerates variants from the checked-in SVG, so retracing the raster is unnecessary. It doesn't touch the Mac icon, which `pnpm icon:mac` compiles from `Ri.icon` (see The Mac icon above).
 
 The original raster is kept for provenance. Edit the vector master for future intentional shape changes, then regenerate derivatives. The preview is a design review sheet, not a screenshot of the running app.
 

@@ -22,6 +22,7 @@ function fixture() {
   fs.symlinkSync('../MacOS/Electron', path.join(bundle, 'Contents/Frameworks/link'));
   fs.mkdirSync(path.join(repo, 'assets/brand/icons'), { recursive: true });
   fs.writeFileSync(path.join(repo, 'assets/brand/icons/icon.icns'), 'Ri icon');
+  fs.writeFileSync(path.join(repo, 'assets/brand/icons/Assets.car'), 'Ri icon catalog');
   return { repo, electron, bundle };
 }
 
@@ -40,6 +41,8 @@ it('brands a separate source-mode macOS bundle and signs it after changing metad
   const copy = path.dirname(path.dirname(output));
   expect(fs.readFileSync(path.join(copy, 'Resources/default_app.asar'), 'utf8')).toBe('source Electron entrypoint');
   expect(fs.readFileSync(path.join(copy, 'Resources/electron.icns'), 'utf8')).toBe('Ri icon');
+  expect(fs.readFileSync(path.join(copy, 'Resources/Assets.car'), 'utf8')).toBe('Ri icon catalog');
+  expect(run.mock.calls.map(call => call[1].slice(0, 4))).toContainEqual(['-replace', 'CFBundleIconName', '-string', 'Icon']);
   expect(fs.readlinkSync(path.join(copy, 'Frameworks/link'))).toBe('../MacOS/Electron');
   expect(fs.readFileSync(path.join(bundle, 'Contents/Info.plist'), 'utf8')).toBe('original plist');
   expect(fs.readFileSync(path.join(bundle, 'Contents/Resources/electron.icns'), 'utf8')).toBe('original icon');
@@ -64,7 +67,9 @@ it('rebuilds the cached bundle when Electron or the Ri icon changes', () => {
   const second = developmentExecutable(options);
   fs.writeFileSync(path.join(repo, 'assets/brand/icons/icon.icns'), 'updated Ri icon');
   const third = developmentExecutable(options);
-  expect(new Set([first, second, third]).size).toBe(3);
+  fs.writeFileSync(path.join(repo, 'assets/brand/icons/Assets.car'), 'updated Ri icon catalog');
+  const fourth = developmentExecutable(options);
+  expect(new Set([first, second, third, fourth]).size).toBe(4);
 });
 
 it('does not publish or keep an incompletely signed bundle after failure', () => {

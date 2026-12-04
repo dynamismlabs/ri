@@ -1,9 +1,7 @@
 /** Export the checked-in vector master. Run with `pnpm exec node scripts/generate-brand-assets.mjs`. */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -25,31 +23,6 @@ function icon(background, color, inset = 0, radius = 0) {
   const width = inset ? 650 : 710;
   const height = width * markHeight / markWidth;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><title>Ri</title><rect x="${inset}" y="${inset}" width="${1024 - inset * 2}" height="${1024 - inset * 2}" rx="${radius}" fill="${background}"/>${mark((1024 - width) / 2, (1024 - height) / 2, width, color)}</svg>\n`;
-}
-
-// Every Mac app icon sits on one grid: an 824px tile 100px in from each edge of
-// the 1024px canvas, with superellipse corners and a soft shadow below it. A
-// tile drawn bigger than that looks bigger than its neighbors in the Dock. The
-// corner and shadow values were fitted to icons shipped by Brave, VS Code and
-// Bitwarden, and land within about 2px of them at 1024px.
-const MAC_INSET = 100;
-
-function superellipseTile(inset, radius, exponent, steps = 32) {
-  const far = 1024 - inset;
-  const corners = [[far - radius, inset + radius, 1, -1], [far - radius, far - radius, 1, 1], [inset + radius, far - radius, -1, 1], [inset + radius, inset + radius, -1, -1]];
-  // Clockwise. Each corner runs from the edge before it to the edge after it.
-  const points = corners.flatMap(([cx, cy, sx, sy], corner) => Array.from({ length: steps + 1 }, (_, step) => {
-    const angle = (corner % 2 ? step : steps - step) / steps * Math.PI / 2;
-    return [cx + sx * radius * Math.cos(angle) ** (2 / exponent), cy + sy * radius * Math.sin(angle) ** (2 / exponent)];
-  }));
-  return `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}Z`;
-}
-
-function macIcon(background, color) {
-  // The mark keeps the share of the tile it has on the other desktop icons.
-  const width = 650 * (1024 - MAC_INSET * 2) / (1024 - 64 * 2);
-  const height = width * markHeight / markWidth;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><title>Ri</title><filter id="shadow"><feDropShadow dy="10" stdDeviation="10" flood-color="#000000" flood-opacity="0.3"/></filter><path d="${superellipseTile(MAC_INSET, 241, 2.8)}" fill="${background}" filter="url(#shadow)"/>${mark((1024 - width) / 2, (1024 - height) / 2, width, color)}</svg>\n`;
 }
 
 async function render(svg, size, destination) {
@@ -82,8 +55,6 @@ async function ico(svg, sizes, destination) {
 const light = icon(paper, ink);
 const dark = icon(ink, paper);
 const desktop = icon(paper, ink, 64, 194);
-const mac = macIcon(paper, ink);
-await fs.writeFile(path.join(root, 'assets/brand/mac-icon.svg'), mac);
 for (const [name, svg] of [['ri-app-icon', light], ['ri-app-icon-dark', dark], ['ri-desktop-icon', desktop]]) {
   await fs.writeFile(path.join(brand, `${name}.svg`), svg);
   await render(svg, 1024, path.join(brand, `${name}.png`));
@@ -109,22 +80,8 @@ await fs.writeFile(path.join(icons, 'tray-template.svg'), tray);
 await render(tray, 22, path.join(icons, 'trayTemplate.png'));
 await render(tray, 44, path.join(icons, 'trayTemplate@2x.png'));
 
-if (process.platform === 'darwin') {
-  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'ri-icon-'));
-  try {
-    const iconset = path.join(temp, 'Ri.iconset');
-    await fs.mkdir(iconset);
-    for (const size of [16, 32, 128, 256, 512]) {
-      await render(mac, size, path.join(iconset, `icon_${size}x${size}.png`));
-      await render(mac, size * 2, path.join(iconset, `icon_${size}x${size}@2x.png`));
-    }
-    execFileSync('/usr/bin/iconutil', ['-c', 'icns', iconset, '-o', path.join(icons, 'icon.icns')]);
-  } finally {
-    await fs.rm(temp, { recursive: true, force: true });
-  }
-} else {
-  console.info('ICNS export needs macOS iconutil. The checked-in ICNS is unchanged.');
-}
+// The Mac icon (icon.icns and Assets.car) comes from the Icon Composer file
+// assets/brand/Ri.icon. Compile it with `pnpm icon:mac` (scripts/compile-mac-icon.mjs).
 
 const preview = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760">
 <rect width="1200" height="760" fill="${paper}"/>
@@ -152,4 +109,4 @@ ${mark(560, 487, 44, paper)}
 </g></svg>`;
 await fs.writeFile(path.join(root, 'assets/brand/preview.svg'), preview);
 await sharp(Buffer.from(preview)).png().toFile(path.join(root, 'assets/brand/preview.png'));
-console.info('Exported brand assets, desktop icons, favicon, touch icon, and preview.');
+console.info('Exported brand assets, Windows and Linux icons, favicon, touch icon, and preview.');

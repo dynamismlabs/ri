@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { expect, it } from 'vitest';
+import { MAC_ICON_CATALOG, MAC_ICON_ICNS, MAC_ICON_SOURCE, MAC_ICON_STAMP, macIconSourceHash } from '../scripts/compile-mac-icon.mjs';
 
 const repo = path.resolve(__dirname, '..');
 
@@ -15,13 +16,28 @@ function icnsImage(file: Buffer, type: string): Buffer {
   throw new Error(`icon.icns has no ${type} image`);
 }
 
-it('draws the Mac icon on Apple\'s icon grid, so it matches its neighbors in the Dock', async () => {
-  const icns = fs.readFileSync(path.join(repo, 'assets/brand/icons/icon.icns'));
+it('compiles the Mac icon from the current Ri.icon', () => {
+  const stamp = fs.existsSync(path.join(repo, MAC_ICON_STAMP)) ? fs.readFileSync(path.join(repo, MAC_ICON_STAMP), 'utf8').trim() : 'missing';
+  expect(stamp, `${MAC_ICON_SOURCE} changed since the Mac icon was compiled. Push the branch and the Mac icon workflow compiles it, or run pnpm icon:mac with Xcode 26 or later.`)
+    .toBe(macIconSourceHash(repo));
+  // An asset catalog (macOS reads the icon from it) starts with the BOM store signature.
+  expect(fs.readFileSync(path.join(repo, MAC_ICON_CATALOG)).subarray(0, 8).toString('latin1')).toBe('BOMStore');
+});
+
+it('names only assets that Ri.icon holds', () => {
+  const document = JSON.parse(fs.readFileSync(path.join(repo, MAC_ICON_SOURCE, 'icon.json'), 'utf8')) as { groups: Array<{ layers: Array<{ 'image-name': string }> }> };
+  for (const layer of document.groups.flatMap(group => group.layers)) {
+    expect(fs.existsSync(path.join(repo, MAC_ICON_SOURCE, 'Assets', layer['image-name'])), layer['image-name']).toBe(true);
+  }
+});
+
+it('draws the icon for older Macs on Apple\'s icon grid, so it matches its neighbors in the Dock', async () => {
+  const icns = fs.readFileSync(path.join(repo, MAC_ICON_ICNS));
   const { data, info } = await sharp(icnsImage(icns, 'ic10')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   expect([info.width, info.height, info.channels]).toEqual([1024, 1024, 4]);
   const alpha = (x: number, y: number) => data[(y * 1024 + x) * 4 + 3];
 
-  // The solid tile is 824px square, 100px in from every edge.
+  // The solid tile is 824px square, 100px in from every edge. Only a faint shadow reaches past it.
   const tile = { left: 1024, top: 1024, right: -1, bottom: -1 };
   for (let y = 0; y < 1024; y++) for (let x = 0; x < 1024; x++) {
     if (alpha(x, y) < 250) continue;
@@ -29,13 +45,5 @@ it('draws the Mac icon on Apple\'s icon grid, so it matches its neighbors in the
     tile.top = Math.min(tile.top, y); tile.bottom = Math.max(tile.bottom, y);
   }
   expect(tile).toEqual({ left: 100, top: 100, right: 923, bottom: 923 });
-
-  // Outside it there is only a faint shadow, falling below the tile, and the canvas edge stays clear.
-  expect(alpha(512, 930)).toBeGreaterThan(alpha(512, 93));
-  expect(Math.max(alpha(512, 930), alpha(930, 512), alpha(512, 93))).toBeLessThan(90);
   for (let i = 0; i < 1024; i++) expect([alpha(i, 0), alpha(i, 1023), alpha(0, i), alpha(1023, i)]).toEqual([0, 0, 0, 0]);
-
-  // Corners are superellipses, so a corner pixel is clear but the tile reaches its edges well before the corner.
-  expect(alpha(102, 102)).toBe(0);
-  expect(alpha(100, 400)).toBeGreaterThan(250);
 });
