@@ -3,7 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { buildPath, buildRelease, DivergedBranchesError, releaseCommit, selectCommit, type Run } from './source-build';
+import { createHash } from 'node:crypto';
+import { buildNode, buildPath, buildRelease, DivergedBranchesError, pinnedNodeVersion, releaseCommit, selectCommit, type Run } from './source-build';
+import { portableNodeArchive } from '../../../desktop/portable-node.mjs';
 import { writeRuntimeFixture } from './runtime-fixture';
 import { latestRelease, storeDirectory } from './store';
 
@@ -115,4 +117,116 @@ it("puts Ri's own Node ahead of the caller's PATH", () => {
   expect(buildPath('/ri/node/bin/node', '/Applications/ChatGPT.app/Contents/Resources:/usr/bin'))
     .toBe(['/ri/node/bin', '/Applications/ChatGPT.app/Contents/Resources:/usr/bin'].join(path.delimiter));
   expect(buildPath('/ri/node/bin/node', '')).toBe('/ri/node/bin');
+});
+
+/** A stand-in for nodejs.org: an archive shaped like the official one, whose node prints its version. */
+function nodeRelease(version: string) {
+  const archive = portableNodeArchive(version);
+  const folder = archive.replace(/\.tar\.gz$/, '');
+  const source = fs.mkdtempSync(path.join(root, 'node-source-'));
+  fs.mkdirSync(path.join(source, folder, 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(source, folder, 'bin/node'), `#!/bin/sh\necho v${version}\n`, { mode: 0o755 });
+  const file = path.join(source, archive);
+  execFileSync('/usr/bin/tar', ['-czf', file, '-C', source, folder]);
+  const bytes = fs.readFileSync(file);
+  const base = `https://nodejs.org/dist/v${version}/`;
+  const files: Record<string, BodyInit> = {
+    [`${base}SHASUMS256.txt`]: `${'0'.repeat(64)}  node-v${version}-other.tar.gz\n${createHash('sha256').update(bytes).digest('hex')}  ${archive}\n`,
+    [`${base}${archive}`]: new Uint8Array(bytes),
+  };
+  const calls: string[] = [];
+  const fetch = (async (url: string | URL | Request) => {
+    calls.push(String(url));
+    const body = files[String(url)];
+    return body === undefined ? new Response('not found', { status: 404 }) : new Response(body);
+  }) as typeof globalThis.fetch;
+  return { archive, folder, bytes, files, calls, fetch, base };
+}
+
+it('reads the exact Node version a commit pins', () => {
+  const worktree = fs.mkdtempSync(path.join(root, 'pin-'));
+  expect(pinnedNodeVersion(worktree)).toBeNull();
+  for (const [content, pinned] of [['26.5.0\n', '26.5.0'], ['v26.5.0', '26.5.0'], ['lts/*', null], ['26', null], ['', null]] as const) {
+    fs.writeFileSync(path.join(worktree, '.nvmrc'), content);
+    expect(pinnedNodeVersion(worktree)).toBe(pinned);
+  }
+});
+
+it('builds on the Node running the command when it is the pinned one, or the commit pins none', async () => {
+  const worktree = fs.mkdtempSync(path.join(root, 'pin-'));
+  const cache = path.join(root, 'cache');
+  const fetch = (async () => { throw new Error('nothing should download'); }) as typeof globalThis.fetch;
+  expect(await buildNode(worktree, cache, { execPath: '/ri/node/bin/node', current: '26.5.0', fetch })).toBe('/ri/node/bin/node');
+  fs.writeFileSync(path.join(worktree, '.nvmrc'), '26.5.0\n');
+  expect(await buildNode(worktree, cache, { execPath: '/ri/node/bin/node', current: '26.5.0', fetch })).toBe('/ri/node/bin/node');
+  expect(fs.existsSync(cache)).toBe(false);
+});
+
+it.skipIf(process.platform === 'win32')("gets the pinned Node once when the command runs on another, checked against nodejs.org's checksums", async () => {
+  const worktree = fs.mkdtempSync(path.join(root, 'pin-'));
+  fs.writeFileSync(path.join(worktree, '.nvmrc'), '99.0.0\n');
+  const cache = path.join(root, 'cache');
+  // An older pin's Node, which the cache no longer needs.
+  fs.mkdirSync(path.join(cache, portableNodeArchive('98.0.0').replace(/\.tar\.gz$/, '')), { recursive: true });
+  fs.writeFileSync(path.join(cache, portableNodeArchive('98.0.0')), 'old');
+  const release = nodeRelease('99.0.0');
+  const fetching: string[] = [];
+  const node = await buildNode(worktree, cache, { execPath: '/shell/node', current: '24.2.0', fetch: release.fetch, fetching: version => fetching.push(version) });
+  expect(node).toBe(path.join(cache, release.folder, 'bin/node'));
+  expect(execFileSync(node, { encoding: 'utf8' }).trim()).toBe('v99.0.0');
+  expect(fetching).toEqual(['99.0.0']);
+  expect(release.calls).toEqual([`${release.base}SHASUMS256.txt`, `${release.base}${release.archive}`]);
+  // The archive stays for packaging, which ships the same one. Nothing half-made, and no older Node.
+  expect(fs.readdirSync(cache).sort()).toEqual([release.archive, release.folder].sort());
+  // The next build uses it without asking nodejs.org.
+  expect(await buildNode(worktree, cache, { execPath: '/shell/node', current: '24.2.0', fetch: release.fetch, fetching: version => fetching.push(version) })).toBe(node);
+  expect(release.calls).toHaveLength(2);
+  expect(fetching).toHaveLength(1);
+});
+
+it.skipIf(process.platform === 'win32')('downloads a cached archive again when it fails the checksum, and refuses a download that does', async () => {
+  const worktree = fs.mkdtempSync(path.join(root, 'pin-'));
+  fs.writeFileSync(path.join(worktree, '.nvmrc'), '99.0.0\n');
+  const cache = path.join(root, 'cache');
+  const release = nodeRelease('99.0.0');
+  // An interrupted download from before downloads were written whole.
+  fs.mkdirSync(cache, { recursive: true });
+  fs.writeFileSync(path.join(cache, release.archive), release.bytes.subarray(0, 100));
+  expect(await buildNode(worktree, cache, { current: '24.2.0', fetch: release.fetch })).toBe(path.join(cache, release.folder, 'bin/node'));
+  expect(fs.readFileSync(path.join(cache, release.archive)).equals(release.bytes)).toBe(true);
+
+  const tampered = nodeRelease('99.0.1');
+  fs.writeFileSync(path.join(worktree, '.nvmrc'), '99.0.1\n');
+  tampered.files[`${tampered.base}${tampered.archive}`] = new Uint8Array(Buffer.from('not node'));
+  await expect(buildNode(worktree, cache, { current: '24.2.0', fetch: tampered.fetch })).rejects.toThrow("The Node 99.0.1 download doesn't match its published checksum");
+  // The working Node stays, and the bad download leaves nothing behind.
+  expect(fs.readdirSync(cache).sort()).toEqual([release.archive, release.folder].sort());
+});
+
+it.skipIf(process.platform === 'win32')("builds a commit on the Node it pins, whatever Node runs the command", async () => {
+  commit(checkout, '.nvmrc', '99.0.0\n');
+  const release = nodeRelease('99.0.0');
+  const calls: Array<{ args: string[]; path: string }> = [];
+  const run: Run = async (command, args, options) => {
+    if (args.includes('install') || args.includes('desktop/package.mjs')) calls.push({ args, path: options.env!.PATH });
+    if (args.includes('desktop/package.mjs')) {
+      writeRuntimeFixture(args[args.indexOf('--release-dir') + 1], { version: '0.3.0' });
+      return;
+    }
+    if (command === 'git') execFileSync('git', args, { stdio: 'ignore' });
+  };
+  const steps: string[] = [];
+  await buildRelease({
+    checkout, commit: selectCommit(checkout).commit, run, free: () => 64 * 1024 ** 3, step: step => steps.push(step),
+    node: (worktree, cache, options) => buildNode(worktree, cache, { ...options, current: '24.2.0', fetch: release.fetch }),
+  });
+  // The installation resolves its folder (macOS's temp folder is a link into /private).
+  const downloads = path.join(fs.realpathSync(path.join(root, 'installed')), 'builds/downloads');
+  const node = path.join(downloads, release.folder, 'bin/node');
+  expect(calls).toHaveLength(2);
+  for (const call of calls) expect(call.path.split(path.delimiter)[0]).toBe(path.dirname(node));
+  // Packaging itself runs on it, so its Node check passes and native modules match what ships.
+  expect(calls[1].args.slice(calls[1].args.indexOf('desktop/package.mjs') - 1)[0]).toBe(node);
+  expect(steps.slice(0, 3)).toEqual([expect.stringMatching(/^Preparing /), 'Getting Node 99.0.0', 'Installing dependencies']);
+  expect(fs.readdirSync(downloads).sort()).toEqual([release.archive, release.folder].sort());
 });
