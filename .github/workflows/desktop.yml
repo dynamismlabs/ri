@@ -142,7 +142,11 @@ jobs:
         # The full app type graph exceeds Node's 2 GiB default on macOS runners.
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-      - run: pnpm test
+      # Checks runs this suite on every pull request. Here the runners are two to three times
+      # slower, and each run timed out a different browser test (a 5 s wait, a 30 s test) on a
+      # different platform, which skipped every desktop step after it. A real failure fails all
+      # three tries.
+      - run: pnpm test --retry=2
       - run: pnpm desktop:test
       - name: Save local-page render checks
         if: always()
