@@ -20,13 +20,16 @@ concurrency:
 
 jobs:
   compile:
-    runs-on: macos-26
+    # macos-15 starts at once in this organization. It carries several Xcodes, so pick the newest release.
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Show the Xcode in use
+      - name: Use the newest Xcode
         run: |
           ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
           xcode-select -p
           xcrun actool --version
       - name: Compile Ri.icon
