@@ -62,6 +62,10 @@ export interface AuthConfig {
   /** The command that runs the app kit's `create`, given the new app's folder as its last
    *  argument. Null = New app asks for it. The kit's name isn't settled, so Ri never assumes one. */
   appKitCommand: string | null;
+  /** Where this computer puts new chats' worktrees, one folder per agent inside it, for agents
+   *  without a Worktree root of their own. Null = `<work-dir>/worktrees`
+   *  (src/lib/workspaces/worktrees-folder.ts). */
+  worktreesDir: string | null;
 }
 
 export function getAuthConfigDir(): string {
@@ -98,6 +102,7 @@ export function readAuthConfig(): AuthConfig | null {
       aiReviewEnabled: parsed.aiReviewEnabled ?? null,
       appsDir: parsed.appsDir ?? null,
       appKitCommand: parsed.appKitCommand ?? null,
+      worktreesDir: parsed.worktreesDir ?? null,
     };
   } catch (err) {
     console.error('[auth] failed to read config.json:', err);
@@ -148,6 +153,7 @@ function writeLockedConfig(config: Partial<AuthConfig>): AuthConfig {
     aiReviewEnabled: pick('aiReviewEnabled'),
     appsDir: pick('appsDir'),
     appKitCommand: pick('appKitCommand'),
+    worktreesDir: pick('worktreesDir'),
   };
 
   atomicWriteFile(file, JSON.stringify({ ...original, ...next }, null, 2) + '\n');

@@ -149,6 +149,8 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
     retry: false,
     enabled: true,
   });
+  // The home's worktrees folder, which an empty Worktree root falls back to. A team's server keeps its own.
+  const { data: worktreesFolder } = useQuery({ ...trpc.worktreesFolder.settings.queryOptions(), enabled: personalTools, retry: false });
 
   const [form, setForm] = useState<SetupForm>(() => formFromWorkspace(workspace));
   const [savedWorkspace, setSavedWorkspace] = useState(workspace);
@@ -456,13 +458,13 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
                 <SystemField
                   value={form.worktreeRoot}
                   onChange={(e) => set('worktreeRoot', e.target.value)}
-                  placeholder={`Ri folder/.work/worktrees/${workspace.slug}`}
+                  placeholder={`${worktreesFolder?.folder ?? 'Ri folder/.work/worktrees'}/${workspace.slug}`}
                   className="w-full"
                   purpose="code"
                   label="Worktree root"
                   description={
                     personalTools
-                      ? `Where ${homeName} puts this agent's worktrees. Empty uses its Ri folder. Other devices always use their own.`
+                      ? `Where ${homeName} puts this agent's worktrees. Empty uses ${homeName}'s worktrees folder, set in Settings under This computer. Other devices always use their own.`
                       : "Where this team's server puts this agent's worktrees. Empty uses its Ri folder."
                   }
                 />

@@ -384,7 +384,8 @@ const CONTENT_ENTRIES = [
  * uncommitted work or be open in an editor — moving them would break the
  * references and disrupt live sessions. They're regenerable, so existing
  * ones stay put (DB stays valid) and only NEW ones are created under
- * `.work/` (see `defaultWorktreeRoot`); both legacy root
+ * `.work/`, or the worktrees folder chosen for this computer
+ * (`src/lib/workspaces/worktrees-folder.ts`); both legacy root
  * locations are gitignored so they still don't sync.
  */
 const WORK_ENTRIES = ['tmp', 'backups', 'preview', 'icons'];
