@@ -91,6 +91,11 @@ describe('chat composer', () => {
     try {
       await editor(page).click();
       await page.keyboard.type('Remind me tomorrow');
+      // Move the cursor only once the editor has read what was typed: on a slow runner its read of
+      // the last keys landed after the arrows and put the cursor back at the end (18 or 19, not 10).
+      await expect.poll(() => page.evaluate(() =>
+        (document.querySelector('.ProseMirror') as HTMLElement & { editor?: { state: { doc: { textContent: string } } } }).editor?.state.doc.textContent,
+      )).toBe('Remind me tomorrow');
       for (let i = 0; i < ' tomorrow'.length; i++) await page.keyboard.press('ArrowLeft');
       // The editor reads the moved cursor a moment later, as it would a tap.
       await expect.poll(() => page.evaluate(() =>
