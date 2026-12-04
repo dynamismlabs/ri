@@ -201,3 +201,41 @@ index 9efc2e718e0460de7ab5c5cf7f16cab2a68490e3..1058a1192592c7957a7fdff425041351
      } catch (err) {
        console.warn(`Failed to symlink skill "${name}": ${err}`);
      }
+diff --git a/dist/providers/opencode/discovery.js b/dist/providers/opencode/discovery.js
+--- a/dist/providers/opencode/discovery.js
++++ b/dist/providers/opencode/discovery.js
+@@ -1,5 +1,5 @@
+ import { acquireOpenCodeRuntime } from "./runtime.js";
+-import { rec, serverApiVersion, v2DataArray } from "./v2.js";
++import { ensureV2IntegrationsReady, rec, serverApiVersion, v2DataArray } from "./v2.js";
+ import { withModelCache } from "../../utils/model-cache.js";
+ import { splitOpenCodeVariants } from "./effort.js";
+ function number(value) {
+@@ -121,6 +121,8 @@
+         const runtime = await acquireOpenCodeRuntime(options);
+         try {
+             if (serverApiVersion(runtime.server) === 2) {
++                // A cold server can accept requests before its integrations supply models.
++                await ensureV2IntegrationsReady(runtime.server.client);
+                 const [modelsPayload, providersPayload] = await Promise.all([
+                     runtime.server.client.json("/api/model"),
+                     runtime.server.client.json("/api/provider").catch(() => []),
+diff --git a/src/providers/opencode/discovery.ts b/src/providers/opencode/discovery.ts
+--- a/src/providers/opencode/discovery.ts
++++ b/src/providers/opencode/discovery.ts
+@@ -1,5 +1,5 @@
+ import type { ListModelsOptions, ProviderModel } from "../../types.js";
+ import { acquireOpenCodeRuntime } from "./runtime.js";
+-import { rec, serverApiVersion, v2DataArray } from "./v2.js";
++import { ensureV2IntegrationsReady, rec, serverApiVersion, v2DataArray } from "./v2.js";
+ import { withModelCache } from "../../utils/model-cache.js";
+ import { splitOpenCodeVariants } from "./effort.js";
+@@ -126,6 +126,8 @@
+     const runtime = await acquireOpenCodeRuntime(options);
+     try {
+       if (serverApiVersion(runtime.server) === 2) {
++        // A cold server can accept requests before its integrations supply models.
++        await ensureV2IntegrationsReady(runtime.server.client);
+         const [modelsPayload, providersPayload] = await Promise.all([
+           runtime.server.client.json<unknown>("/api/model"),
+           runtime.server.client.json<unknown>("/api/provider").catch(() => []),
