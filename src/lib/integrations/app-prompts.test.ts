@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AppPromptError, MAX_APP_PROMPTS, MAX_PROMPT_RESULT_BYTES, menuPrompts, promptArguments, promptBlocks } from './app-prompts';
 
-const app = { serverId: 'srv-people', toolkitId: 'app_people', name: 'People', slug: 'job_search' };
+const app = { serverId: 'srv-crm', toolkitId: 'app_crm', name: 'CRM', slug: 'job_search' };
 
 describe('app prompts in the / menu', () => {
   it('lists valid prompts once, in the app\'s order, named by app and prompt, with their arguments', () => {
@@ -17,9 +17,9 @@ describe('app prompts in the / menu', () => {
       { name: 'weekly review' },
     ], app);
     expect(listed).toEqual([
-      { serverId: 'srv-people', toolkitId: 'app_people', app: 'People', command: 'job-search:prepare-for-a-meeting', name: 'prepare-for-a-meeting', title: 'Prepare for a meeting', description: 'Get ready.',
+      { serverId: 'srv-crm', toolkitId: 'app_crm', app: 'CRM', command: 'job-search:prepare-for-a-meeting', name: 'prepare-for-a-meeting', title: 'Prepare for a meeting', description: 'Get ready.',
         arguments: [{ name: 'person', description: 'Who you are meeting.', required: true }, { name: 'note', required: false }] },
-      { serverId: 'srv-people', toolkitId: 'app_people', app: 'People', command: 'job-search:weekly-review', name: 'weekly review', arguments: [] },
+      { serverId: 'srv-crm', toolkitId: 'app_crm', app: 'CRM', command: 'job-search:weekly-review', name: 'weekly review', arguments: [] },
     ]);
     expect(menuPrompts(Array.from({ length: 80 }, (_, i) => ({ name: `p${i}` })), app)).toHaveLength(MAX_APP_PROMPTS);
   });

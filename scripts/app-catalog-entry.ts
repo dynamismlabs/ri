@@ -2,8 +2,8 @@
  * Make an entry for Ri's catalog of recommended apps (docs/personal-apps.md "The catalog").
  *
  *   pnpm tsx scripts/app-catalog-entry.ts <git url or folder> <tag or commit> \
- *     --id people --name People --description "..." [--reaches "..."]... [--from <folder>] [--write [<catalog file>]]
- *   pnpm tsx scripts/app-catalog-entry.ts --order people,bookmarks [<catalog file>]
+ *     --id crm --name CRM --description "..." [--reaches "..."]... [--from <folder>] [--write [<catalog file>]]
+ *   pnpm tsx scripts/app-catalog-entry.ts --order crm,bookmarks [<catalog file>]
  *
  * Reads the app's repository at that version (a folder in place, read-only, or a temporary clone of a
  * URL), computes the checksum of its files the way Ri checks it on Add and Update, and prints the

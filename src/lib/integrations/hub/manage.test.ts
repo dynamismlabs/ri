@@ -17,7 +17,7 @@ const { getHubAppView, narrowHubApp, turnOffHubAppsAt } = await import('./manage
 
 describe('the hub panel with one Google account behind Gmail and Calendar', () => {
   it('labels each row by its own service, and takes back one service without the other', async () => {
-    const app = q.upsertHubApp({ clientId: 'client-people', name: 'People', clientUri: 'http://127.0.0.1:4311',
+    const app = q.upsertHubApp({ clientId: 'client-crm', name: 'CRM', clientUri: 'http://127.0.0.1:4311',
       grant: { accounts: [
         { connectionId: 'c-home', toolkitId: 'gmail', tools: ['gmail__search_messages'] },
         { connectionId: 'c-home', toolkitId: 'google_calendar', tools: ['google_calendar__list_events'] },

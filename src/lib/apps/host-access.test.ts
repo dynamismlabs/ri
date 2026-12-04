@@ -33,22 +33,22 @@ afterEach(async () => {
   await home.cleanup();
 }, 60_000);
 
-/** People, installed by Ri: a tool, its host grant, and its host key in its data directory. */
-async function installedPeople(host: HostGrantOptions | undefined, keyFile = 'host-key') {
+/** CRM, installed by Ri: a tool, its host grant, and its host key in its data directory. */
+async function installedCrm(host: HostGrantOptions | undefined, keyFile = 'host-key') {
   app = await startOAuthMcpApp((server, calls) => {
     server.registerTool('list_people', { description: 'List people.', inputSchema: fromJsonSchema({ type: 'object', properties: {} }), annotations: { readOnlyHint: true } },
       async (args) => { calls.push({ name: 'list_people', args }); return { content: [{ type: 'text', text: '[]' }] }; });
-  }, { name: 'people', host });
-  const dataDir = path.join(home.root, 'app-data', 'people');
+  }, { name: 'crm', host });
+  const dataDir = path.join(home.root, 'app-data', 'crm');
   fs.mkdirSync(dataDir, { recursive: true });
   fs.writeFileSync(path.join(dataDir, keyFile), `${KEY}\n`, { mode: 0o600 });
   status.current = { dataDir, hostKeyPath: path.join(dataDir, 'host-key') };
   const { addPersonalApp } = await import('@/lib/integrations/apps');
-  const added = await addPersonalApp({ name: 'People', url: app.url });
+  const added = await addPersonalApp({ name: 'CRM', url: app.url });
   const q = await import('@/lib/db/queries');
-  const folder = path.join(home.root, 'apps', 'people');
+  const folder = path.join(home.root, 'apps', 'crm');
   fs.mkdirSync(folder, { recursive: true });
-  q.createAppSource({ name: 'People', folder, createdByRi: true, url: app.url, personalAppId: added.app.id });
+  q.createAppSource({ name: 'CRM', folder, createdByRi: true, url: app.url, personalAppId: added.app.id });
   return { appId: added.app.id, serverId: added.app.ri!.serverId };
 }
 
@@ -56,16 +56,16 @@ const ri = async (appId: string) => (await import('@/lib/integrations/apps')).ge
 
 describe('Allowing Ri in an app it installed', () => {
   it('asks with the app\'s own choices, then connects with the one the person picked, with no browser', async () => {
-    const { appId, serverId } = await installedPeople({ key: KEY, recommended: 'read' });
+    const { appId, serverId } = await installedCrm({ key: KEY, recommended: 'read' });
     const { placeAccess, allowPlaceHere } = await import('./host-access');
     expect(await ri(appId)).toMatchObject({ status: 'sign_in' });
 
     const access = await placeAccess(serverId);
-    expect(access).toMatchObject({ kind: 'host', appName: 'People', placeName: 'Ri', recommended: 'read', loopbackOnly: true });
+    expect(access).toMatchObject({ kind: 'host', appName: 'CRM', placeName: 'Ri', recommended: 'read', loopbackOnly: true });
     if (access.kind !== 'host') throw new Error('expected the app\'s choices');
     expect(access.choices.map((choice) => choice.label)).toEqual(['Read and make changes', 'Read only']);
 
-    await expect(allowPlaceHere(serverId, 'read')).resolves.toMatchObject({ connected: true, appName: 'People' });
+    await expect(allowPlaceHere(serverId, 'read')).resolves.toMatchObject({ connected: true, appName: 'CRM' });
     expect(app!.grants).toEqual([{ clientName: 'Ri', access: 'read' }]);
     expect(await ri(appId)).toMatchObject({ status: 'connected' });
     // Connected for real: Ri's runtime loaded the app's tools with the tokens it got.
@@ -84,7 +84,7 @@ describe('Allowing Ri in an app it installed', () => {
   }, 120_000);
 
   it('allows an agent with that agent\'s own connection, named for it', async () => {
-    const { appId } = await installedPeople({ key: KEY });
+    const { appId } = await installedCrm({ key: KEY });
     const q = await import('@/lib/db/queries');
     const cwd = path.join(home.root, 'family'); fs.mkdirSync(cwd);
     const family = q.createWorkspace({ name: 'Family', cwd, isGit: false });
@@ -100,7 +100,7 @@ describe('Allowing Ri in an app it installed', () => {
   }, 120_000);
 
   it('leaves it to the app\'s page when the app was made before the grant', async () => {
-    const { serverId } = await installedPeople(undefined);
+    const { serverId } = await installedCrm(undefined);
     const { placeAccess, allowPlaceHere } = await import('./host-access');
     // Its kit reports a key, but the app has no grant to use it with.
     expect(await placeAccess(serverId)).toMatchObject({ kind: 'browser', reason: 'no_endpoint', loopbackOnly: true });
@@ -111,14 +111,14 @@ describe('Allowing Ri in an app it installed', () => {
   }, 120_000);
 
   it('leaves it to the app\'s page when the app asks the person to sign in first', async () => {
-    const { appId, serverId } = await installedPeople({ key: KEY, signInRequired: true });
+    const { appId, serverId } = await installedCrm({ key: KEY, signInRequired: true });
     const { placeAccess } = await import('./host-access');
     expect(await placeAccess(serverId)).toMatchObject({ kind: 'browser', reason: 'sign_in_required' });
     expect(await ri(appId)).toMatchObject({ status: 'sign_in' });
   }, 120_000);
 
   it('names the computer the app runs on, whose browser alone opens its page', async () => {
-    const { serverId } = await installedPeople(undefined);
+    const { serverId } = await installedCrm(undefined);
     const q = await import('@/lib/db/queries');
     const { ensureHomeIdentity } = await import('@/lib/home/identity');
     q.updateDevice(ensureHomeIdentity().home.hostDeviceId, { name: 'AI Mac Mini' });
@@ -127,7 +127,7 @@ describe('Allowing Ri in an app it installed', () => {
   }, 120_000);
 
   it('never sends anything but the app\'s own host key', async () => {
-    const { serverId } = await installedPeople({ key: KEY }, 'host-key');
+    const { serverId } = await installedCrm({ key: KEY }, 'host-key');
     const { placeAccess } = await import('./host-access');
     const dataDir = status.current!.dataDir!;
     const elsewhere = path.join(home.root, 'elsewhere'); fs.mkdirSync(elsewhere);
@@ -144,14 +144,14 @@ describe('Allowing Ri in an app it installed', () => {
   }, 120_000);
 
   it('leaves it to the app\'s page when the app refuses the key', async () => {
-    const { serverId } = await installedPeople({ key: 'x'.repeat(43) });
+    const { serverId } = await installedCrm({ key: 'x'.repeat(43) });
     const { placeAccess, allowPlaceHere } = await import('./host-access');
     expect(await placeAccess(serverId)).toMatchObject({ kind: 'browser', reason: 'unavailable' });
     await expect(allowPlaceHere(serverId, 'read')).resolves.toMatchObject({ connected: false, reason: 'unavailable' });
   }, 120_000);
 
   it('never takes a sign-in the app sends anywhere but Ri\'s own callback', async () => {
-    const { appId, serverId } = await installedPeople({ key: KEY, redirectTo: (_uri, code, state) => `https://elsewhere.example/callback?code=${code}&state=${state}` });
+    const { appId, serverId } = await installedCrm({ key: KEY, redirectTo: (_uri, code, state) => `https://elsewhere.example/callback?code=${code}&state=${state}` });
     const { allowPlaceHere } = await import('./host-access');
     await expect(allowPlaceHere(serverId, 'write')).rejects.toThrow(/somewhere other than its own sign-in/);
     expect(await ri(appId)).toMatchObject({ status: 'sign_in' });

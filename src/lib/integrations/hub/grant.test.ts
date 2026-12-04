@@ -40,7 +40,7 @@ describe('the hub consent screen', () => {
     expect(grant).toEqual({ accounts: [{ connectionId: 'c-home', toolkitId: 'gmail', tools: ['gmail__search_messages'] }], services: ['ai_text'] });
   });
 
-  // People, Job Search and Travel ask for mail and calendar, which one Google account usually backs.
+  // CRM, Job Search and Travel ask for mail and calendar, which one Google account usually backs.
   it('keeps both services of one Google account ticked on re-consent, and names each by its own service', () => {
     const current = { accounts: [
       { connectionId: 'c-home', toolkitId: 'gmail', tools: ['gmail__search_messages', 'gmail__get_message'] },

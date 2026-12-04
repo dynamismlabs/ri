@@ -63,7 +63,7 @@ export interface HostGrantOptions {
   redirectTo?: (redirectUri: string, code: string, state: string) => string;
 }
 
-/** The choices People's consent screen offers, in its own words. */
+/** The choices CRM's consent screen offers, in its own words. */
 export const DEFAULT_HOST_CHOICES: NonNullable<HostGrantOptions['choices']> = [
   { access: 'write', label: 'Read and make changes', description: 'Ri can read and change what it can see.' },
   { access: 'read', label: 'Read only', description: 'Ri can only read what it can see.' },

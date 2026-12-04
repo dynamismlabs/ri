@@ -1,18 +1,18 @@
 # CRM app specification
 
-> **Now CRM.** This app was called People until December 1, 2026. It runs as its own app on the kit, at [dynamismlabs/app-crm](https://github.com/dynamismlabs/app-crm), and Ri's catalog lists it as CRM. The name below is the one it had when this was written.
+> **Now CRM.** This app was called People until December 1, 2026. It runs as its own app on the kit, at [dynamismlabs/app-crm](https://github.com/dynamismlabs/app-crm), and Ri's catalog lists it as CRM.
 
 > **Removed from Ri on November 12, 2026.** Ri no longer bundles apps. This app is to be ported later as its own app built with the shared app kit, connected to Ri over MCP (see [personal apps](personal-apps.md)). Its source is in git history at `3c442810` (`apps/people`). What it does still stands. The packaging, permissions and host details below describe Ri's former app system, and the linked foundation documents are in git history at the same commit.
 
-October 15, 2026. Implementation scope for People, Ri's lightweight personal and professional CRM. Read with the [included apps foundation](included-apps-foundation.md) for runtime, scoped access, ingestion and shared release checks. This revision adopts Ri's own bounded ingestion and relationship context. Gbrain is not a dependency. These are requirements, not a claim that the app is implemented.
+October 15, 2026. Implementation scope for CRM, Ri's lightweight personal and professional relationship manager. Read with the [included apps foundation](included-apps-foundation.md) for runtime, scoped access, ingestion and shared release checks. This revision adopts Ri's own bounded ingestion and relationship context. Gbrain is not a dependency. These are requirements, not a claim that the app is implemented.
 
-People helps someone remember a relationship and follow through, whether they have twenty important contacts or thousands of professional ones. It begins with people, conversations and meetings. Companies, saved lists and small opportunity pipelines expand the same experience when the person needs them. There is one app, one set of records and no migration from a personal mode to a business mode.
+CRM helps someone remember a relationship and follow through, whether they have twenty important contacts or thousands of professional ones. It begins with people, conversations and meetings. Companies, saved lists and small opportunity pipelines expand the same experience when the person needs them. There is one app, one set of records and no migration from a personal mode to a business mode.
 
-Keep the display name **People**, mention **@People**, package `ri-people` and suggested route `/apps/people`. Describe it in the Apps library as "Your relationships, conversations and follow-ups in one place." CRM describes the product category. It does not become another navigation label or a setup decision.
+Keep the display name **CRM**, mention **@CRM**, package `ri-crm` and suggested route `/apps/crm`. Describe it in the Apps library as "Your relationships, conversations and follow-ups in one place." Business use does not become another navigation label or a setup decision.
 
 [Interactive UI concept](mockups/crm-app.html). Fictional records demonstrate a meeting briefing, CRM directory, company workspace, optional pipeline and native chat handoff. Changes in the concept reset on reload and never access an account.
 
-![People relationship workspace concept](mockups/crm-app-desktop.png)
+![CRM relationship workspace concept](mockups/crm-app-desktop.png)
 
 ## Product outcome and release boundary
 
@@ -28,7 +28,7 @@ The first release includes:
 
 Do not require gbrain, a graph database, a new model provider, another daemon or a separate MCP memory server. The app uses its SQLite database, Ri's existing connectors, scheduler and bounded AI capability. The normal MCP Apps view and scoped app actions remain the integration with Ri.
 
-Excluded from this release: campaigns, sequences, bulk outreach, automatic sends, lead scraping, unattended LinkedIn sync, sales forecasting, arbitrary custom objects, formulas, a workflow builder, multi-user assignments and team permissions. Thousands of records are a supported scale target, not a promise of an enterprise sales suite. Job Search keeps ownership of job applications and submitted materials. Client delivery, invoices and budgets do not become People objects.
+Excluded from this release: campaigns, sequences, bulk outreach, automatic sends, lead scraping, unattended LinkedIn sync, sales forecasting, arbitrary custom objects, formulas, a workflow builder, multi-user assignments and team permissions. Thousands of records are a supported scale target, not a promise of an enterprise sales suite. Job Search keeps ownership of job applications and submitted materials. Client delivery, invoices and budgets do not become CRM objects.
 
 ## Grow without requiring configuration
 
@@ -68,7 +68,7 @@ Today is the populated default. If it has no meetings or chosen work, show "Noth
 
 ### Visual language
 
-Revised November 10, 2026, after the first build read as a set of landing pages. People is a working surface in the manner of modern CRMs such as Twenty and Attio, not a page of headlines.
+Revised November 10, 2026, after the first build read as a set of landing pages. CRM is a working surface in the manner of modern CRMs such as Twenty and Attio, not a page of headlines.
 
 - Ri's own header names the app and holds Ask Ri, so the view starts at one compact bar: section tabs, Add view and the one Add action. No eyebrow, headline or tagline.
 - Directories are dense tables with grid lines, small avatars and related records as chips. An empty cell is blank to the eye and named for assistive technology.
@@ -83,7 +83,7 @@ Revised November 10, 2026, after the first build read as a set of landing pages.
 The directory should feel like a polished CRM working surface, not a collection of large profile cards. Use the neutral Finances palette, restrained borders, compact text and real records. No colored avatar rainbow, relationship score or generic KPI row.
 
 ```text
-People                                         Add person   Ask Ri
+CRM                                            Add person   Ask Ri
 Today   People   Follow-ups   Companies   Sources   + Add view
 
 All people ▾   Search people…   Filter   Columns   Save view
@@ -104,7 +104,7 @@ Support a searchable Views picker, manual list membership, selection of at most 
 
 Selecting a row opens an inspector and preserves query, cursor, scroll and selection. Enter opens the record, Escape closes the inspector, and Back restores the directory. Existing Ri commands own global shortcuts. Local keyboard navigation does not override typing or native chat shortcuts. At narrow widths use concise rows and a dedicated detail page, not a miniature desktop table. Use text links and buttons for essential actions, never hover-only controls.
 
-![People CRM directory concept](mockups/crm-directory-desktop.png)
+![CRM directory concept](mockups/crm-directory-desktop.png)
 
 ### Person and meeting preparation
 
@@ -152,7 +152,7 @@ Board cards show title, company or person, next action and its date. A compact t
 
 Keep the first version deliberately finite: create/edit/archive opportunities, name/reorder stages, move cards, filter, attach existing people/companies and create a Ri follow-up. Values use integer minor units and an explicit currency. Never add currencies together or display a forecast. Closing an opportunity does not complete its tasks automatically. Hiding Pipelines retains its records and linked follow-ups.
 
-![Optional People pipeline concept](mockups/crm-pipeline-desktop.png)
+![Optional CRM pipeline concept](mockups/crm-pipeline-desktop.png)
 
 ### Adaptation and scale
 
@@ -162,7 +162,7 @@ At 10,000 people, 1,000 companies and 100,000 interactions, keep all lists and j
 
 ## The personal side and a living profile
 
-Added November 10, 2026, when People became the owner's personal and business CRM. The ideas come from gbrain's person pages (a summary rewritten over a growing timeline, the owner's own assessment kept apart, capture from conversation) and Kindred's deeper calendar reading. Neither project's code or runtime is used.
+Added November 10, 2026, when this app became the owner's personal and business CRM. The ideas come from gbrain's person pages (a summary rewritten over a growing timeline, the owner's own assessment kept apart, capture from conversation) and Kindred's deeper calendar reading. Neither project's code or runtime is used.
 
 - **Personal details** are owner-written fields on a person, under the person's collection: a birthday (month and day, year only when known), where they live, how they met, and **My read**, the owner's own take. Readers without the collection see none of them, in detail, search, export, Today and chat context alike. AI never writes them and My read is never sent to AI.
 - **Relationships** link two people (partner, child, parent, sibling, family, friend, colleague, introduced by) or a person and a name that isn't a record. Each lives in a collection and reads from both sides ("Introduced by Jordan" on Maya, "Introduced Maya" on Jordan). A relationship to someone the reader can't see never shows.
@@ -177,21 +177,21 @@ Still not built: Google Contacts and texting sources, meeting transcripts, web r
 
 ## Lightweight relationship context
 
-Use this pipeline inside People:
+Use this pipeline inside CRM:
 
 ```text
 Ri's selected Gmail / Calendar connections and manual imports
   → bounded sync → source records and SQLite indexes
   → deterministic identity and interaction linking
   → optional bounded extraction → reviewable facts and commitments
-  → scoped record queries and context → People UI and native Ri chat
+  → scoped record queries and context → CRM UI and native Ri chat
 ```
 
-There is no global agent memory, automatic chat capture or gbrain process. MCP remains the existing app protocol. Ri owns authentication and scheduling. People owns its records and a small extraction module. Start with exact identifiers, SQLite full-text search and indexed joins. Embeddings, if later justified, are an optional retrieval improvement, never a prerequisite for the directory or meeting preparation. No generic knowledge graph or pluggable knowledge-engine framework is required.
+There is no global agent memory, automatic chat capture or gbrain process. MCP remains the existing app protocol. Ri owns authentication and scheduling. CRM owns its records and a small extraction module. Start with exact identifiers, SQLite full-text search and indexed joins. Embeddings, if later justified, are an optional retrieval improvement, never a prerequisite for the directory or meeting preparation. No generic knowledge graph or pluggable knowledge-engine framework is required.
 
 Keep the valuable product ideas from gbrain:
 
-| Idea | People requirement |
+| Idea | CRM requirement |
 | --- | --- |
 | Evidence attached to memory | Every extracted fact and promise references a retained source revision and passage. The source remains inspectable. |
 | Who owes what to whom | Separate I owe, Waiting on and Suggestions. Preserve actor, recipient and explicit deadlines. |
@@ -347,4 +347,4 @@ Release requires the shared checks plus:
 - Large synthetic records meet the stated bounded-query and measured latency target. Record open starts no import, full-table scan or AI call.
 - Scoped export and full restore preserve stable IDs, memberships, stage history, corrections and decisions. Archive/removal does not delete Ri tasks.
 
-People is independently useful. Future references from Travel, Job Search or a client-work app use public actions and explicit grants. The domain stays inside People, so the app can be removed without turning Ri core into a CRM.
+CRM is independently useful. Future references from Travel, Job Search or a client-work app use public actions and explicit grants. The domain stays inside CRM, so the app can be removed without turning Ri core into a CRM.

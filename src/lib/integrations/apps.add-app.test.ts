@@ -98,24 +98,24 @@ describe('Add app', () => {
   }, 120_000);
 
   it('connects an app whose tool takes an input named account, and the tool gets it', async () => {
-    // People's configure_source, before it was renamed: a connected server may use the word.
+    // CRM's configure_source, before it was renamed: a connected server may use the word.
     app = await startOAuthMcpApp((server, calls) => {
       server.registerTool('configure_source', {
-        description: 'Choose which mail account People reads.', annotations: { readOnlyHint: true },
+        description: 'Choose which mail account CRM reads.', annotations: { readOnlyHint: true },
         inputSchema: fromJsonSchema({ type: 'object', properties: { account: { type: 'string', description: 'The mail account to read' } }, required: ['account'] }),
       }, async (args) => {
         calls.push({ name: 'configure_source', args });
         return { content: [{ type: 'text', text: 'Reading it' }] };
       });
-    }, { name: 'people' });
-    const landed = await consent((await addApp('People', app.url)).authUrl);
+    }, { name: 'crm' });
+    const landed = await consent((await addApp('CRM', app.url)).authUrl);
     expect(landed.searchParams.get('error')).toBeNull();
-    expect(landed.searchParams.get('connected')).toBe('People');
+    expect(landed.searchParams.get('connected')).toBe('CRM');
 
     const { getIntegrationRuntime, getMcpServerStore } = await import('./runtime');
     const { hostedMcpConnectionId } = await import('./hosted-mcp');
     const { mcpToolActionId } = await import('./mcp-servers');
-    const entry = getMcpServerStore().list().find(candidate => candidate.app?.name === 'People')!;
+    const entry = getMcpServerStore().list().find(candidate => candidate.app?.name === 'CRM')!;
     const outcome = await (await getIntegrationRuntime()).runAction(mcpToolActionId(entry, 'configure_source'), { account: 'trey@example.com' }, { connectionId: hostedMcpConnectionId(entry) });
     expect(outcome).toMatchObject({ ok: true });
     expect(app.calls).toEqual([{ name: 'configure_source', args: { account: 'trey@example.com' } }]);
