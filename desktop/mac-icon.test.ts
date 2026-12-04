@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { expect, it } from 'vitest';
-import { MAC_ICON_CATALOG, MAC_ICON_ICNS, MAC_ICON_SOURCE, MAC_ICON_STAMP, macIconSourceHash } from '../scripts/compile-mac-icon.mjs';
+import { MAC_ICON_CATALOG, MAC_ICON_ICNS, MAC_ICON_MINIMUM_MACOS, MAC_ICON_SOURCE, MAC_ICON_STAMP, macIconSourceHash } from '../scripts/compile-mac-icon.mjs';
+import { MAC_MINIMUM_SYSTEM_VERSION } from './package-files.mjs';
 
 const repo = path.resolve(__dirname, '..');
 
@@ -24,6 +25,10 @@ it('compiles the Mac icon from the current Ri.icon', () => {
   expect(fs.readFileSync(path.join(repo, MAC_ICON_CATALOG)).subarray(0, 8).toString('latin1')).toBe('BOMStore');
 });
 
+it('compiles for the oldest macOS Ri runs on, so older Macs get every icon size', () => {
+  expect(MAC_ICON_MINIMUM_MACOS).toBe(MAC_MINIMUM_SYSTEM_VERSION);
+});
+
 it('names only assets that Ri.icon holds', () => {
   const document = JSON.parse(fs.readFileSync(path.join(repo, MAC_ICON_SOURCE, 'icon.json'), 'utf8')) as { groups: Array<{ layers: Array<{ 'image-name': string }> }> };
   for (const layer of document.groups.flatMap(group => group.layers)) {
@@ -37,10 +42,11 @@ it('draws the icon for older Macs on Apple\'s icon grid, so it matches its neigh
   expect([info.width, info.height, info.channels]).toEqual([1024, 1024, 4]);
   const alpha = (x: number, y: number) => data[(y * 1024 + x) * 4 + 3];
 
-  // The solid tile is 824px square, 100px in from every edge. Only a faint shadow reaches past it.
+  // The tile is 824px square, 100px in from every edge. Its edge is where it turns half
+  // opaque, since the glass rim fades in over a few pixels. Only a faint shadow reaches past it.
   const tile = { left: 1024, top: 1024, right: -1, bottom: -1 };
   for (let y = 0; y < 1024; y++) for (let x = 0; x < 1024; x++) {
-    if (alpha(x, y) < 250) continue;
+    if (alpha(x, y) < 128) continue;
     tile.left = Math.min(tile.left, x); tile.right = Math.max(tile.right, x);
     tile.top = Math.min(tile.top, y); tile.bottom = Math.max(tile.bottom, y);
   }

@@ -26,6 +26,9 @@ export const MAC_ICON_ICNS = 'assets/brand/icons/icon.icns';
 export const MAC_ICON_STAMP = 'assets/brand/icons/mac-icon.sha256';
 /** The icon's name inside Assets.car, which the app's CFBundleIconName points at. */
 export const MAC_ICON_NAME = 'Icon';
+/** The oldest macOS Ri runs on (MAC_MINIMUM_SYSTEM_VERSION, which a test holds this to).
+ * Given it, actool fills icon.icns with every size up to 1024px for Macs before 26. */
+export const MAC_ICON_MINIMUM_MACOS = '13.5';
 
 function files(folder, base = folder) {
   return fs.readdirSync(folder, { withFileTypes: true }).flatMap(entry => {
@@ -64,11 +67,11 @@ function compile(repo, previews) {
     const out = path.join(temp, 'out');
     fs.cpSync(path.join(repo, MAC_ICON_SOURCE), source, { recursive: true });
     fs.mkdirSync(out);
-    // The same call electron-builder makes for an Icon Composer icon.
+    // The call electron-builder makes for an Icon Composer icon, with Ri's real minimum macOS.
     execFileSync('/usr/bin/xcrun', ['actool', source, '--compile', out, '--output-format', 'human-readable-text', '--notices', '--warnings',
       '--output-partial-info-plist', path.join(out, 'partial.plist'), '--app-icon', MAC_ICON_NAME, '--include-all-app-icons',
       '--enable-on-demand-resources', 'NO', '--development-region', 'en', '--target-device', 'mac',
-      '--minimum-deployment-target', '26.0', '--platform', 'macosx'], { stdio: 'inherit' });
+      '--minimum-deployment-target', MAC_ICON_MINIMUM_MACOS, '--platform', 'macosx'], { stdio: 'inherit' });
     fs.copyFileSync(path.join(out, 'Assets.car'), path.join(repo, MAC_ICON_CATALOG));
     fs.copyFileSync(path.join(out, `${MAC_ICON_NAME}.icns`), path.join(repo, MAC_ICON_ICNS));
     fs.writeFileSync(path.join(repo, MAC_ICON_STAMP), `${macIconSourceHash(repo)}\n`);
