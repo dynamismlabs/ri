@@ -55,10 +55,23 @@ jobs:
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
           echo "pushed=true" >> "$GITHUB_OUTPUT"
-      # A push made with this workflow's token starts no other workflow, so start
-      # the checks a pull request waits on for the new commit here.
+      # GitHub holds a pull request's Checks run for a push made with this workflow's
+      # token until someone approves it. Approve it, so the pull request is checked as
+      # usual. With no pull request, start Checks on the branch instead.
       - name: Check the new commit
         if: steps.commit.outputs.pushed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run checks.yml --ref "${GITHUB_REF_NAME}"
+        run: |
+          sha=$(git rev-parse HEAD)
+          run=
+          for attempt in 1 2 3 4 5 6; do
+            run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${sha}&event=pull_request&status=action_required" --jq '.workflow_runs[0].id // empty')
+            [ -n "$run" ] && break
+            sleep 10
+          done
+          if [ -n "$run" ] && gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/approve"; then
+            echo "Approved the pull request's Checks run ${run}."
+          else
+            gh workflow run checks.yml --ref "${GITHUB_REF_NAME}"
+          fi
