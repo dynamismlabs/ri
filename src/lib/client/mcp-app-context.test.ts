@@ -100,15 +100,15 @@ describe('what apps attached, as the composer shows it', () => {
 
   it('keeps a full-screen app\'s selection after its screen closes, for the next message, until the person removes it', async () => {
     const live = vi.fn(async () => {}), onHome = vi.fn(async () => {});
-    const close = registerConnectedContext(null, 'view-people', async () => ({ viewId: 'view-people', revision: 5 }), { app: 'People', clear: live, content: [bolt] });
-    selectConnectedContext(null, 'view-people');
-    setConnectedContextAccess('chat-main-kept', { 'view-people': true });
+    const close = registerConnectedContext(null, 'view-crm', async () => ({ viewId: 'view-crm', revision: 5 }), { app: 'CRM', clear: live, content: [bolt] });
+    selectConnectedContext(null, 'view-crm');
+    setConnectedContextAccess('chat-main-kept', { 'view-crm': true });
     // The person leaves the screen for the main chat.
-    close({ reference: { viewId: 'view-people', revision: 5 }, clear: onHome });
-    expect(connectedContextGroups('chat-main-kept').map(group => group.app)).toEqual(['People']);
-    expect(await flushConnectedContext('chat-main-kept')).toEqual([{ viewId: 'view-people', revision: 5 }]);
+    close({ reference: { viewId: 'view-crm', revision: 5 }, clear: onHome });
+    expect(connectedContextGroups('chat-main-kept').map(group => group.app)).toEqual(['CRM']);
+    expect(await flushConnectedContext('chat-main-kept')).toEqual([{ viewId: 'view-crm', revision: 5 }]);
     // Sending doesn't drop it, as an open screen's doesn't. Removing it clears it on the home, with no screen to tell.
-    expect(await flushConnectedContext('chat-main-kept')).toEqual([{ viewId: 'view-people', revision: 5 }]);
+    expect(await flushConnectedContext('chat-main-kept')).toEqual([{ viewId: 'view-crm', revision: 5 }]);
     await connectedContextGroups('chat-main-kept')[0]!.remove();
     expect(onHome).toHaveBeenCalledOnce();
     expect(live).not.toHaveBeenCalled();

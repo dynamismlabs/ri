@@ -9,13 +9,13 @@ const entry = (over: Partial<McpServerEntry> & Pick<McpServerEntry, 'id' | 'slug
 });
 
 // One app at two places, a custom connector with two accounts saying the same thing, and one that says nothing.
-const people = (place: 'ri' | 'family', instructions: string) => entry({
-  id: `people-${place}`, slug: `people_${place}`, connectionId: `conn-people-${place}`,
-  app: { id: 'people', slug: 'people', name: 'People', place: place === 'ri' ? { kind: 'ri' } : { kind: 'agent', workspaceId: 'ws-family' } },
+const crm = (place: 'ri' | 'family', instructions: string) => entry({
+  id: `crm-${place}`, slug: `crm_${place}`, connectionId: `conn-crm-${place}`,
+  app: { id: 'crm', slug: 'crm', name: 'CRM', place: place === 'ri' ? { kind: 'ri' } : { kind: 'agent', workspaceId: 'ws-family' } },
 }, instructions);
 const entries = [
-  people('ri', 'Start with search_people.'),
-  people('family', 'Family place instructions.'),
+  crm('ri', 'Start with search_people.'),
+  crm('family', 'Family place instructions.'),
   entry({ id: 'wiki-1', slug: 'wiki_work', displayName: 'Wiki (work)', providerId: 'wiki' }, 'Search before you read.'),
   entry({ id: 'wiki-2', slug: 'wiki_home', displayName: 'Wiki (home)', providerId: 'wiki' }, 'Search before you read.'),
   entry({ id: 'quiet', slug: 'quiet' }),
@@ -23,15 +23,15 @@ const entries = [
 
 describe('connector instructions', () => {
   it('gives each directly listed server its own connection\'s instructions, once, under the name the person knows', () => {
-    const items = directServerInstructions(['app_people', 'wiki', 'mcp_quiet'], { app_people: 'conn-people-ri' }, entries, [{ id: 'wiki', displayName: 'Team wiki' }]);
+    const items = directServerInstructions(['app_crm', 'wiki', 'mcp_quiet'], { app_crm: 'conn-crm-ri' }, entries, [{ id: 'wiki', displayName: 'Team wiki' }]);
     expect(items).toEqual([
-      { name: 'People', instructions: 'Start with search_people.' },
+      { name: 'CRM', instructions: 'Start with search_people.' },
       { name: 'Team wiki', instructions: 'Search before you read.' },
     ]);
     // An agent's chat gets its own place's connection, never Ri's.
-    expect(directServerInstructions(['app_people'], { app_people: 'conn-people-family' }, entries)).toEqual([{ name: 'People', instructions: 'Family place instructions.' }]);
+    expect(directServerInstructions(['app_crm'], { app_crm: 'conn-crm-family' }, entries)).toEqual([{ name: 'CRM', instructions: 'Family place instructions.' }]);
     // A pin that names no server gives nothing rather than another place's text.
-    expect(directServerInstructions(['app_people'], { app_people: 'conn-gone' }, entries)).toEqual([]);
+    expect(directServerInstructions(['app_crm'], { app_crm: 'conn-gone' }, entries)).toEqual([]);
   });
 
   it('wraps them in one labeled block, and keeps an app from closing it from inside', () => {
@@ -45,7 +45,7 @@ describe('connector instructions', () => {
   });
 
   it('finds an automatic app\'s instructions by the chat\'s own connection', () => {
-    expect(appConnectionInstructions('conn-people-family', entries)).toBe('Family place instructions.');
+    expect(appConnectionInstructions('conn-crm-family', entries)).toBe('Family place instructions.');
     expect(appConnectionInstructions(undefined, entries)).toBeUndefined();
   });
 });

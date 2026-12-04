@@ -11,7 +11,7 @@ import type { ChatAppPrompt } from '@/lib/integrations/app-prompts';
 import { promptArgumentLabel } from '@/lib/integrations/prompt-argument-label';
 
 /**
- * The small form an app's prompt opens when it takes arguments (People's "Prepare for a meeting"
+ * The small form an app's prompt opens when it takes arguments (CRM's "Prepare for a meeting"
  * asks who). What the person fills in goes to the app, and the app's text lands in the draft for
  * them to edit and send (src/lib/integrations/app-prompts.ts). Nothing is sent from here.
  */

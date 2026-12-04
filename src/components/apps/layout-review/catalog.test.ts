@@ -53,7 +53,7 @@ describe('one library across Apps', () => {
     expect(primaryLabel(item({ catalogApps: [app], connectedApps: [connected] }))).toBe('Open');
     // Not allowed yet, or an agent's connection only: its page in Apps finishes it.
     expect(primaryLabel(item({ catalogApps: [app] }))).toBe('Manage');
-    expect(primaryLabel(item({ catalogApps: [app], connectedApps: [{ ...connected, app: { id: 'app-1', name: 'People', place: { kind: 'agent', workspaceId: 'w' } } }] }))).toBe('Manage');
+    expect(primaryLabel(item({ catalogApps: [app], connectedApps: [{ ...connected, app: { id: 'app-1', name: 'CRM', place: { kind: 'agent', workspaceId: 'w' } } }] }))).toBe('Manage');
     // Added but never installed: Manage, where its page says why.
     expect(primaryLabel(item({ catalogApps: [{ ...app, installedVersion: null }], connectedApps: [connected] }))).toBe('Manage');
   });

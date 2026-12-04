@@ -1,6 +1,6 @@
 /**
  * A personal app's prompts in a chat's composer (docs/personal-apps.md, "Prompts"): the requests an
- * app ships for the person to start, such as People's "Prepare for a meeting". The `/` menu lists
+ * app ships for the person to start, such as CRM's "Prepare for a meeting". The `/` menu lists
  * the prompts of every app the chat can use on its place's own connection (not those switched Off
  * in the chat). Picking one asks the app for its text (`prompts/get`) with the arguments the person
  * filled in, and the text lands in the draft as text they edit and send themselves, never sent for

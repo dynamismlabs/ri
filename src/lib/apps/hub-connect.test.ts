@@ -57,8 +57,8 @@ async function hubClient(): Promise<Pick<HubHostOptions, 'register' | 'exchange'
   const { exchangeToken } = await import('@/lib/oauth/flow');
   return {
     register: (redirectUri) => registerClient({
-      client_name: 'People', redirect_uris: [redirectUri], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'],
-      software_id: 'people', purpose: 'to remember the people you write to',
+      client_name: 'CRM', redirect_uris: [redirectUri], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'],
+      software_id: 'crm', purpose: 'to remember the people you write to',
     }).client_id,
     exchange: (form, issuer) => exchangeToken(form, null, issuer),
   };
@@ -90,7 +90,7 @@ async function installed(name: string, hub: Partial<HubHostOptions> | null, opti
 
 describe('Connecting an app Ri installed to Ri\'s hub', () => {
   it('tells the app where the hub is, then connects it with the accounts the person chose, with no browser', async () => {
-    const { app, appId } = await installed('People', {});
+    const { app, appId } = await installed('CRM', {});
     const { appHub, beginAppHub, hubAuthorization, approveAppHub, riHubUrl } = await import('./hub-connect');
 
     // The app learns where Ri's hub is, so its own Settings and view can connect there too.
@@ -102,15 +102,15 @@ describe('Connecting an app Ri installed to Ri\'s hub', () => {
     expect(isHubAuthorization(begun.authorizationUrl, 'ri.example.com')).toBe(true);
     // Ri's dialog offers what the consent page would, with what the app asked for ticked.
     const offered = await hubAuthorization(begun.authorizationUrl);
-    expect(offered).toMatchObject({ appId, appName: 'People', purpose: 'to remember the people you write to' });
+    expect(offered).toMatchObject({ appId, appName: 'CRM', purpose: 'to remember the people you write to' });
     const gmail = offered.options.accounts.find((account) => account.toolkitId === 'gmail')!;
     expect(gmail.tools.filter((tool) => tool.requested).map((tool) => tool.name).sort()).toEqual(['gmail__get_message', 'gmail__search_messages']);
 
     // The person ticks one tool, and something offered nowhere, which is dropped.
     await expect(approveAppHub(begun.authorizationUrl, { tools: { 'c-home': ['gmail__search_messages', 'gmail__delete_everything'], 'c-other': ['gmail__send_email'] }, services: ['list_tasks', 'not_a_service'] }))
-      .resolves.toEqual({ appId, appName: 'People', connected: true });
+      .resolves.toEqual({ appId, appName: 'CRM', connected: true });
     const q = await import('@/lib/db/queries');
-    const record = q.listHubApps().find((item) => item.name === 'People')!;
+    const record = q.listHubApps().find((item) => item.name === 'CRM')!;
     expect(record.grant).toEqual({ accounts: [{ connectionId: 'c-home', toolkitId: 'gmail', tools: ['gmail__search_messages'] }], services: ['list_tasks'] });
     // The app holds its own tokens for the hub, exchanged with its verifier at Ri's token endpoint.
     expect(app.hub.tokens).toMatchObject({ token_type: 'Bearer', access_token: expect.stringMatching(/^ri_hub_at_/), refresh_token: expect.stringMatching(/^ri_hub_rt_/) });
@@ -128,19 +128,19 @@ describe('Connecting an app Ri installed to Ri\'s hub', () => {
   });
 
   it('answers an approval from the app\'s own view only for that app', async () => {
-    const people = await installed('People', {});
+    const crm = await installed('CRM', {});
     const other = await installed('Bookmarks', {});
     const { beginAppHub, hubAuthorization, approveAppHub } = await import('./hub-connect');
-    const begun = await beginAppHub(people.appId);
+    const begun = await beginAppHub(crm.appId);
     if (!('authorizationUrl' in begun)) throw new Error('expected an authorization to approve');
     await expect(hubAuthorization(begun.authorizationUrl, other.serverId)).rejects.toThrow('That approval is for another app.');
     await expect(approveAppHub(begun.authorizationUrl, { tools: { 'c-home': ['gmail__search_messages'] }, services: [] }, other.serverId)).rejects.toThrow('That approval is for another app.');
-    expect(people.app.hub.tokens).toBeNull();
-    await expect(approveAppHub(begun.authorizationUrl, { tools: { 'c-home': ['gmail__search_messages'] }, services: [] }, people.serverId)).resolves.toMatchObject({ connected: true });
+    expect(crm.app.hub.tokens).toBeNull();
+    await expect(approveAppHub(begun.authorizationUrl, { tools: { 'c-home': ['gmail__search_messages'] }, services: [] }, crm.serverId)).resolves.toMatchObject({ connected: true });
   });
 
   it('approves only an authorization for this Ri\'s hub that returns to an app it installed', async () => {
-    const { appId } = await installed('People', {});
+    const { appId } = await installed('CRM', {});
     const { beginAppHub, hubAuthorization, approveAppHub } = await import('./hub-connect');
     const begun = await beginAppHub(appId);
     if (!('authorizationUrl' in begun)) throw new Error('expected an authorization to approve');
@@ -185,7 +185,7 @@ describe('Connecting an app Ri installed to Ri\'s hub', () => {
   });
 
   it('tells an app where the hub is once when one of its views opens', async () => {
-    const { app, serverId } = await installed('People', {});
+    const { app, serverId } = await installed('CRM', {});
     const { offerRiHub, riHubUrl } = await import('./hub-connect');
     await offerRiHub(serverId);
     await offerRiHub(serverId);

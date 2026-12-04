@@ -2,7 +2,7 @@
 
 > **Removed from Ri on November 12, 2026.** Ri no longer bundles apps. This app is to be ported later as its own app built with the shared app kit, connected to Ri over MCP (see [personal apps](personal-apps.md)). Its source is in git history at `3c442810` (`apps/travel`). What it does still stands. The packaging, permissions and host details below describe Ri's former app system, and the linked foundation documents are in git history at the same commit.
 
-October 15, 2026. Proposed implementation scope. Read with the [included apps foundation](included-apps-foundation.md), which defines packaging, permissions, sync, native chat and shared release requirements. Travel can be built and removed independently of Finances, Job Search and People.
+October 15, 2026. Proposed implementation scope. Read with the [included apps foundation](included-apps-foundation.md), which defines packaging, permissions, sync, native chat and shared release requirements. Travel can be built and removed independently of Finances, Job Search and CRM.
 
 Travel turns plans, reservations and changes into a coherent trip that a person can inspect and discuss with Ri. Its first useful moment is opening an upcoming trip and understanding what is booked, what is still an idea and what needs attention.
 
@@ -88,7 +88,7 @@ MVP gap detection is deterministic for overlapping timed bookings and uncovered 
 | Outlook | Same read behavior as Gmail and calendar | Subsequent provider qualification, never a cosmetic connect button. |
 | Maps and weather | Directions and forecasts | Later provider contracts. A host-opened directions link is enough for MVP. |
 | Live flight status | Gates, delays and operating changes | Later dedicated provider. Email freshness is not live flight coverage. |
-| Finances and People | Optional spending references and people at a destination | Later scoped public actions. Neither is required or accessed implicitly. |
+| Finances and CRM | Optional spending references and people at a destination | Later scoped public actions. Neither is required or accessed implicitly. |
 
 Search is a relevance filter, not a guarantee that every reservation in the mailbox was found. Sources shows the imported date range and skipped/failed records. Booking attachments are fetched only when needed and within existing host limits. No arbitrary link from an email is fetched with account credentials.
 

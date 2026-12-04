@@ -363,11 +363,11 @@ describe('ingestMcpServer (§12) — external MCP as a gated provider', () => {
       },
       async callTool(params) { calls.push(params); return { content: [{ type: 'text', text: 'configured' }] }; },
     };
-    const res = await ingestMcpServer(s.registry, s.store, s.secretBox, { name: 'people', client, trustToolAnnotations: true });
+    const res = await ingestMcpServer(s.registry, s.store, s.secretBox, { name: 'crm', client, trustToolAnnotations: true });
     for (const binding of [{}, { connectionPins: { [res.toolkitId]: res.connectionId } }]) {
       const reg = fakeRegistrar();
       serveMcp(reg, s.runtime, binding);
-      const tool = reg.tools.get('mcp__people__configure_source')!;
+      const tool = reg.tools.get('mcp__crm__configure_source')!;
       // The tool's own field, not Ri's account selector over it.
       expect(String((tool.config.inputSchema!.account as { description?: string }).description)).toBe('The source account');
       const answer = await tool.handler({ account: 'trey@example.com' });
