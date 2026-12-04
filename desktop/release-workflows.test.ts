@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 // The two workflows that publish (docs/publishing.md, docs/alpha-builds.md). They hold the
 // signing keys, so what they may run and write is pinned here.
 type Step = { name?: string, uses?: string, run?: string, if?: string, with?: Record<string, string>, env?: Record<string, string> };
-type Job = { permissions?: Record<string, string>, environment?: string, needs?: string | string[], if?: string, 'runs-on'?: string, steps: Step[], strategy?: { matrix: { include?: Record<string, string>[] } } };
+type Job = { permissions?: Record<string, string>, environment?: string, needs?: string | string[], if?: string, 'runs-on'?: string, steps: Step[], strategy?: { 'fail-fast'?: boolean, matrix: { include?: Record<string, string>[] } } };
 type Workflow = { on: { workflow_dispatch?: { inputs: Record<string, { type: string, default: unknown }> } }, permissions: Record<string, string>, env?: Record<string, string>, jobs: Record<string, Job> };
 
 const read = (name: string) => fs.readFileSync(path.resolve(__dirname, '../.github/workflows', name), 'utf8');
@@ -61,6 +61,14 @@ describe.each([['release.yml', RELEASE], ['alpha.yml', ALPHA]])('%s', (_name, te
 });
 
 describe('release.yml', () => {
+  it('lets each platform finish, and publishes only when every one passed', () => {
+    // A failed platform doesn't cancel the rest, so re-running the failed jobs rebuilds only it.
+    expect(release.jobs.build.strategy!['fail-fast']).toBe(false);
+    // Publishing needs the whole build matrix, with no always() or failure() to go without it.
+    expect(release.jobs.publish.needs).toBe('build');
+    expect(release.jobs.publish.if).toBeUndefined();
+  });
+
   it('writes to the repository only from the jobs that publish, and attests only there', () => {
     expect(release.permissions).toEqual({ contents: 'read' });
     expect(release.jobs.build.permissions).toBeUndefined();
@@ -107,7 +115,7 @@ describe('release.yml', () => {
 
   it('builds Windows, attaching its installer with no feed entry', () => {
     expect(release.jobs.build.strategy!.matrix.include).toContainEqual({ os: 'windows-2025', platform: 'win32', arch: 'x64' });
-    expect(runs(release, 'build')).toContain('Windows) RI_RELEASE_FEED= RI_RELEASE_PUBLIC_KEY_FILE= pnpm desktop:package --share ;;');
+    expect(runs(release, 'build')).toContain('Windows) RI_RELEASE_FEED= RI_RELEASE_PUBLIC_KEY_FILE= bash desktop/windows-package.sh --share ;;');
     expect(steps(release, 'build').find(step => step.name === "Describe this platform's release")!.if).toBe("runner.os != 'Windows'");
     const upload = steps(release, 'build').find(step => step.uses?.startsWith('actions/upload-artifact@'))!;
     expect(upload.with!.path.split('\n')).toEqual(expect.arrayContaining(['release/build.json', 'release/desktop/*.exe', '!release/ri-runtime-*-win32-*.tar.gz']));
@@ -183,6 +191,10 @@ describe('alpha.yml', () => {
     expect(alpha.jobs.publish.permissions).toEqual({ contents: 'write', actions: 'read', 'id-token': 'write', attestations: 'write' });
     const attest = steps(alpha, 'publish').find(step => step.uses?.startsWith('actions/attest-build-provenance@'))!;
     expect(attest).toMatchObject({ if: "steps.publish.outputs.published == 'true'", with: { 'subject-checksums': '${{ steps.publish.outputs.subjects }}' } });
+  });
+
+  it('packages Windows through the wrapper that lets Node\'s abort on exit through', () => {
+    expect(runs(alpha, 'build')).toContain('if [ "$RUNNER_OS" = Windows ]; then bash desktop/windows-package.sh --share --skip-build $UPGRADE_TEST');
   });
 
   it('records each build for the downloads list, and checks out what publishing reads', () => {

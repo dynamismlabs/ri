@@ -161,7 +161,10 @@ jobs:
           APPLE_API_KEY_ID: ${{ steps.apple.outputs.notary == 'api-key' && secrets.APPLE_API_KEY_ID || '' }}
           APPLE_API_ISSUER: ${{ steps.apple.outputs.notary == 'api-key' && secrets.APPLE_API_ISSUER || '' }}
         shell: bash
-        run: pnpm desktop:package --share --skip-build $UPGRADE_TEST
+        # desktop/windows-package.sh lets through Node's known abort on exit, once packaging is done.
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then bash desktop/windows-package.sh --share --skip-build $UPGRADE_TEST
+          else pnpm desktop:package --share --skip-build $UPGRADE_TEST; fi
       - name: Check the signature, notarization and Gatekeeper
         if: runner.os == 'macOS' && !inputs.installer_run && steps.apple.outputs.identity != ''
         env:
