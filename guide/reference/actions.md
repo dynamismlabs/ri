@@ -570,7 +570,7 @@ Changes data.
 | `areaId` | string or null | no |   |
 | `baseBranch` | string or null | no |   |
 | `remoteName` | string | no |   |
-| `worktreeRoot` | string or null | no |   |
+| `worktreeRoot` | string or null | no | A folder for this agent's worktrees. Omit it to use the worktrees folder of the computer that makes them |
 | `purpose` | string or null | no |   |
 | `instructions` | string or null | no |   |
 
@@ -651,7 +651,7 @@ ri agent describe_device_harnesses <deviceId> [--param value]
 
 ## describe_paths
 
-Print the resolved on-disk paths the app uses (app root, brain dir, db, config). Reflects `<APP>_ROOT` / `<APP>_BRAIN_PATH` / `<APP>_DB_PATH` env overrides.
+Print the resolved on-disk paths the app uses (app root, brain dir, db, config, and the worktrees folder new chats use on this computer). Reflects `<APP>_ROOT` / `<APP>_BRAIN_PATH` / `<APP>_DB_PATH` env overrides.
 
 Reads only.
 

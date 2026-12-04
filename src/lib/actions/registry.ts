@@ -165,6 +165,7 @@ import {
 	getDbPath,
 	getTmpDir,
 } from '@/lib/config/paths';
+import { worktreesFolder } from '@/lib/workspaces/worktrees-folder';
 import { MAX_WORK_DAYS, getWorkRange } from '@/lib/work/service';
 import { formatDuration, summaryLines } from '@/lib/work/equivalents';
 import { mondayOf } from '@/lib/calendar/dates';
@@ -322,7 +323,7 @@ const noteCreateShape = {
 const describe_paths = defineAction({
   name: 'describe_paths',
   description:
-    'Print the resolved on-disk paths the app uses (app root, brain dir, db, config). ' +
+    'Print the resolved on-disk paths the app uses (app root, brain dir, db, config, and the worktrees folder new chats use on this computer). ' +
     'Reflects <APP>_ROOT / <APP>_BRAIN_PATH / <APP>_DB_PATH env overrides.',
   params: {},
   handler: () => ({
@@ -332,6 +333,7 @@ const describe_paths = defineAction({
     configPath: getConfigPath(),
     attachmentsDir: getAttachmentsDir(),
     tmpDir: getTmpDir(),
+    worktreesDir: worktreesFolder(),
     dbExists: fs.existsSync(getDbPath()),
   }),
 });
@@ -1599,7 +1601,7 @@ const create_workspace_action = defineAction({
     areaId: z.string().nullable().optional(),
     baseBranch: z.string().nullable().optional(),
     remoteName: z.string().optional(),
-    worktreeRoot: z.string().nullable().optional(),
+    worktreeRoot: z.string().nullable().optional().describe("A folder for this agent's worktrees. Omit it to use the worktrees folder of the computer that makes them"),
     purpose: z.string().nullable().optional(),
     instructions: z.string().nullable().optional(),
   },
@@ -1631,7 +1633,7 @@ const create_workspace_action = defineAction({
         baseBranch: baseBranch,
         remoteName: isGit ? input.remoteName ?? 'origin' : null,
         // Only a folder the person chose. Unset, each device puts worktrees
-        // in its own Ri folder (`defaultWorktreeRoot`, resolved where they're made).
+        // in its own worktrees folder (`worktreeRootForAgent`, resolved where they're made).
         worktreeRoot: isGit && input.worktreeRoot?.trim() ? input.worktreeRoot.trim() : null,
         areaId: input.areaId ?? null,
         purpose: input.purpose,

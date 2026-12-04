@@ -32,7 +32,7 @@ vi.mock('@/hooks/use-areas', () => ({ useAreas: () => ({ data: [] }) }));
 vi.mock('@/hooks/use-devices', () => ({ useDevices: () => ({ data: [] }) }));
 vi.mock('@/hooks/use-results', () => ({ useResultCapabilities: () => ({ data: { aiReviewEnabled: true } }) }));
 vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: null }) }));
-vi.mock('@/lib/trpc/client', () => ({ trpc: { gh: { statusGet: { queryKey: () => ['test-gh-status'] } } }, trpcClient: { gh: { statusGet: { query: vi.fn() } } } }));
+vi.mock('@/lib/trpc/client', () => ({ trpc: { gh: { statusGet: { queryKey: () => ['test-gh-status'] } }, worktreesFolder: { settings: { queryOptions: () => ({ queryKey: ['test-worktrees-folder'] }) } } }, trpcClient: { gh: { statusGet: { query: vi.fn() } } } }));
 vi.mock('@/lib/attachments/client', () => ({ uploadAttachment: vi.fn() }));
 vi.mock('@/components/system/confirm-dialog', () => ({ useConfirm: () => fixtures.confirm }));
 vi.mock('@/components/ui/switch', () => ({ Switch: () => null }));

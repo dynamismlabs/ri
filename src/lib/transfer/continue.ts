@@ -345,8 +345,8 @@ async function prepareDestination(
   if (!repo || !fs.existsSync(/* turbopackIgnore: true */ repo)) throw new StepFailed(`${workspace.name}'s folder isn't on ${to}.`);
   const before = previousWorktreeOn(execution.id, transfer.toDeviceId);
   const earlier = before && before !== repo ? before : null;
-  const { buildWorktreeLeaf, defaultWorktreeRoot, runWorktreeScript } = await import('@/lib/workspaces/index');
-  const target = earlier ?? path.join(workspace.worktreeRoot ?? defaultWorktreeRoot(workspace.slug), buildWorktreeLeaf(workspace.slug, chatSessionId));
+  const { buildWorktreeLeaf, worktreeRootForAgent, runWorktreeScript } = await import('@/lib/workspaces/index');
+  const target = earlier ?? path.join(worktreeRootForAgent(workspace), buildWorktreeLeaf(workspace.slug, chatSessionId));
   const made = await worktreeAtCheckpoint({ repo, path: target, checkpoint });
   updateTransfer(transfer.id, { targetWorktreePath: made.path });
   const { copyFilesToWorktree } = await import('@/lib/workspaces/files-to-copy');

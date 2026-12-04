@@ -17,6 +17,15 @@ Pick a PR when starting a chat to keep it one click away in the top bar. In **Wo
 
 If a chat mentions `#123`, `PR 123`, `pr #123` or a GitHub PR link, Ri checks whether it names a PR in the agent's repository. A small **Link PR #123** button appears near the top bar. Open it to see the title and repository, then choose **Link PR** or **Dismiss**. It never changes an existing link. Dismissed suggestions stay hidden for that chat's work on this browser. Suggestions use recent messages, so you do not have to search through old history.
 
+## Where worktrees live
+
+A worktree is a full copy of the project, and installing and building in it adds more, so worktrees can take a lot of space. Ri keeps them in its own folder unless you choose another.
+
+- **For every agent on this computer:** set **Worktrees folder** in **Settings**, under **This computer**. A fast external drive works well. Each agent gets its own folder inside it.
+- **For one agent:** set **Worktree root** in the agent's **Setup**, under **Git**. It comes before the folder in Settings.
+
+Chats that already have a worktree keep it where it is. If the folder is on a drive that isn't connected, new chats won't start and say why. Connect the drive or choose another folder.
+
 ## Work in parallel
 
 Ask a chat to start another conversation on the same work. They share the folder, branch and device, and can run at the same time. Your current conversation stays open. Give the new conversation a brief of its own. Its result comes back to the chat that started it.
