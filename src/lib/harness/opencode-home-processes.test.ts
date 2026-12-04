@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { getProvider } from '@agentex/agent';
 import { afterEach, expect, it } from 'vitest';
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
@@ -21,4 +22,54 @@ it('gives separate Homes distinct authenticated OpenCode listeners even for the 
     expect(await team.client.json('/who')).toEqual({ home: 'team' });
     expect((await fetch(team.client.baseUrl + '/who')).status).toBe(401);
   } finally { await personal.retire({ force: true }); personal.release(); if (team) { await team.retire({ force: true }); team.release(); } }
+}, 30_000);
+
+it('discovers Anthropic models when a cold OpenCode server loads integrations after it starts listening', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-opencode-models-'));
+  roots.push(root);
+  const binary = path.join(root, 'opencode');
+  fs.writeFileSync(binary, `#!/usr/bin/env node
+const http = require('node:http');
+const args = process.argv;
+const port = Number(args[args.indexOf('--port') + 1]);
+let integrationReads = 0;
+const server = http.createServer((request, response) => {
+  let payload;
+  switch (request.url) {
+    case '/api/info':
+      payload = { version: '2.4.1' };
+      break;
+    case '/api/integration':
+      integrationReads += 1;
+      payload = { data: [{ id: 'anthropic' }] };
+      break;
+    case '/api/provider':
+      payload = { data: integrationReads < 2 ? [] : [{ id: 'anthropic', name: 'Anthropic' }] };
+      break;
+    case '/api/model':
+      payload = { data: integrationReads < 2 ? [] : [{
+        id: 'claude-opus-5-5', providerID: 'anthropic', type: 'chat', name: 'Claude Opus 5.5',
+      }] };
+      break;
+    default:
+      response.writeHead(404).end();
+      return;
+  }
+  response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+});
+server.listen(port, '127.0.0.1', () => {
+  console.log('opencode server listening on http://127.0.0.1:' + port);
+});
+`, { mode: 0o700 });
+
+  const models = await getProvider('opencode').listModels!({
+    cwd: root,
+    config: { command: binary },
+    cacheTtlMs: 0,
+  });
+  expect(models).toMatchObject([{
+    id: 'anthropic/claude-opus-5-5',
+    provider: 'anthropic',
+    providerName: 'Anthropic',
+  }]);
 }, 30_000);

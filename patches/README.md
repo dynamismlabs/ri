@@ -8,6 +8,8 @@ OpenCode can interpret port 0 as a fixed default. Two ordinary Home processes us
 
 The archived controller-specific password override was removed. Frozen pnpm installs apply the remaining port fix automatically. Remove the patch after upgrading to an agentex release with this fix and repeating the regression.
 
+The patch also waits for OpenCode v2 integrations before reading models from a newly started server. OpenCode can accept requests before loading its providers, and an empty catalog at that point prevents scheduled chats from starting. Model discovery uses Agent Ex's existing integration readiness check on the same server that serves the catalog. The same regression file covers this startup sequence. Remove these hunks when the installed Agent Ex release passes the regression without them.
+
 # macOS signing traversal
 
 `@electron__osx-sign@1.3.3.patch` applies existing signing ignore rules before

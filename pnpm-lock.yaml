@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@agentex/agent@0.0.54': 1b9b18f7716b2a86715384e2826d166dc881e137a282ccfcd3f418c26763876a
+  '@agentex/agent@0.0.54': 39dd8d4dda59deaf5b2b2941f82f35130b32acaa9420e2ca22243b8acb3b2443
   '@electron/osx-sign@1.3.3': 2cc4f7941ab4a08ff612fe02dc5609ccdd892e3400e5c36af1162843ae15e514
   tar@7.5.22: 259b49abf67419de16cf91698e156d2173d0683424325bd2de383f2331cddbab
 
@@ -15,7 +15,7 @@ importers:
     dependencies:
       '@agentex/agent':
         specifier: ^0.0.54
-        version: 0.0.54(patch_hash=1b9b18f7716b2a86715384e2826d166dc881e137a282ccfcd3f418c26763876a)(zod@3.25.76)
+        version: 0.0.54(patch_hash=39dd8d4dda59deaf5b2b2941f82f35130b32acaa9420e2ca22243b8acb3b2443)(zod@3.25.76)
       '@agentex/github':
         specifier: ^0.0.3
         version: 0.0.3
@@ -9958,7 +9958,7 @@ snapshots:
     dependencies:
       zod: 3.25.76
 
-  '@agentex/agent@0.0.54(patch_hash=1b9b18f7716b2a86715384e2826d166dc881e137a282ccfcd3f418c26763876a)(zod@3.25.76)':
+  '@agentex/agent@0.0.54(patch_hash=39dd8d4dda59deaf5b2b2941f82f35130b32acaa9420e2ca22243b8acb3b2443)(zod@3.25.76)':
     dependencies:
       '@agentclientprotocol/sdk': 1.8.0(zod@3.25.76)
     transitivePeerDependencies:
