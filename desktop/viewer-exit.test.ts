@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { awaitExit, exitedWithin, groupRows, processGroup } from './viewer-exit';
+import type { ElectronApplication } from 'playwright-core';
+import { awaitExit, exitedWithin, groupRows, processGroup, viewerExit } from './viewer-exit';
 
 const posix = process.platform !== 'win32';
 const started: ChildProcess[] = [];
@@ -34,10 +35,14 @@ describe('awaitExit', () => {
     expect(child.exitCode).toBe(0);
   });
 
-  it('fails when the app itself is still running, naming its group', async () => {
+  it('fails when the app itself is still running, naming its group and printing its threads', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { child, closed } = leader(0, 60_000);
-    await expect(awaitExit(child, closed, { label: 'menu Quit', timeout: 300, group: () => ['1 1 00:01 Ri'] }))
+    const stacks = vi.fn(() => 'Thread 1 (main): uv_run');
+    await expect(awaitExit(child, closed, { label: 'menu Quit', timeout: 300, group: () => ['1 1 00:01 Ri'], stacks }))
       .rejects.toThrow(/Ri did not exit within 0.3 s of menu Quit\. Its process group:\n1 1 00:01 Ri/);
+    expect(stacks).toHaveBeenCalledWith(child.pid);
+    expect(error).toHaveBeenCalledWith("[viewer-exit] What Ri's threads were doing 0.3 s after menu Quit:\nThread 1 (main): uv_run");
   });
 
   it.skipIf(!posix)('names and ends a helper that holds the output after the app exits', async () => {
@@ -51,5 +56,33 @@ describe('awaitExit', () => {
     expect(processGroup(child.pid!)).toEqual([]);
     expect(warn.mock.calls[0][0]).toMatch(/^::warning::Ri exited after Quit, but 1 helper process\(es\) still held its output/);
     expect(report.lingeringHelpers).toEqual([{ label: 'Quit', processes: [expect.stringContaining('setTimeout')] }]);
+  });
+});
+
+/** Just enough of Playwright's ElectronApplication: its process, and 'close' when its output closes. */
+const electronApp = (child: ChildProcess) => ({ process: () => child, once: (_event: 'close', listener: () => void) => child.once('close', listener) }) as unknown as ElectronApplication;
+const never = () => new Promise<never>(() => {});
+
+describe('viewerExit', () => {
+  it('finishes when the app exits even though the Quit call never answers', async () => {
+    // A Ri that exits mid-call, or stops partway through exiting, may never answer the evaluate that asked.
+    const { child } = leader(0, 200);
+    await viewerExit(electronApp(child), never, { timeout: 10_000 });
+    expect(child.exitCode).toBe(0);
+  });
+
+  it("reports the Quit call's own error at once while the app keeps running", async () => {
+    const { child } = leader(0, 60_000);
+    const started = Date.now();
+    await expect(viewerExit(electronApp(child), () => Promise.reject(new Error('Missing or disabled native command: ri-quit')), { timeout: 20_000 }))
+      .rejects.toThrow('Missing or disabled native command: ri-quit');
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  it('fails within its limits when the app neither answers nor exits', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { child } = leader(0, 60_000);
+    await expect(viewerExit(electronApp(child), never, { label: 'Quit', timeout: 300, group: () => [], stacks: () => 'stuck' }))
+      .rejects.toThrow('Ri did not exit within 0.3 s of Quit.');
   });
 });

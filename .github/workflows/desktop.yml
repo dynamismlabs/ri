@@ -147,7 +147,9 @@ jobs:
       # different platform, which skipped every desktop step after it. A real failure fails all
       # three tries.
       - run: pnpm test --retry=2
-      - run: pnpm desktop:test
+      # The desktop suite's browser tests have the same short waits (a 5 s notification test timed
+      # out on the Intel Mac runner).
+      - run: pnpm desktop:test --retry=2
       - name: Save local-page render checks
         if: always()
         uses: actions/upload-artifact@v4

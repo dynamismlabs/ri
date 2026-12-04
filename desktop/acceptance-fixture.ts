@@ -333,7 +333,7 @@ export class AcceptanceFixture {
   async quit() {
     if (!this.app) return;
     const app = this.app;
-    await viewerExit(app, () => bounded(app.evaluate(({ app }) => app.quit()), 'native viewer quit', 35_000), { label: 'Quit', report: this.report });
+    await viewerExit(app, () => app.evaluate(({ app }) => app.quit()), { label: 'Quit', report: this.report });
     this.app = undefined;
     this.page = undefined;
   }
