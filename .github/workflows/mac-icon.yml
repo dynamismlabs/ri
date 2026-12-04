@@ -1,0 +1,46 @@
+name: Mac icon
+
+# Compiles the Icon Composer file (assets/brand/Ri.icon) into the Mac app's icon
+# and commits the result to the same branch, so changing the icon needs no Xcode.
+# desktop/mac-icon.test.ts fails while the compiled icon is out of date.
+on:
+  push:
+    paths:
+      - 'assets/brand/Ri.icon/**'
+      - 'scripts/compile-mac-icon.mjs'
+      - '.github/workflows/mac-icon.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac-icon-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show the Xcode in use
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcode-select -p
+          xcrun actool --version
+      - name: Compile Ri.icon
+        run: node scripts/compile-mac-icon.mjs --force --previews "$RUNNER_TEMP/mac-icon-previews"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-icon-previews
+          path: ${{ runner.temp }}/mac-icon-previews
+          if-no-files-found: warn
+      - name: Commit the compiled icon
+        if: github.ref_type == 'branch'
+        run: |
+          git add assets/brand/icons/Assets.car assets/brand/icons/icon.icns assets/brand/icons/mac-icon.sha256
+          if git diff --cached --quiet; then echo "The compiled icon is already current."; exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Compile the Mac icon from Ri.icon"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
