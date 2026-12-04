@@ -42,7 +42,7 @@ To change it:
 
 1. Open `assets/brand/Ri.icon` in Icon Composer (`open assets/brand/Ri.icon`). Icon Composer is in Xcode under Open Developer Tool, or a free download from Apple's developer downloads page.
 2. Make the change and save.
-3. Commit and push the branch. The Mac icon workflow (`.github/workflows/mac-icon.yml`) compiles `Ri.icon` on a Mac runner with Xcode and commits `Assets.car`, `icon.icns` and `mac-icon.sha256` back to the branch. Its run keeps PNG previews of every look as an artifact.
+3. Commit and push the branch. The Mac icon workflow (`.github/workflows/mac-icon.yml`) compiles `Ri.icon` on a macOS 26 runner with Xcode, commits `Assets.car`, `icon.icns` and `mac-icon.sha256` back to the branch, and starts Checks on that commit. Its run keeps PNG previews of every look as an artifact. GitHub's macOS 26 runners are sometimes short, and a run that waited too long ends cancelled. Re-run it from the Actions tab (`gh run rerun <id>`).
 
 With Xcode 26 or later installed, `pnpm icon:mac` compiles it locally instead (`--previews <folder>` also exports the previews). `desktop/mac-icon.test.ts` fails while the compiled icon is older than `Ri.icon`, and checks that the compiled icon sits on Apple's grid (an 824px tile on a 1024px canvas).
 
