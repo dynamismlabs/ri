@@ -13,6 +13,9 @@
  *   pnpm icon:mac                      compile if Ri.icon changed
  *   pnpm icon:mac --force              compile anyway
  *   pnpm icon:mac --previews <folder>  also export PNG previews of every look
+ *
+ * actool's output differs byte for byte on every run, so it only runs when Ri.icon
+ * changed. Otherwise every compile would be a new commit.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -57,10 +60,15 @@ function developerDirectory() {
   return null;
 }
 
-function compile(repo, previews) {
+function requireXcode() {
   if (process.platform !== 'darwin') throw new Error('Compiling the Mac icon needs a Mac with Xcode 26 or later. Push the change and the Mac icon workflow compiles it.');
   const developer = developerDirectory();
   if (!developer) throw new Error('Compiling the Mac icon needs Xcode 26 or later (the Command Line Tools alone have no actool). Install Xcode, or push the change and the Mac icon workflow compiles it.');
+  return developer;
+}
+
+function compile(repo) {
+  requireXcode();
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-mac-icon-'));
   try {
     // actool names the icon after its file, so compile a copy named Icon.icon.
@@ -76,14 +84,15 @@ function compile(repo, previews) {
     fs.copyFileSync(path.join(out, 'Assets.car'), path.join(repo, MAC_ICON_CATALOG));
     fs.copyFileSync(path.join(out, `${MAC_ICON_NAME}.icns`), path.join(repo, MAC_ICON_ICNS));
     fs.writeFileSync(path.join(repo, MAC_ICON_STAMP), `${macIconSourceHash(repo)}\n`);
-    if (previews) exportPreviews(developer, source, previews);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 }
 
 /** PNGs of each look, rendered by Icon Composer's own tool. Optional: skipped when it's missing. */
-function exportPreviews(developer, source, folder) {
+function exportPreviews(repo, folder) {
+  const developer = requireXcode();
+  const source = path.join(repo, MAC_ICON_SOURCE);
   const ictool = path.join(path.dirname(developer), 'Applications/Icon Composer.app/Contents/Executables/ictool');
   if (!fs.existsSync(ictool)) return console.warn(`No previews: ${ictool} is missing.`);
   fs.mkdirSync(folder, { recursive: true });
@@ -100,15 +109,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const previews = args.includes('--previews') ? path.resolve(args[args.indexOf('--previews') + 1]) : null;
   const stamp = fs.existsSync(path.join(repo, MAC_ICON_STAMP)) ? fs.readFileSync(path.join(repo, MAC_ICON_STAMP), 'utf8').trim() : '';
   const current = stamp === macIconSourceHash(repo) && fs.existsSync(path.join(repo, MAC_ICON_CATALOG));
-  if (current && !args.includes('--force') && !previews) {
-    console.info('The Mac icon is already compiled from the current Ri.icon.');
-  } else {
-    try {
-      compile(repo, previews);
+  try {
+    if (current && !args.includes('--force')) console.info('The Mac icon is already compiled from the current Ri.icon.');
+    else {
+      compile(repo);
       console.info(`Compiled ${MAC_ICON_SOURCE} into ${MAC_ICON_CATALOG} and ${MAC_ICON_ICNS}.`);
-    } catch (error) {
-      console.error(error.message);
-      process.exitCode = 1;
     }
+    if (previews) exportPreviews(repo, previews);
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
   }
 }
