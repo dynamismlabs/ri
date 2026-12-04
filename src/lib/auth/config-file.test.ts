@@ -94,6 +94,7 @@ describe('readAuthConfig', () => {
       aiReviewEnabled: null,
       appsDir: null,
       appKitCommand: null,
+      worktreesDir: null,
     });
   });
 
@@ -119,6 +120,7 @@ describe('readAuthConfig', () => {
       aiReviewEnabled: null,
       appsDir: null,
       appKitCommand: null,
+      worktreesDir: null,
     });
   });
 });
@@ -172,6 +174,7 @@ describe('writeAuthConfig', () => {
       aiReviewEnabled: null,
       appsDir: null,
       appKitCommand: null,
+      worktreesDir: null,
     });
   });
 
@@ -197,6 +200,7 @@ describe('writeAuthConfig', () => {
       aiReviewEnabled: null,
       appsDir: null,
       appKitCommand: null,
+      worktreesDir: null,
     });
   });
 
