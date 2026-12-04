@@ -205,9 +205,9 @@ if (!headless) {
     files: [...SHELL_ENTRYPOINTS, 'package.json', '!node_modules/**/*'], asar: true,
     npmRebuild: false, nodeGypRebuild: false, forceCodeSigning: signing.notarize,
     protocols: [{ name: 'Ri OAuth callback', schemes: ['ri'] }],
-    // macOS 26 and later show the compiled Icon Composer icon in Assets.car, named by
-    // CFBundleIconName. Older Macs show icon.icns. Both come from assets/brand/Ri.icon
-    // (scripts/compile-mac-icon.mjs), committed compiled so packaging needs no Xcode.
+    // Macs find the icon in Assets.car by CFBundleIconName (Liquid Glass on macOS 26 and
+    // later, flat images before), with icon.icns as the last fallback. Both come from
+    // assets/brand/Ri.icon (scripts/compile-mac-icon.mjs), committed compiled so packaging needs no Xcode.
     mac: { icon: path.join(repo, 'assets/brand/icons/icon.icns'), identity: signing.identity, signIgnore: MAC_SIGN_IGNORE, minimumSystemVersion: MAC_MINIMUM_SYSTEM_VERSION, hardenedRuntime: true,
       // Notarized in afterSign instead (desktop/notarize.mjs), which rides out network drops.
       notarize: false,

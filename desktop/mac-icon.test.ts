@@ -36,20 +36,23 @@ it('names only assets that Ri.icon holds', () => {
   }
 });
 
-it('draws the icon for older Macs on Apple\'s icon grid, so it matches its neighbors in the Dock', async () => {
+// macOS 11 and later read the icon from Assets.car, which holds every size up to 1024px.
+// icon.icns is the last fallback, and actool fills it up to 256px (ic13).
+it('draws the fallback icon on Apple\'s icon grid, so it matches its neighbors in the Dock', async () => {
   const icns = fs.readFileSync(path.join(repo, MAC_ICON_ICNS));
-  const { data, info } = await sharp(icnsImage(icns, 'ic10')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  expect([info.width, info.height, info.channels]).toEqual([1024, 1024, 4]);
-  const alpha = (x: number, y: number) => data[(y * 1024 + x) * 4 + 3];
+  const { data, info } = await sharp(icnsImage(icns, 'ic13')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  expect([info.width, info.height, info.channels]).toEqual([256, 256, 4]);
+  const alpha = (x: number, y: number) => data[(y * 256 + x) * 4 + 3];
 
-  // The tile is 824px square, 100px in from every edge. Its edge is where it turns half
-  // opaque, since the glass rim fades in over a few pixels. Only a faint shadow reaches past it.
-  const tile = { left: 1024, top: 1024, right: -1, bottom: -1 };
-  for (let y = 0; y < 1024; y++) for (let x = 0; x < 1024; x++) {
+  // Apple's grid puts an 824px tile 100px in from each edge of 1024px, so 206px at 25px here.
+  // The edge is where the tile turns half opaque, since its glass rim fades in over a pixel
+  // or two. Only a faint shadow reaches past it.
+  const tile = { left: 256, top: 256, right: -1, bottom: -1 };
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
     if (alpha(x, y) < 128) continue;
     tile.left = Math.min(tile.left, x); tile.right = Math.max(tile.right, x);
     tile.top = Math.min(tile.top, y); tile.bottom = Math.max(tile.bottom, y);
   }
-  expect(tile).toEqual({ left: 100, top: 100, right: 923, bottom: 923 });
-  for (let i = 0; i < 1024; i++) expect([alpha(i, 0), alpha(i, 1023), alpha(0, i), alpha(1023, i)]).toEqual([0, 0, 0, 0]);
+  expect(tile).toEqual({ left: 25, top: 25, right: 230, bottom: 230 });
+  for (let i = 0; i < 256; i++) expect([alpha(i, 0), alpha(i, 255), alpha(0, i), alpha(255, i)]).toEqual([0, 0, 0, 0]);
 });

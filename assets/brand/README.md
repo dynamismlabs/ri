@@ -15,8 +15,8 @@ The mark keeps the original proportions and subtle corner shapes. The square can
 | `public/brand/ri-app-icon-dark.svg` and `.png` | Inverse square master |
 | `public/brand/ri-desktop-icon.svg` and `.png` | Rounded tile with transparent outer margin for the Windows and Linux window icon and notifications |
 | `assets/brand/Ri.icon` | The Mac icon, an Icon Composer file. The source of `Assets.car` and `icon.icns` |
-| `assets/brand/icons/Assets.car` | The compiled Mac icon that macOS 26 and later show, with Liquid Glass and dark, tinted and clear looks |
-| `assets/brand/icons/icon.icns` | The same icon for macOS 13 to 15, compiled from `Ri.icon` |
+| `assets/brand/icons/Assets.car` | The compiled Mac icon. macOS 26 and later draw it with Liquid Glass and dark, tinted and clear looks, and older Macs use its flat images |
+| `assets/brand/icons/icon.icns` | A last fallback for the Mac icon, up to 256px, compiled from `Ri.icon` |
 | `assets/brand/icons/mac-icon.sha256` | A hash of `Ri.icon` as last compiled, so a test notices a stale compile |
 | `assets/brand/icons/icon.ico` | Windows icon with 16, 24, 32, 48, 64, 128 and 256px PNG frames |
 | `assets/brand/icons/icon-*.png` | 16 through 1024px desktop exports, including Linux sizes |
@@ -44,7 +44,7 @@ To change it:
 2. Make the change and save.
 3. Commit and push the branch. The Mac icon workflow (`.github/workflows/mac-icon.yml`) compiles `Ri.icon` on a Mac runner with Xcode and commits `Assets.car`, `icon.icns` and `mac-icon.sha256` back to the branch. Its run keeps PNG previews of every look as an artifact.
 
-With Xcode 26 or later installed, `pnpm icon:mac` compiles it locally instead (`--previews <folder>` also exports the previews). `desktop/mac-icon.test.ts` fails while the compiled icon is older than `Ri.icon`, and checks that `icon.icns` sits on Apple's grid (an 824px tile on a 1024px canvas).
+With Xcode 26 or later installed, `pnpm icon:mac` compiles it locally instead (`--previews <folder>` also exports the previews). `desktop/mac-icon.test.ts` fails while the compiled icon is older than `Ri.icon`, and checks that the compiled icon sits on Apple's grid (an 824px tile on a 1024px canvas).
 
 The app never sets its Dock icon at runtime. A picture set that way skips macOS's own drawing and comes out bigger than its neighbors.
 

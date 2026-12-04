@@ -1,9 +1,10 @@
 /**
  * Compile the Mac app icon from its Icon Composer file, assets/brand/Ri.icon.
  *
- * Writes assets/brand/icons/Assets.car (the icon macOS 26 and later show, with
- * Liquid Glass and the dark, tinted and clear looks) and icon.icns (the same icon
- * for older Macs), then records a hash of Ri.icon in mac-icon.sha256 so
+ * Writes assets/brand/icons/Assets.car, where every Mac since macOS 11 finds the
+ * icon (macOS 26 and later draw it with Liquid Glass and the dark, tinted and clear
+ * looks, older Macs use the flat images in it, up to 1024px), and icon.icns, a last
+ * fallback up to 256px. Then records a hash of Ri.icon in mac-icon.sha256 so
  * desktop/mac-icon.test.ts can tell when the compiled icon is out of date.
  *
  * Needs Xcode 26 or later. Without it, push the change instead: the Mac icon
@@ -26,8 +27,8 @@ export const MAC_ICON_ICNS = 'assets/brand/icons/icon.icns';
 export const MAC_ICON_STAMP = 'assets/brand/icons/mac-icon.sha256';
 /** The icon's name inside Assets.car, which the app's CFBundleIconName points at. */
 export const MAC_ICON_NAME = 'Icon';
-/** The oldest macOS Ri runs on (MAC_MINIMUM_SYSTEM_VERSION, which a test holds this to).
- * Given it, actool fills icon.icns with every size up to 1024px for Macs before 26. */
+/** The oldest macOS Ri runs on (MAC_MINIMUM_SYSTEM_VERSION, which a test holds this to),
+ * so actool builds Assets.car for it. */
 export const MAC_ICON_MINIMUM_MACOS = '13.5';
 
 function files(folder, base = folder) {
