@@ -12,6 +12,7 @@ import { installationEnvironment, localInstallation } from './installation';
 import { ensureService, serviceStatus, stopService } from '../src/lib/service/client';
 import { installedRuntime } from '../src/lib/service/runtime';
 import { desktopPackageLayout } from './package-layout';
+import { viewerExit } from './viewer-exit';
 import { assertLocalIsolation, assertSameNativeWindow, localPage, relayDesktopOutput, settledWindowSnapshot, viewerPage } from './acceptance-surfaces';
 import { serviceEvidence } from './acceptance-fixture';
 
@@ -35,7 +36,7 @@ function select(environment: NodeJS.ProcessEnv) { for (const name of ['RI_DB_PAT
 async function close() {
   if (!instance) return;
   const current = instance; instance = undefined;
-  await Promise.all([current.waitForEvent('close', { timeout: 30_000 }), current.evaluate(({ app }) => app.quit())]);
+  await viewerExit(current, () => current.evaluate(({ app }) => app.quit()));
 }
 async function openRecovery() {
   await instance!.evaluate(({ Menu, BrowserWindow }) => {

@@ -14,6 +14,7 @@ import { waitForHome } from './first-run';
 import { generateCaPair, generateLeafPair } from '../src/lib/config/tls-x509';
 import { bundledCliCommand, demoEnvironment } from './config';
 import { mockMcp } from './mock-mcp';
+import { viewerExit } from './viewer-exit';
 import { installTerminalCommand, removeTerminalCommand } from './cli-install';
 import { isProcessAlive, readServerRuntime } from '../src/lib/server-runtime/record';
 import { stopService } from '../src/lib/service/client';
@@ -45,10 +46,7 @@ async function quitDesktop(instance: ElectronApplication) {
   // Playwright's app.close() begins closing the browser context before our
   // asynchronous save handshake. Simulate the real native Quit command while
   // keeping the renderer and inspector alive until Ri finishes the handshake.
-  await Promise.all([
-    instance.waitForEvent('close', { timeout: 30_000 }),
-    instance.evaluate(({ app }) => { app.quit(); }),
-  ]);
+  await viewerExit(instance, () => instance.evaluate(({ app }) => { app.quit(); }));
 }
 
 function portIsClosed(port: number) {

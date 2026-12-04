@@ -13,6 +13,7 @@ import { serviceStatus } from '../src/lib/service/client';
 import { acceptance, api, assertNoAlertsWithoutSignature, bounded, eventually, needsSignedBuild } from './acceptance-fixture';
 import { clickClosingPage, localPage, nativeWindowSnapshot } from './acceptance-surfaces';
 import { noteTitleField } from './renderer-locators';
+import { viewerExit } from './viewer-exit';
 
 interface PresentationState {
   shown: { notification: Notification; hidden: boolean }[];
@@ -221,7 +222,7 @@ void acceptance('background-smoke', async fixture => {
 
     await page.screenshot({ path: path.join(fixture.base, 'background-before-quit.png') });
     const finalTitle = 'Explicit Quit saved this final note'; await title.fill(finalTitle);
-    await bounded(Promise.all([app.waitForEvent('close', { timeout: 30_000 }), menu('ri-quit')]), 'explicit menu Quit', 35_000);
+    await viewerExit(app, () => menu('ri-quit'), { label: 'explicit menu Quit', report: fixture.report });
     fixture.app = undefined; fixture.page = undefined;
     assert.equal(readNote().title, finalTitle);
     const afterQuit = await serviceStatus(); assert.equal(afterQuit?.phase, 'running'); assert.equal(afterQuit?.runId, initialService!.runId);

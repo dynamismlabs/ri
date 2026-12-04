@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { desktopPackageLayout } from './package-layout';
+import { viewerExit } from './viewer-exit';
 import { execFileSync } from 'node:child_process';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
 import { waitForHome } from './first-run';
@@ -45,7 +46,7 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function closeGui() {
   if (!instance) return;
   const current = instance; instance = undefined;
-  await Promise.all([current.waitForEvent('close', { timeout: 30_000 }), current.evaluate(({ app }) => { app.quit(); })]);
+  await viewerExit(current, () => current.evaluate(({ app }) => { app.quit(); }));
 }
 function cliRequest(...args: string[]): ManagedSpeechStatus {
   return JSON.parse(execFileSync(bundledNode, [cli, 'voice', 'managed', ...args], { cwd: base, env, encoding: 'utf8', timeout: 45_000 }));

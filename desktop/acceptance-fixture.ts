@@ -14,6 +14,7 @@ import { serviceStatus, stopService } from '../src/lib/service/client';
 import { HOTKEYS, type Hotkey } from '../src/constants/commands';
 import { desktopNeedsSignedBuild, type DesktopNotificationStatus } from '../src/lib/notifications/desktop-contract';
 import { relayDesktopOutput, viewerPage } from './acceptance-surfaces';
+import { viewerExit } from './viewer-exit';
 import { FIRST_START_MS } from './first-run';
 import { CAPTURE_DRAFT_PREFIX } from '../src/lib/client/capture-storage';
 import { servicePaths } from '../src/lib/service/paths';
@@ -332,7 +333,7 @@ export class AcceptanceFixture {
   async quit() {
     if (!this.app) return;
     const app = this.app;
-    await bounded(Promise.all([app.waitForEvent('close', { timeout: 30_000 }), app.evaluate(({ app }) => app.quit())]), 'native viewer quit', 35_000);
+    await viewerExit(app, () => bounded(app.evaluate(({ app }) => app.quit()), 'native viewer quit', 35_000), { label: 'Quit', report: this.report });
     this.app = undefined;
     this.page = undefined;
   }
