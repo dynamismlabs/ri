@@ -24,7 +24,7 @@ export function MobileTopBar({ onSearch = () => document.dispatchEvent(new Custo
     // floor at 0.75rem so non-PWA browsers — which evaluate env() to 0 —
     // don't render the bar flush against the viewport edge.
     <header
-      className="flex-shrink-0 px-3 pb-2 bg-background flex items-center gap-2"
+      className="flex-shrink-0 touch-none px-3 pb-2 bg-background flex items-center gap-2"
       style={{ paddingTop: 'max(env(safe-area-inset-top), 0.75rem)' }}
     >
       {/* My Ri and its teams, once one is connected (docs/homes-spec.md §3.2). */}

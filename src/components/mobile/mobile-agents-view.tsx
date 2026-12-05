@@ -77,7 +77,7 @@ export function MobileAgentsView() {
   // No agents, nothing to sort: just the way to add one.
   if (!isLoading && (workspaces?.length ?? 0) === 0) {
     return (
-      <div className="flex flex-col h-full overflow-y-auto">
+      <div className="flex flex-col h-full overflow-y-auto overscroll-y-contain">
         <EmptyWorkspaces onCreate={canConfigure ? () => setCreateWsOpen(true) : undefined} />
         {createModal}
       </div>
@@ -85,8 +85,8 @@ export function MobileAgentsView() {
   }
 
   return (
-    <ChatLenses value={lens} onChange={setLens} className="flex h-full min-h-0 flex-col">
-      <div className="flex-shrink-0 px-3 pb-2">
+    <ChatLenses value={lens} onChange={setLens} className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex-shrink-0 touch-pan-x px-3 pb-2">
         <ChatLensBar<PhoneChatLens>
           size="touch"
           label="Show chats"
@@ -97,13 +97,13 @@ export function MobileAgentsView() {
           ]}
         />
       </div>
-      <ChatLensPanel value="unread" className="flex-1 min-h-0 overflow-y-auto">
+      <ChatLensPanel value="unread" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
         <UnreadLens work={work} />
       </ChatLensPanel>
-      <ChatLensPanel value="working" className="flex-1 min-h-0 overflow-y-auto">
+      <ChatLensPanel value="working" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
         <WorkingLens work={work} />
       </ChatLensPanel>
-      <ChatLensPanel value="agents" className="flex-1 min-h-0 overflow-y-auto">
+      <ChatLensPanel value="agents" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
         <div className="px-3 pb-24 space-y-1">
           {isLoading && (
             <div className="px-3 py-3 text-[12px] italic text-muted-foreground/60">

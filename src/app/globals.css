@@ -241,6 +241,21 @@ html[data-ri-desktop='darwin'] [data-slot='sheet-content']:is([data-side='left']
   }
 }
 
+/* The dashboard shell owns the viewport: lock document scroll and rubber-band
+   overscroll so dragging top/bottom chrome on a phone cannot scroll the whole
+   page. Standalone pages (/runs, /results, /triggers, /pair) do not mount
+   HomeShell and keep normal document scrolling. */
+html:has([data-slot='home-shell']) {
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html:has([data-slot='home-shell']) body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 /* Dashboard-specific utilities */
 @keyframes pulse-slow {
   0%, 100% { opacity: 1; transform: scale(1); }
