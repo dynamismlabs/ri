@@ -65,6 +65,8 @@ A source checkout updates only when you ask. Running `pnpm dev` does not downloa
 
 To build and install releases from your checkout, run `ri update --from <folder>`. After that, `ri update` builds the newest committed version of `main`, from your checkout or its remote. It leaves uncommitted changes alone and waits for running chats before switching.
 
+Each build uses the version of Node the checkout names, whatever version your terminal runs. When that version isn't the one running `ri`, the first build downloads it from nodejs.org, checks it against the published checksums and keeps it for the builds after.
+
 To return to published releases, run `ri update --from published`. Automatic updates then follow the setting in **Settings**, under **Updates**.
 
 If this computer has only ever used a source build, install a published release first to configure its release feed.
