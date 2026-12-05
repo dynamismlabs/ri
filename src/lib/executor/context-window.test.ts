@@ -36,6 +36,8 @@ describe('prettifyModelId', () => {
   });
 
   it('renders Antigravity Gemini slugs the way `agy models` names them', () => {
+    expect(prettifyModelId('gemini-4-neon')).toBe('Gemini 4 Neon');
+    expect(prettifyModelId('gemini-4-neon-xhigh')).toBe('Gemini 4 Neon (XHigh)');
     expect(prettifyModelId('gemini-3.1-pro-high')).toBe('Gemini 3.1 Pro (High)');
     expect(prettifyModelId('gemini-3.8-flash-medium')).toBe('Gemini 3.8 Flash (Medium)');
     expect(prettifyModelId('gemini-3.6-flash-low')).toBe('Gemini 3.6 Flash (Low)');

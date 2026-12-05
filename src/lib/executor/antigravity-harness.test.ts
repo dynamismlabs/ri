@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAuthCache } from '@agentex/agent';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
-import { installMockAgy, MOCK_AGY_MODELS, type MockAgy } from '@/test/fixtures/mock-agy';
+import { installMockAgy, MOCK_AGY_GROUPED_MODELS, type MockAgy } from '@/test/fixtures/mock-agy';
 import { clearHarnessRuntimeCache, getHarnessRuntime, resolveHarnessAuth } from '@/lib/harness/runtime';
 import { clearHarnessModelCache, getHarnessModels } from '@/lib/harness/model-discovery';
 import { resumeCommandForHarness } from '@/lib/harness/registry';
@@ -20,7 +20,9 @@ import { resumeCommandForHarness } from '@/lib/harness/registry';
 // CLAUDE.md pointer. Nothing about that is under test here.
 vi.mock('@/lib/coordinator/claude-agents-md', () => ({ shouldWriteClaudeMdPointer: async () => false }));
 
-const MODEL = MOCK_AGY_MODELS[1].id;
+const MODEL = MOCK_AGY_GROUPED_MODELS[0].id;
+const ALT_MODEL = MOCK_AGY_GROUPED_MODELS[1].id;
+const ORCHESTRATOR = MOCK_AGY_GROUPED_MODELS[2].id;
 
 let home: TestHome;
 let agy: MockAgy;
@@ -56,14 +58,14 @@ function flagValue(argv: string[], flag: string): string | undefined {
   return index >= 0 ? argv[index + 1] : undefined;
 }
 
-async function chat(input: { permissionMode?: 'auto_all' | 'plan'; effort?: 'low' | 'medium' | 'high' | 'max'; workspaceId?: string } = {}) {
+async function chat(input: { permissionMode?: 'auto_all' | 'plan'; model?: string; effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null; workspaceId?: string } = {}) {
   const q = await import('@/lib/db/queries');
   return q.createChatSession({
     type: 'coordinator',
     harness: 'antigravity',
     status: 'active',
-    model: MODEL,
-    effort: input.effort ?? 'high',
+    model: input.model ?? MODEL,
+    effort: input.effort === undefined ? 'high' : input.effort,
     permissionMode: input.permissionMode ?? 'auto_all',
     ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
   });
@@ -98,12 +100,14 @@ describe('Antigravity runtime and catalog', () => {
     });
   });
 
-  it('lists the models `agy models` reports', async () => {
+  it('lists grouped models and per-model efforts from `agy models`', async () => {
     const response = await getHarnessModels('antigravity', { refresh: true });
     expect(response.source).toBe('provider');
-    expect(response.models.map((model) => [model.id, model.label])).toEqual(
-      MOCK_AGY_MODELS.map((model) => [model.id, model.name]),
-    );
+    expect(response.models.map((model) => ({
+      id: model.id,
+      name: model.label,
+      ...(model.supportedEfforts ? { supportedEfforts: model.supportedEfforts } : {}),
+    }))).toEqual(MOCK_AGY_GROUPED_MODELS);
   });
 
   it('reads a signed-in CLI as a subscription and a signed-out one as nothing', async () => {
@@ -170,16 +174,79 @@ describe('Antigravity chats through the real runner', () => {
     expect(q.listChatEvents(session.id).some((event) => event.content?.endsWith('third'))).toBe(true);
   });
 
-  it('runs plan mode read-only, without skipping permissions', async () => {
-    const session = await chat({ permissionMode: 'plan', effort: 'max' });
+  it('runs plan mode read-only with xhigh effort, without skipping permissions', async () => {
+    const session = await chat({ permissionMode: 'plan', effort: 'xhigh' });
     const { dispatch } = await import('@/lib/executor/adapter');
 
     await dispatch(session.id, 'plan it');
 
     const [argv] = agy.sessionSpawns();
     expect(flagValue(argv!, '--mode')).toBe('plan');
-    expect(flagValue(argv!, '--effort')).toBe('max');
+    expect(flagValue(argv!, '--model')).toBe(MODEL);
+    expect(flagValue(argv!, '--effort')).toBe('xhigh');
     expect(argv).not.toContain('--dangerously-skip-permissions');
+  });
+
+  it('omits --effort on non-effort models like Orchestrator and clears stale saved effort', async () => {
+    const session = await chat({ model: ORCHESTRATOR, effort: 'medium' });
+    const { dispatch } = await import('@/lib/executor/adapter');
+    const q = await import('@/lib/db/queries');
+
+    await dispatch(session.id, 'coordinate');
+
+    const [argv] = agy.sessionSpawns();
+    expect(flagValue(argv!, '--model')).toBe(ORCHESTRATOR);
+    expect(argv).not.toContain('--effort');
+    expect(q.getChatSession(session.id)?.effort).toBeNull();
+  });
+
+  it('migrates a legacy suffixed Antigravity chat on reopen while preserving its encoded effort', async () => {
+    const session = await chat({ model: 'gemini-4-hydrogen-high', effort: null });
+    const { dispatch } = await import('@/lib/executor/adapter');
+    const q = await import('@/lib/db/queries');
+
+    await dispatch(session.id, 'continue legacy chat');
+
+    const [argv] = agy.sessionSpawns();
+    expect(flagValue(argv!, '--model')).toBe('gemini-4-hydrogen');
+    expect(flagValue(argv!, '--effort')).toBe('high');
+    expect(q.getChatSession(session.id)).toMatchObject({
+      model: 'gemini-4-hydrogen',
+      effort: 'high',
+    });
+  });
+
+  it('migrates legacy suffixed Antigravity settings and home defaults when loading models', async () => {
+    const q = await import('@/lib/db/queries');
+    q.upsertHarnessSettings({
+      harness: 'antigravity',
+      enabledModels: ['gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-hydrogen-high', ORCHESTRATOR],
+      customModels: ['qwen-max'],
+      defaultModel: 'gemini-4-hydrogen-high',
+      defaultVariant: null,
+      defaultEffort: null,
+      defaultServiceTier: null,
+      catalogRefreshedAt: null,
+    });
+    q.setHomeDefaultSelection({
+      harness: 'antigravity',
+      model: 'gemini-4-neon-xhigh',
+      variant: null,
+      effort: null,
+    });
+
+    const { GET } = await import('@/app/api/harness/models/route');
+    const res = await GET(new Request('http://localhost/api/harness/models?provider=antigravity&scope=catalog'));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.enabledModelIds).toEqual(['gemini-4-neon', 'gemini-4-hydrogen', ORCHESTRATOR]);
+    expect(body.defaultModel).toBe('gemini-4-hydrogen');
+    expect(body.defaultEffort).toBe('high');
+    expect(q.getUserState()).toMatchObject({
+      defaultHarness: 'antigravity',
+      defaultModel: 'gemini-4-neon',
+      defaultEffort: 'xhigh',
+    });
   });
 
   it("gives an agent's main chat its brief ahead of the first message, and writes nothing into its folder", async () => {
@@ -345,14 +412,14 @@ describe('fresh-chat switches keep permissions', () => {
 
   it.each(surfaces)('keeps Antigravity plan mode during model and effort changes in %s chats', async (surface) => {
     const { q, session, post } = await seedSwitch(surface, 'antigravity', 'plan', 'auto_all');
-    const modelResponse = await post({ model: MOCK_AGY_MODELS[0].id });
+    const modelResponse = await post({ model: ALT_MODEL });
     expect(modelResponse.status).toBe(200);
     const modelChat = (await modelResponse.json()).session;
-    expect(modelChat).toMatchObject({ permissionMode: 'plan', prePlanMode: 'auto_all' });
-    const effortResponse = await post({ effort: 'max' });
+    expect(modelChat).toMatchObject({ permissionMode: 'plan', prePlanMode: 'auto_all', model: ALT_MODEL });
+    const effortResponse = await post({ effort: 'xhigh' });
     expect(effortResponse.status).toBe(200);
     const effortChat = (await effortResponse.json()).session;
-    expect(effortChat).toMatchObject({ permissionMode: 'plan', prePlanMode: 'auto_all', effort: 'max' });
+    expect(effortChat).toMatchObject({ permissionMode: 'plan', prePlanMode: 'auto_all', effort: 'xhigh' });
     expect(effortChat.id).not.toBe(session.id);
     expect(q.getChatSession(effortChat.id)?.permissionMode).toBe('plan');
   });

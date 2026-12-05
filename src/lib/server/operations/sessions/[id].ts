@@ -16,7 +16,7 @@ import {
 import * as executor from '@/lib/executor/adapter';
 import { supportedPermissionModes } from '@/lib/executor/permission-map';
 import { getHarnessModelCatalog } from '@/lib/harness/model-discovery';
-import { explicitHarnessSelection } from '@/lib/harness/options';
+import { explicitHarnessSelection, resolveLegacyAntigravityModel } from '@/lib/harness/options';
 import { assertServiceTier, serviceTierForModel } from '@/lib/harness/service-tiers';
 import { getHarnessRuntime } from '@/lib/harness/runtime';
 import { reply, type OperationContext } from '@/lib/server/operation';
@@ -162,7 +162,21 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
         getHarnessModelCatalog(providerId, { cwd: executor.resolveCwd(existing) ?? getAppRoot() }),
         getHarnessRuntime(providerId, { cwd: executor.resolveCwd(existing) ?? getAppRoot() }),
       ]);
-      const requestedModel = 'model' in body ? body.model?.trim() : existing.model;
+      let requestedModel = 'model' in body ? body.model?.trim() : existing.model;
+      let requestedEffort = 'effort' in body ? body.effort : existing.effort;
+      if ('effort' in body && (!requestedEffort || !EFFORT_LEVELS.includes(requestedEffort))) {
+        return reply(
+          { error: `Invalid effort. Expected one of ${EFFORT_LEVELS.join(', ')}.` },
+          { status: 400 },
+        );
+      }
+      if (providerId === 'antigravity' && requestedModel) {
+        const legacy = resolveLegacyAntigravityModel(requestedModel, requestedEffort, catalog);
+        if (legacy) {
+          requestedModel = legacy.model;
+          if (!('effort' in body)) requestedEffort = legacy.effort;
+        }
+      }
       if ('model' in body && (!requestedModel || !catalog.some((model) => model.id === requestedModel))) {
         return reply(
           { error: `Invalid model for ${providerId}. Pick a model from that provider's catalog.` },
@@ -173,13 +187,6 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
       const requestedVariant = 'modelVariant' in body
         ? (typeof body.modelVariant === 'string' ? body.modelVariant.trim() || null : null)
         : existing.modelVariant;
-      const requestedEffort = 'effort' in body ? body.effort : existing.effort;
-      if ('effort' in body && (!requestedEffort || !EFFORT_LEVELS.includes(requestedEffort))) {
-        return reply(
-          { error: `Invalid effort. Expected one of ${EFFORT_LEVELS.join(', ')}.` },
-          { status: 400 },
-        );
-      }
 
       nextSelection = explicitHarnessSelection(
         providerId,

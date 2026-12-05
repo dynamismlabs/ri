@@ -13,6 +13,7 @@ import {
   effortOptionsForModel,
   harnessSupportsEffort,
   normalizeCustomModelId,
+  resolveLegacyAntigravityModel,
   reconcileEnabledModels,
   type ModelOption,
 } from './options';
@@ -173,61 +174,89 @@ describe('agent effort options', () => {
 
 describe('Antigravity selection', () => {
   const catalog: ModelOption[] = [
-    { id: 'gemini-3.8-flash-medium', label: 'Gemini 3.8 Flash (Medium)' },
-    { id: 'gemini-3.1-pro-high', label: 'Gemini 3.1 Pro (High)' },
+    { id: 'gemini-4-neon', label: 'Gemini 4 Neon', supportedEfforts: ['low', 'medium', 'high', 'xhigh'] },
+    { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', supportedEfforts: ['low', 'medium', 'high'] },
+    { id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' },
   ];
 
-  it('offers exactly the four levels `agy --effort` takes, labelled as Ri labels them', () => {
-    expect(effortOptionsForModel('antigravity', null).map((option) => [option.id, option.label])).toEqual([
+  it('offers only the per-model efforts discovery reports, and none for non-effort models', () => {
+    expect(effortOptionsForModel('antigravity', null)).toEqual([]);
+    expect(effortOptionsForModel('antigravity', catalog[0]!).map((option) => [option.id, option.label])).toEqual([
       ['low', 'Low'],
       ['medium', 'Medium'],
       ['high', 'High'],
-      ['max', 'Max'],
+      ['xhigh', 'Extra high'],
     ]);
-    // A discovered model carries no effort metadata, so the same four apply.
     expect(effortOptionsForModel('antigravity', catalog[1]!).map((option) => option.id)).toEqual([
-      'low', 'medium', 'high', 'max',
+      'low', 'medium', 'high',
     ]);
+    expect(effortOptionsForModel('antigravity', catalog[2]!)).toEqual([]);
   });
 
-  it('keeps a supported effort and resolves an unsupported one to medium', () => {
-    expect(explicitHarnessSelection('antigravity', { model: 'gemini-3.1-pro-high', effort: 'max' }, catalog))
-      .toEqual({ serviceTier: null, providerId: 'antigravity', model: 'gemini-3.1-pro-high', variant: null, effort: 'max' });
-    // `xhigh` and `ultra` belong to Claude and Codex. Carried over, they fall
-    // back rather than reaching `agy` as a value it would reject.
-    expect(explicitHarnessSelection('antigravity', { model: 'gemini-3.1-pro-high', effort: 'xhigh' }, catalog).effort)
+  it('keeps supported efforts including xhigh, clears effort on non-effort models, and falls back to medium when unsupported', () => {
+    expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-neon', effort: 'xhigh' }, catalog))
+      .toEqual({ serviceTier: null, providerId: 'antigravity', model: 'gemini-4-neon', variant: null, effort: 'xhigh' });
+    expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-carbon', effort: 'xhigh' }, catalog).effort)
       .toBe('medium');
-    expect(explicitHarnessSelection('antigravity', { model: 'gemini-3.1-pro-high', effort: 'ultra' }, catalog).effort)
+    expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-neon', effort: 'ultra' }, catalog).effort)
       .toBe('medium');
-    expect(explicitHarnessSelection('antigravity', { model: 'gemini-3.1-pro-high' }, catalog).effort).toBe('medium');
+    expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-neon' }, catalog).effort).toBe('medium');
+    expect(explicitHarnessSelection('antigravity', { model: 'gemini-pro-orchestrator-neon', effort: 'high' }, catalog))
+      .toEqual({ serviceTier: null, providerId: 'antigravity', model: 'gemini-pro-orchestrator-neon', variant: null, effort: null });
   });
 
-  it('ships no bundled models and preserves a live-validated slug at the DB boundary', () => {
+  it('ships no bundled models and preserves a live-validated model and effort (including xhigh) at the DB boundary', () => {
     expect(MODEL_OPTIONS.antigravity).toEqual([]);
     expect(discoversModelsOnly('antigravity')).toBe(true);
     expect(discoversModelsOnly('cursor')).toBe(true);
     expect(discoversModelsOnly('opencode')).toBe(true);
     expect(discoversModelsOnly('claude')).toBe(false);
     expect(discoversModelsOnly('codex')).toBe(false);
-    expect(explicitHarnessSelection('antigravity', { model: 'gemini-3.8-flash-medium', effort: 'high' })).toEqual({
+    expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-neon', effort: 'xhigh' })).toEqual({
       serviceTier: null, providerId: 'antigravity',
-      model: 'gemini-3.8-flash-medium',
+      model: 'gemini-4-neon',
       variant: null,
-      effort: 'high',
+      effort: 'xhigh',
+    });
+    expect(explicitHarnessSelection('antigravity', { model: 'gemini-pro-orchestrator-neon' })).toEqual({
+      serviceTier: null, providerId: 'antigravity',
+      model: 'gemini-pro-orchestrator-neon',
+      variant: null,
+      effort: null,
     });
   });
 
+  it('migrates legacy effort-suffixed Antigravity slugs against the live catalog while preserving encoded effort and custom ids', () => {
+    const withCustom: ModelOption[] = [...catalog, { id: 'qwen-max', label: 'Qwen Max', custom: true }];
+    // Encoded effort is preserved when no separate effort was saved.
+    expect(resolveLegacyAntigravityModel('gemini-4-neon-xhigh', null, withCustom))
+      .toEqual({ model: 'gemini-4-neon', effort: 'xhigh', migrated: true });
+    expect(resolveLegacyAntigravityModel('gemini-4-carbon-high', null, withCustom))
+      .toEqual({ model: 'gemini-4-carbon', effort: 'high', migrated: true });
+    // Supported explicit effort wins; unsupported saved effort falls back to encoded effort.
+    expect(resolveLegacyAntigravityModel('gemini-4-neon-high', 'xhigh', withCustom))
+      .toEqual({ model: 'gemini-4-neon', effort: 'xhigh', migrated: true });
+    expect(resolveLegacyAntigravityModel('gemini-4-neon-high', 'max', withCustom))
+      .toEqual({ model: 'gemini-4-neon', effort: 'high', migrated: true });
+    // Unlisted effort on Carbon does not silently rewrite to Carbon.
+    expect(resolveLegacyAntigravityModel('gemini-4-carbon-xhigh', 'high', withCustom)).toBeNull();
+    // Custom or exact catalog ids are never rewritten.
+    expect(resolveLegacyAntigravityModel('qwen-max', 'high', withCustom)).toBeNull();
+    expect(resolveLegacyAntigravityModel('gemini-4-neon', 'high', withCustom)).toBeNull();
+    expect(resolveLegacyAntigravityModel('gemini-pro-orchestrator-neon', null, withCustom)).toBeNull();
+  });
+
   it('never carries another harness model across, and never invents one', () => {
-    expect(explicitModelForProvider('antigravity', 'opus', catalog).id).toBe('gemini-3.8-flash-medium');
-    expect(explicitModelForProvider('antigravity', 'gpt-5.5', catalog).id).toBe('gemini-3.8-flash-medium');
+    expect(explicitModelForProvider('antigravity', 'opus', catalog).id).toBe('gemini-4-neon');
+    expect(explicitModelForProvider('antigravity', 'gpt-5.5', catalog).id).toBe('gemini-4-neon');
     // No catalog and no model: nothing to fall back on, so nothing is chosen.
     expect(explicitModelForProvider('antigravity', null).id).toBe('');
   });
 
   it('has nothing to reconcile into an allowlist', () => {
     expect(curatedDefaultModelIds('antigravity')).toEqual([]);
-    expect(reconcileEnabledModels('antigravity', ['gemini-3.1-pro-high'], null)).toEqual({
-      enabledModels: ['gemini-3.1-pro-high'],
+    expect(reconcileEnabledModels('antigravity', ['gemini-4-neon'], null)).toEqual({
+      enabledModels: ['gemini-4-neon'],
       knownModels: [],
       changed: true,
     });

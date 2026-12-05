@@ -1,7 +1,8 @@
 import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 import { getAppRoot } from '@/lib/config/paths';
 import { ensureHarnessSettings } from '@/lib/db/queries';
-import { getHarnessModelCatalog } from '@/lib/harness/model-discovery';
+import { getHarnessModelCatalog, migrateLegacyAntigravitySettings } from '@/lib/harness/model-discovery';
+import { effortOptionsForModel } from '@/lib/harness/options';
 import { runtimeContextForHarness } from '@/lib/harness/runtime';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { clearAuthCache, getProvider } from '@agentex/agent';
@@ -26,8 +27,10 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Ope
 
     const provider = getProvider(harness);
     const cwd = getAppRoot();
-    const settings = ensureHarnessSettings(harness);
     const catalog = await getHarnessModelCatalog(harness, { cwd, refresh: true });
+    const settings = harness === 'antigravity'
+      ? migrateLegacyAntigravitySettings(catalog)
+      : ensureHarnessSettings(harness);
     const model = (settings.defaultModel && catalog.some((entry) => entry.id === settings.defaultModel)
       ? settings.defaultModel
       : null)
@@ -36,7 +39,9 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Ope
     if (!model) {
       return reply({ error: 'Select at least one model before verifying this harness' }, { status: 409 });
     }
+    const selectedModel = catalog.find((entry) => entry.id === model) ?? null;
     const usesDefaultTuning = model === settings.defaultModel;
+    const effortSupported = effortOptionsForModel(harness, selectedModel).some((option) => option.id === settings.defaultEffort);
     const runtime = await runtimeContextForHarness(harness, { cwd, refresh: true });
     const start = Date.now();
     const result = await provider.execute({
@@ -48,7 +53,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Ope
         ...runtime.config,
         model,
         ...(usesDefaultTuning && settings.defaultVariant ? { modelVariant: settings.defaultVariant } : {}),
-        ...(usesDefaultTuning && settings.defaultEffort ? { effort: settings.defaultEffort } : {}),
+        ...(usesDefaultTuning && settings.defaultEffort && effortSupported ? { effort: settings.defaultEffort } : {}),
         timeoutSec: 20,
         maxTurns: 1,
       },
