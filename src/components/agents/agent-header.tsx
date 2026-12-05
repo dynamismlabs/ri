@@ -51,7 +51,7 @@ export function AgentHeader({
   const archived = workspace.status === 'archived';
 
   return (
-    <header className="@container flex-shrink-0 border-b border-border min-w-0">
+    <header className="@container flex-shrink-0 touch-pan-x border-b border-border min-w-0">
       <div className="flex items-center gap-3 px-4 py-2 min-w-0">
         {onBack && (
           <IconButton onClick={onBack} label="Back" variant="ghost" size="sm" className="-ml-2">
