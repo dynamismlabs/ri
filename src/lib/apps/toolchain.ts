@@ -7,7 +7,7 @@
  *   exists after Ri updates and prunes old releases, running or stopped.
  * - **pnpm** is carried in `@ri/app-toolchain`, at the version the carried kit writes into every
  *   app's `packageManager`, so pnpm never has to fetch another one. It lives in that package rather
- *   than in Ri's own dependencies, so Ri's own scripts keep the developer's pnpm.
+ *   than in Ri's own dependencies, so Ri builds with its separate repository pin.
  * - **The kit** is a pinned copy in `@ri/app-toolchain` (`scripts/pin-app-kit.ts`). It runs
  *   `create` for New app. Inside an app, Ri runs the app's own copy of the kit, the version the
  *   app was built with. The app kit command setting is a developer override for a kit checkout.
@@ -108,7 +108,11 @@ export function kitCommandName(pkg: { name?: string; bin?: string | Record<strin
 
 function carriedKit(toolchain: string): CarriedKit | null {
   try {
-    const manifest = dependencyManifest(toolchain, 'kit');
+    const { dependencies = {} } = readJson(toolchain) as { dependencies?: Record<string, string> };
+    const kit = Object.entries(dependencies).find(([, specifier]) => specifier.startsWith('file:kit/'));
+    if (!kit) return null;
+    const [packageName] = kit;
+    const manifest = dependencyManifest(toolchain, packageName);
     if (!manifest) return null;
     const pkg = readJson(manifest) as { name?: string; version?: string; bin?: string | Record<string, string> };
     const bin = kitCommandPath(manifest, pkg);

@@ -838,7 +838,10 @@ Verification on 1 October 2026: all 364 desktop tests, the full typecheck and sc
 
 ### Standalone macOS app
 
+From the checkout, use the Node version in `.nvmrc`. The root `package.json` pins the pnpm version for local builds and CI. pnpm selects that version when you run it in the checkout.
+
 ```sh
+pnpm install --frozen-lockfile
 pnpm desktop:package
 # macOS output: release/desktop/mac-arm64/Ri.app
 # Headless output: release/ri-runtime-0.1.0-darwin-arm64.tar.gz

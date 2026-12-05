@@ -24,9 +24,14 @@ describe('what Ri carries for apps', () => {
     // The packed kit ships too, for the kit's upgrade --core.
     expect(tools.kit!.tarball).toMatch(new RegExp(`kit-${pinned.version}-${pinned.commit.slice(0, 12)}\\.tgz$`));
     expect(fs.existsSync(tools.kit!.tarball!)).toBe(true);
+    const kitRoot = path.join(path.dirname(tools.kit!.bin), '..');
+    const kitManifest = JSON.parse(fs.readFileSync(path.join(kitRoot, 'package.json'), 'utf8'));
+    const toolchainManifest = JSON.parse(fs.readFileSync('packages/app-toolchain/package.json', 'utf8'));
+    // Deploy looks up local tarballs by the name declared inside the archive.
+    expect(toolchainManifest.dependencies[kitManifest.name]).toBe(`file:kit/${path.basename(tools.kit!.tarball!)}`);
     // The kit's create writes this pnpm into each app's packageManager. Carrying the same one means
     // pnpm never fetches another version, so it works without the internet once installed.
-    const cli = fs.readFileSync(path.join(path.dirname(tools.kit!.bin), '..', 'dist', 'cli.js'), 'utf8');
+    const cli = fs.readFileSync(path.join(kitRoot, 'dist', 'cli.js'), 'utf8');
     const appPnpm = /packageManager\s*=\s*["']pnpm@([^"']+)["']/.exec(cli)?.[1];
     expect(appPnpm).toBe(pinned.pnpm);
     expect(tools.pnpm?.version).toBe(appPnpm);
@@ -37,7 +42,7 @@ describe('what Ri carries for apps', () => {
     expect(tools.node).toBe(path.join(getRuntimeBaseDir(), 'app-node', `${process.version}-${process.platform}-${process.arch}`, 'bin', 'node'));
     expect(execFileSync(tools.node, ['-p', 'process.version'], { encoding: 'utf8' }).trim()).toBe(process.version);
     const env = { ...process.env, ...tools.env };
-    expect(execFileSync(tools.pnpm!.command, ['--version'], { env, encoding: 'utf8' }).trim()).toBe(tools.pnpm!.version);
+    expect(execFileSync(tools.pnpm!.command, ['--version'], { cwd: tools.binDir, env, encoding: 'utf8' }).trim()).toBe(tools.pnpm!.version);
     expect(execFileSync(tools.node, [tools.kit!.bin, 'create', '--help'], { env, encoding: 'utf8' })).toMatch(/create <new-folder>/);
     // Ri's bin folder and Ri's Node come first, so a kit script's `node` and `pnpm` are Ri's.
     const [bin, nodeDir, riNodeDir] = tools.env.PATH.split(path.delimiter);
@@ -49,7 +54,7 @@ describe('what Ri carries for apps', () => {
       .toEqual([path.join(tools.binDir, 'pnpm'), tools.node]);
   });
 
-  it('keeps pnpm out of Ri\'s own scripts, which use the developer\'s', () => {
+  it('leaves the carried pnpm out of Ri\'s own binaries', () => {
     expect(fs.existsSync(path.resolve('node_modules/.bin/pnpm'))).toBe(false);
   });
 });
