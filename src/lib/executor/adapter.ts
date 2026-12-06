@@ -53,7 +53,7 @@ import { finishRun } from '@/lib/runs/finish';
 import { bindConversationRun } from '@/lib/db/queries';
 import { claimPreparingInputs } from '@/lib/coordination/input-reservations';
 import { isUnacceptedCoordinationRun, humanCoordinationContext, noteCoordinationHumanDirection, agentRequestMessageRefusal, agentMessageAdmission } from '@/lib/db/queries';
-import { explicitHarnessSelection, type ProviderId } from '@/lib/harness/options';
+import { explicitHarnessSelection, resolveLegacyAntigravityModel, type ProviderId } from '@/lib/harness/options';
 import { getHarnessModelCatalog } from '@/lib/harness/model-discovery';
 import { isHarnessEnabled } from '@/lib/harness/registry';
 import { ExecutorError } from '@/lib/runner/errors';
@@ -532,15 +532,24 @@ async function dispatchTo(
   // Personal devices use the Home's account catalog. Shared work uses the
   // selected worker account's approved catalog and never discovers host auth.
   const catalog = policy.catalog ?? await getHarnessModelCatalog(providerId, { cwd: remote ? undefined : cwd });
-  if (session.model && !catalog.some((model) => model.id === session.model)) {
+  let sessionModel = session.model;
+  let sessionEffort = session.effort;
+  if (providerId === 'antigravity' && sessionModel) {
+    const legacy = resolveLegacyAntigravityModel(sessionModel, sessionEffort, catalog);
+    if (legacy) {
+      sessionModel = legacy.model;
+      sessionEffort = legacy.effort;
+    }
+  }
+  if (sessionModel && !catalog.some((model) => model.id === sessionModel)) {
     throw new ExecutorError(
       'invalid_state',
-      `Model ${session.model} is unavailable. Reconnect the provider or choose another enabled model.`,
+      `Model ${sessionModel} is unavailable. Reconnect the provider or choose another enabled model.`,
     );
   }
   const selection = explicitHarnessSelection(
     providerId,
-    { model: session.model, variant: session.modelVariant, effort: session.effort, serviceTier: session.serviceTier },
+    { model: sessionModel, variant: session.modelVariant, effort: sessionEffort, serviceTier: session.serviceTier },
     catalog,
   );
   const selectedModel = catalog.find(model => model.id === selection.model);
@@ -549,9 +558,14 @@ async function dispatchTo(
   selection.serviceTier = session.serviceTier ?? null;
   if (session.surfaceKind === 'result_review' && session.surfaceRef) {
     const assigned = getWorkResultAiReview(session.surfaceRef, session.userId);
+    const assignedLegacy = assigned?.selection.harness === 'antigravity'
+      ? resolveLegacyAntigravityModel(assigned.selection.model, assigned.selection.effort, catalog)
+      : null;
+    const assignedModel = assignedLegacy?.model ?? assigned?.selection.model;
+    const assignedEffort = assignedLegacy?.effort ?? assigned?.selection.effort;
     if (!assigned || assigned.reviewerSessionId !== session.id || assigned.selection.harness !== selection.providerId
-      || assigned.selection.model !== selection.model || assigned.selection.variant !== selection.variant
-      || assigned.selection.effort !== selection.effort
+      || assignedModel !== selection.model || assigned.selection.variant !== selection.variant
+      || assignedEffort !== selection.effort
       || (assigned.selection.serviceTier ?? null) !== (selection.serviceTier ?? null)) {
       throw new ExecutorError('unsupported', 'The saved reviewer selection is no longer available. Start a deliberate new review with an available selection.');
     }

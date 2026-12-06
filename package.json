@@ -97,7 +97,7 @@
     "skills"
   ],
   "dependencies": {
-    "@agentex/agent": "^0.0.54",
+    "@agentex/agent": "^0.0.55",
     "@agentex/github": "^0.0.3",
     "@agentex/workspace": "^0.0.7",
     "@ai-sdk/anthropic": "^3.0.63",

@@ -89,13 +89,14 @@ export function prettifyModelId(id: string): string {
     return `GPT-${gpt[1]}${variantLabel ? ` ${variantLabel}` : ''}`;
   }
 
-  // Antigravity slugs end in the thinking level the model runs at.
-  const gemini = /^gemini-(\d+(?:\.\d+)?)-([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*?)(?:-(minimal|low|medium|high|max))?$/i.exec(id);
+  // Antigravity slugs may end in the thinking level the model runs at.
+  const gemini = /^gemini-(\d+(?:\.\d+)?)-([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*?)(?:-(minimal|low|medium|high|xhigh|max))?$/i.exec(id);
   if (gemini) {
     const [, version, tier, level] = gemini;
     const title = (word: string) => word[0].toUpperCase() + word.slice(1).toLowerCase();
+    const levelLabel = (value: string) => (value.toLowerCase() === 'xhigh' ? 'XHigh' : title(value));
     const name = `Gemini ${version} ${tier.split('-').map(title).join(' ')}`;
-    return level ? `${name} (${title(level)})` : name;
+    return level ? `${name} (${levelLabel(level)})` : name;
   }
 
   return id;

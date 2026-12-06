@@ -14,9 +14,8 @@
 import { useState } from 'react';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import {
-  explicitEffortForModel,
+  effortForModel,
   findProvider,
-  harnessSupportsEffort,
 } from '@/lib/harness/options';
 import { readProviderEfforts } from '@/lib/executions/provider-effort';
 import { ProviderIcon } from '@/components/settings/harness-connection-ui';
@@ -70,9 +69,7 @@ export function RunsOnPicker({
   // empty control.
   const effort: EffortLevel | null =
     savedEffort
-    ?? (selectedModelOption && harnessSupportsEffort(provider)
-      ? explicitEffortForModel(provider, selectedModelOption, null)
-      : null);
+    ?? effortForModel(provider, selectedModelOption, null);
 
   return (
     <div className="space-y-1">

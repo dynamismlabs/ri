@@ -120,8 +120,8 @@ export function normalizeCustomModelId(raw: string | null | undefined): string |
  *
  * Cursor, OpenCode and Antigravity ship no bundled list (see
  * `discoversModelsOnly`): their catalogs depend on the account, its upstream
- * providers, or a sign-in, and Antigravity slugs carry a version and a
- * thinking level (`gemini-3.1-pro-high`) that a static list would let rot.
+ * providers, or a sign-in, and Antigravity models carry per-model effort ranges
+ * discovered from `agy models` that a static list would let rot.
  */
 export const MODEL_OPTIONS: Record<HarnessId, ModelOption[]> = {
   claude: [
@@ -204,9 +204,9 @@ const FALLBACK_EFFORTS: Record<HarnessId, readonly EffortLevel[]> = {
   codex: ['low', 'medium', 'high', 'xhigh'],
   cursor: [],
   opencode: [],
-  // `agy --effort` takes exactly these four. Its model catalog carries no
-  // per-model effort metadata, so this list is the whole range.
-  antigravity: ['low', 'medium', 'high', 'max'],
+  // Antigravity discovers per-model efforts from `agy models` (agentex 0.0.55+),
+  // omitting `supportedEfforts` on non-effort models such as orchestrators.
+  antigravity: [],
 };
 
 /**
@@ -227,7 +227,38 @@ const EFFORT_LABEL_OVERRIDES: Partial<
   },
 };
 
-const PRESERVE_EXTERNALLY_VALIDATED_EFFORT = new Set<HarnessId>(['codex', 'opencode']);
+const PRESERVE_EXTERNALLY_VALIDATED_EFFORT = new Set<HarnessId>(['codex', 'opencode', 'antigravity']);
+
+const LEGACY_ANTIGRAVITY_EFFORT_SUFFIX_RE = /^(.+)-(none|minimal|low|medium|high|xhigh|max)$/;
+
+/**
+ * Resolve a pre-0.0.55 effort-suffixed Antigravity model id (such as
+ * `gemini-4-hydrogen-high`) against the live catalog. Matches only when the
+ * exact id is absent from the catalog and the catalog contains the base model
+ * (`gemini-4-hydrogen`) with that encoded effort (`high`) in
+ * `supportedEfforts`. Preserves the encoded effort when no separate effort was
+ * saved or when the saved effort is unsupported on that base model, and never
+ * rewrites a custom or standalone id present verbatim in the catalog.
+ */
+export function resolveLegacyAntigravityModel(
+  modelId: string | null | undefined,
+  effort: EffortLevel | null | undefined,
+  catalog: readonly ModelOption[],
+): { model: string; effort: EffortLevel; migrated: true } | null {
+  const trimmed = modelId?.trim();
+  if (!trimmed || trimmed.includes('://')) return null;
+  if (catalog.some((entry) => entry.id === trimmed)) return null;
+  const match = LEGACY_ANTIGRAVITY_EFFORT_SUFFIX_RE.exec(trimmed);
+  if (!match?.[1] || !match[2]) return null;
+  const baseId = match[1];
+  const encodedEffort = match[2] as EffortLevel;
+  const base = catalog.find((entry) => entry.id === baseId);
+  if (!base?.supportedEfforts?.includes(encodedEffort)) return null;
+  const resolvedEffort = effort && base.supportedEfforts.includes(effort)
+    ? effort
+    : encodedEffort;
+  return { model: base.id, effort: resolvedEffort, migrated: true };
+}
 
 export function effortOptionsForModel(
   harness: string | null,
@@ -321,6 +352,16 @@ export function explicitModelForProvider(
     id: defaultModelFor(providerId),
     label: defaultModelFor(providerId),
   };
+}
+
+/** Resolved effort for a model, or null when that model exposes no effort levels. */
+export function effortForModel(
+  harness: string | null,
+  model: ModelOption | null,
+  preferred: EffortLevel | null | undefined,
+): EffortLevel | null {
+  if (!harness || !model || effortOptionsForModel(harness, model).length === 0) return null;
+  return explicitEffortForModel(harness, model, preferred);
 }
 
 /**

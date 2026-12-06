@@ -26,6 +26,7 @@ Then open **Settings**, under **Models**. **Harnesses and models** shows each ha
 - **Default model**, at the top of **Models**, is what a new chat uses unless you choose otherwise.
 - Each harness can have a default of its own, used when you pick that harness for a chat.
 - **Harnesses and models** also lets you choose which of each harness's models appear in your menus.
+- Antigravity lists one entry per model and shows reasoning choices when the selected model supports them.
 - The model menu in a chat can make the model you picked your default.
 
 ## Know your limits

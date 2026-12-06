@@ -1,14 +1,35 @@
 import { getAppRoot } from '@/lib/config/paths';
 import { HARNESS_REGISTRY, type HarnessId } from '@/lib/harness/registry';
 import { assertServiceTier, serviceTierForModel } from '@/lib/harness/service-tiers';
-import { explicitHarnessSelection } from '@/lib/harness/options';
-import type { TriggerRecord } from '@/db/types';
+import { explicitHarnessSelection, resolveLegacyAntigravityModel, type ModelOption } from '@/lib/harness/options';
+import type { EffortLevel, TriggerRecord } from '@/db/types';
+
+function resolveTriggerCatalogModel(
+  harness: HarnessId,
+  model: string | null | undefined,
+  effort: EffortLevel | null | undefined,
+  catalog: readonly ModelOption[],
+): { option: ModelOption | undefined; effort: EffortLevel | null | undefined } {
+  if (model == null) return { option: catalog[0], effort };
+  const exact = catalog.find(option => option.id === model);
+  if (exact) return { option: exact, effort };
+  if (harness === 'antigravity') {
+    const legacy = resolveLegacyAntigravityModel(model, effort, catalog);
+    if (legacy) {
+      return {
+        option: catalog.find(option => option.id === legacy.model),
+        effort: legacy.effort,
+      };
+    }
+  }
+  return { option: undefined, effort };
+}
 
 /** Scheduled NULL models use the first runnable catalog entry at dispatch. */
 export async function triggerSpeedModel(harness: HarnessId, model: string | null | undefined) {
   const { getHarnessModelCatalog } = await import('@/lib/harness/model-discovery');
   const catalog = await getHarnessModelCatalog(harness, { cwd: getAppRoot() });
-  return catalog.find(option => option.id === model) ?? (model == null ? catalog[0] : undefined);
+  return resolveTriggerCatalogModel(harness, model, null, catalog).option;
 }
 
 /** Only new or changed selections initialize speed. Never retune an existing NULL row. */
@@ -19,11 +40,13 @@ export async function speedForTriggerModel(harness: HarnessId, model: string | n
 
 /** One live model/effort/speed snapshot for every chat created by a fire. */
 export async function resolveTriggerSelection(trigger: Pick<TriggerRecord, 'harness' | 'model' | 'effort' | 'serviceTier'>) {
-  const model = await triggerSpeedModel(trigger.harness, trigger.model);
+  const { getHarnessModelCatalog } = await import('@/lib/harness/model-discovery');
+  const catalog = await getHarnessModelCatalog(trigger.harness, { cwd: getAppRoot() });
+  const { option: model, effort } = resolveTriggerCatalogModel(trigger.harness, trigger.model, trigger.effort, catalog);
   if (!model) throw new Error(`Model ${trigger.model ?? '(provider default)'} is unavailable for ${trigger.harness}. Refresh models or choose an available model.`);
   assertServiceTier(model, trigger.serviceTier);
   const modelCatalog = [model];
-  const selection = explicitHarnessSelection(trigger.harness, trigger, modelCatalog);
+  const selection = explicitHarnessSelection(trigger.harness, { ...trigger, model: model.id, effort }, modelCatalog);
   // Dispatch never initializes a legacy NULL. An explicit tier is canonicalized
   // against this same model, without inheriting a provider's paid default.
   selection.serviceTier = trigger.serviceTier == null ? null : serviceTierForModel(model, trigger.serviceTier);

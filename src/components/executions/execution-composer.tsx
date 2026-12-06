@@ -49,10 +49,10 @@ import {
   type Attachment,
 } from '@/db/types';
 import {
+  effortForModel,
   explicitEffortForModel,
   explicitModelForProvider,
   explicitVariantForModel,
-  harnessSupportsEffort,
   type ProviderId,
 } from '@/lib/harness/options';
 import { writeProviderEffort } from '@/lib/executions/provider-effort';
@@ -546,7 +546,11 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       () => supportedModesFor(providerId ?? DEFAULT_HARNESS, runtime?.capabilities.planMode.supported ?? false),
       [providerId, runtime?.capabilities.planMode.supported],
     );
-    const showEffort = harness ? harnessSupportsEffort(harness) : false;
+    const resolvedEffort = effortForModel(
+      providerId ?? DEFAULT_HARNESS,
+      pinnedModelOption,
+      effort,
+    );
     const explicitEffort = explicitEffortForModel(
       providerId ?? DEFAULT_HARNESS,
       pinnedModelOption,
@@ -582,7 +586,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         id,
         harnessModels,
       );
-      const nextEffort = explicitEffortForModel(
+      const nextEffort = effortForModel(
         providerId ?? DEFAULT_HARNESS,
         nextModel,
         explicitEffort,
@@ -592,18 +596,17 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           harness: providerId,
           model: nextModel.id,
           ...(explicitVariantForModel(nextModel, null) ? { variant: explicitVariantForModel(nextModel, null)! } : {}),
-          ...(harnessSupportsEffort(providerId) ? { effort: nextEffort } : {}),
+          ...(nextEffort ? { effort: nextEffort } : {}),
         }, editorRef.current?.snapshot() ?? null);
         return;
       }
       updateSession.mutate({
         id: sessionId,
         model: nextModel.id,
-        // Only carry an effort for harnesses that actually have a
-        // reasoning-effort axis. Cursor resolves effort to null on the
-        // server, so sending the client-side fallback ('medium') would be
-        // rejected as an unsupported effort. Mirrors the provider-switch paths.
-        ...(showEffort ? { effort: nextEffort } : {}),
+        // Only carry an effort when the target model actually has a
+        // reasoning-effort axis (Cursor, Orchestrators and non-reasoning
+        // OpenCode models resolve effort to null on the server).
+        ...(nextEffort ? { effort: nextEffort } : {}),
       });
     };
 
@@ -616,7 +619,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           harness: providerId,
           model: explicitModel,
           variant,
-          ...(harnessSupportsEffort(providerId) ? { effort: explicitEffort } : {}),
+          ...(resolvedEffort ? { effort: resolvedEffort } : {}),
         }, editorRef.current?.snapshot() ?? null);
         return;
       }
@@ -1199,7 +1202,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     disabled={updateSession.isPending}
                     selectionDisabled={selectionControlsDisabled}
                     variant={explicitVariant}
-                    effort={showEffort ? explicitEffort : null}
+                    effort={resolvedEffort}
                     serviceTier={serviceTier}
                     onSelectSpeed={setSpeed}
                     onSelectEffort={setEffort}
