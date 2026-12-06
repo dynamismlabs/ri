@@ -10,6 +10,46 @@ export interface HarnessPaneDraft {
 }
 
 /**
+ * Derive the authoritative server snapshot for a HarnessPane. Preserves
+ * explicit `null` values from the live catalog response (such as a migrated
+ * Orchestrator default whose stale effort was cleared to `null`) instead of
+ * falling back to the pre-migration harness settings snapshot.
+ */
+export function harnessServerSnapshot(
+  catalogData: {
+    enabledModelIds?: string[];
+    defaultModel?: string | null;
+    defaultVariant?: string | null;
+    defaultEffort?: EffortLevel | null;
+    defaultServiceTier?: string | null;
+  } | undefined,
+  fallback: {
+    enabledModels: string[];
+    defaultModel: string | null;
+    defaultVariant: string | null;
+    defaultEffort: EffortLevel | null;
+    defaultServiceTier: string | null;
+  },
+): HarnessPaneDraft {
+  if (!catalogData) {
+    return {
+      enabled: fallback.enabledModels,
+      defaultModel: fallback.defaultModel,
+      defaultVariant: fallback.defaultVariant,
+      defaultEffort: fallback.defaultEffort,
+      defaultServiceTier: fallback.defaultServiceTier,
+    };
+  }
+  return {
+    enabled: catalogData.enabledModelIds ?? fallback.enabledModels,
+    defaultModel: catalogData.defaultModel !== undefined ? catalogData.defaultModel : fallback.defaultModel,
+    defaultVariant: catalogData.defaultVariant !== undefined ? catalogData.defaultVariant : fallback.defaultVariant,
+    defaultEffort: catalogData.defaultEffort !== undefined ? catalogData.defaultEffort : fallback.defaultEffort,
+    defaultServiceTier: catalogData.defaultServiceTier !== undefined ? catalogData.defaultServiceTier : fallback.defaultServiceTier,
+  };
+}
+
+/**
  * Reconcile a HarnessPane draft when the live catalog response arrives (which
  * may have migrated legacy suffixed Antigravity ids on the server).
  *

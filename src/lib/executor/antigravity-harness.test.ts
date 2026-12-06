@@ -284,6 +284,25 @@ describe('Antigravity chats through the real runner', () => {
       defaultModel: ORCHESTRATOR,
       defaultEffort: null,
     });
+
+    // Omitting effort (null) on a reasoning model still resolves to its server default (medium).
+    const saveNeonDefault = await putDefault(new Request('http://localhost/api/harness/default', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        harness: 'antigravity',
+        model: MODEL,
+        variant: null,
+        effort: null,
+        serviceTier: null,
+      }),
+    }));
+    expect(saveNeonDefault.status).toBe(200);
+    expect(q.getUserState()).toMatchObject({
+      defaultHarness: 'antigravity',
+      defaultModel: MODEL,
+      defaultEffort: 'medium',
+    });
   });
 
   it('resolves pre-upgrade suffixed Antigravity schedules and Orchestrator schedules without failing', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelOption } from '@/lib/harness/options';
-import { reconcileHarnessPaneDraft, type HarnessPaneDraft } from './harness-draft';
+import { harnessServerSnapshot, reconcileHarnessPaneDraft, type HarnessPaneDraft } from './harness-draft';
 
 const CATALOG: ModelOption[] = [
   { id: 'gemini-4-neon', label: 'Gemini 4 Neon', supportedEfforts: ['low', 'medium', 'high', 'xhigh'] },
@@ -59,5 +59,24 @@ describe('reconcileHarnessPaneDraft', () => {
       defaultEffort: null,
       defaultServiceTier: null,
     });
+  });
+
+  it('preserves explicit nulls from migrated catalog data instead of falling back to stale effort', () => {
+    const staleHarnessSettings = {
+      enabledModels: ['gemini-pro-orchestrator-neon'],
+      defaultModel: 'gemini-pro-orchestrator-neon',
+      defaultVariant: null,
+      defaultEffort: 'medium' as const,
+      defaultServiceTier: null,
+    };
+    const migratedCatalog = {
+      enabledModelIds: ['gemini-pro-orchestrator-neon'],
+      defaultModel: 'gemini-pro-orchestrator-neon',
+      defaultVariant: null,
+      defaultEffort: null,
+      defaultServiceTier: null,
+    };
+    expect(harnessServerSnapshot(undefined, staleHarnessSettings).defaultEffort).toBe('medium');
+    expect(harnessServerSnapshot(migratedCatalog, staleHarnessSettings).defaultEffort).toBeNull();
   });
 });

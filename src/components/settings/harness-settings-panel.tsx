@@ -28,7 +28,7 @@ import {
 	effortOptionsForModel,
 	type ModelOption,
 } from '@/lib/harness/options';
-import { reconcileHarnessPaneDraft, type HarnessPaneDraft } from './harness-draft';
+import { harnessServerSnapshot, reconcileHarnessPaneDraft, type HarnessPaneDraft } from './harness-draft';
 import { cn } from '@/lib/utils';
 import { serviceTierForModel, serviceTierOptions } from '@/lib/harness/service-tiers';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -112,13 +112,10 @@ function HarnessPane({
   const [refreshing, setRefreshing] = useState(false);
   const [draft, setDraft] = useState<HarnessPaneDraft | null>(null);
 
-  const serverSnapshot = useMemo<HarnessPaneDraft>(() => ({
-    enabled: catalog.data?.enabledModelIds ?? harness.settings.enabledModels,
-    defaultModel: catalog.data?.defaultModel ?? harness.settings.defaultModel,
-    defaultVariant: catalog.data?.defaultVariant ?? harness.settings.defaultVariant,
-    defaultEffort: catalog.data?.defaultEffort ?? harness.settings.defaultEffort,
-    defaultServiceTier: catalog.data?.defaultServiceTier ?? harness.settings.defaultServiceTier,
-  }), [catalog.data, harness.settings]);
+  const serverSnapshot = useMemo<HarnessPaneDraft>(
+    () => harnessServerSnapshot(catalog.data, harness.settings),
+    [catalog.data, harness.settings],
+  );
 
   const currentDraft = useMemo<HarnessPaneDraft>(
     () => (draft
