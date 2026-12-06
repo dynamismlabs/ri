@@ -16,7 +16,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import slugify from '@sindresorhus/slugify';
-import { getWorkDir } from '@/lib/config/paths';
+import { worktreeRootForAgent } from './worktrees-folder';
 import { sanitizeChildEnv } from '@/lib/utils/sanitize-child-env';
 import type { WorkspaceRecord } from '@/db/types';
 
@@ -148,16 +148,13 @@ function joinWarnings(...warnings: Array<string | null>): string | null {
 }
 
 /**
- * Default worktree-root layout: `<work-dir>/worktrees/<slug>/`. Worktrees are
- * machine-local git working copies (disposable scratch), so they live in
- * `.work` alongside their sibling `clones`. Stored on the workspace row so the
- * user can override per workspace, but every workspace defaults here so the
- * tree is predictable. Existing worktrees at the legacy `<app-root>/worktrees`
- * stay put (DB references them by absolute path); only new ones land here.
+ * Where a new worktree goes: the agent's own Worktree root, or
+ * `<worktrees folder>/<slug>/`. The worktrees folder is this computer's choice
+ * in Settings, under This computer, and `<work-dir>/worktrees` until one is
+ * chosen (`worktrees-folder.ts`). Existing worktrees elsewhere stay put (the
+ * DB references them by absolute path), so only new ones land there.
  */
-export function defaultWorktreeRoot(slug: string): string {
-  return path.join(getWorkDir(), 'worktrees', slug);
-}
+export { worktreeRootForAgent };
 
 export async function detectIsGit(absolutePath: string): Promise<boolean> {
   try {
@@ -436,7 +433,7 @@ export async function createWorktreeForSession(args: {
     }
   }
   const lib = await loadLib();
-  const root = ws.worktreeRoot ?? defaultWorktreeRoot(ws.slug);
+  const root = worktreeRootForAgent(ws);
   // Worktree leaf is `<workspace-slug>-<6hex>` so the dirname carries
   // context in IDE tabs / Finder where you only see the leaf. The 6 hex
   // chars come from the UUIDv7's random portion (not the timestamp

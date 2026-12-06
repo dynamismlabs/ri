@@ -12,6 +12,7 @@ import { useEffect, useId, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import { DesktopDeviceSettings } from './desktop-device-settings';
 import { DesktopSettings } from './desktop-settings';
+import { WorktreesFolderSetting } from './worktrees-folder-setting';
 import { DesktopControls } from '../desktop-controls';
 
 /** The same status `ri status` prints, and what's specific to this computer (4.2). */
@@ -25,7 +26,9 @@ export function ThisComputerSection() {
   if (desktop === undefined) return <p className="text-sm text-muted-foreground">Checking this computer…</p>;
   if (desktop?.deviceSettings) return <DesktopDeviceSettings desktop={desktop} />;
   if (desktop && !desktop.computer) return <div className="space-y-3"><DesktopControls /><p className="text-xs text-muted-foreground">Update the Ri desktop app to manage these settings in this tab.</p></div>;
-  return <div className="space-y-5"><DesktopSettings /><HomeComputerSection /></div>;
+  // The worktrees folder belongs to the computer running this Home. A desktop that is only a
+  // device of another Home (above) keeps its own.
+  return <div className="space-y-5"><DesktopSettings /><HomeComputerSection /><WorktreesFolderSetting /></div>;
 }
 
 function HomeComputerSection() {
