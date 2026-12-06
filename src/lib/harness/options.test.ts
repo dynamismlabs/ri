@@ -10,6 +10,7 @@ import {
   explicitHarnessSelection,
   explicitEffortForModel,
   explicitModelForProvider,
+  effortForModel,
   effortOptionsForModel,
   harnessSupportsEffort,
   normalizeCustomModelId,
@@ -191,6 +192,9 @@ describe('Antigravity selection', () => {
       'low', 'medium', 'high',
     ]);
     expect(effortOptionsForModel('antigravity', catalog[2]!)).toEqual([]);
+    expect(effortForModel('antigravity', catalog[0]!, 'xhigh')).toBe('xhigh');
+    expect(effortForModel('antigravity', catalog[1]!, 'xhigh')).toBe('medium');
+    expect(effortForModel('antigravity', catalog[2]!, 'high')).toBeNull();
   });
 
   it('keeps supported efforts including xhigh, clears effort on non-effort models, and falls back to medium when unsupported', () => {

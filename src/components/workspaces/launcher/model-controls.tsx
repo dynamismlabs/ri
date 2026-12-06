@@ -14,7 +14,7 @@ import { Tip } from '@/components/ui/tip';
 import type { EffortLevel } from '@/db/types';
 import { useDefaultSelection } from '@/hooks/use-default-selection';
 import { useHarnessModels } from '@/hooks/use-harness-models';
-import { effortOptionsForModel, explicitEffortForModel, explicitVariantForModel, harnessSupportsEffort, type ModelOption, type ProviderId } from '@/lib/harness/options';
+import { effortForModel, effortOptionsForModel, explicitVariantForModel, type ModelOption, type ProviderId } from '@/lib/harness/options';
 import { serviceTierForModel, serviceTierOptions, serviceTierLabel } from '@/lib/harness/service-tiers';
 import { readProviderSpeed } from '@/lib/executions/provider-speed';
 import { LauncherPopoverContent } from './launcher-popover';
@@ -84,9 +84,7 @@ export function ModelControl({
       model: model.id,
       variant: explicitVariantForModel(model, null),
       serviceTier: serviceTierForModel(model, harness === selection.harness ? speed : readProviderSpeed(harness, storageScope)),
-      effort: harnessSupportsEffort(harnessKey)
-        ? explicitEffortForModel(harnessKey, model, rememberedEfforts?.[harness] ?? null)
-        : null,
+      effort: effortForModel(harnessKey, model, rememberedEfforts?.[harness] ?? null),
     });
     setOpen(false);
   };

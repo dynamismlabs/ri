@@ -12,10 +12,9 @@ import { useHarnessModels } from '@/hooks/use-harness-models';
 import { apiErrorText } from '@/lib/api/client';
 import {
   defaultModelFor,
+  effortForModel,
   effortOptionsForModel,
-  explicitEffortForModel,
   explicitVariantForModel,
-  harnessSupportsEffort,
   type ModelOption,
   type ProviderId,
 } from '@/lib/harness/options';
@@ -74,14 +73,19 @@ export function DefaultSelectionEditor({
       model: model.id,
       variant: explicitVariantForModel(model, d.harness === harness ? d.variant : null),
       serviceTier: serviceTierForModel(model, d.harness === harness ? d.serviceTier : null),
-      // Keep the effort already chosen when the new model has it, else its own.
-      effort: harnessSupportsEffort(harness) ? explicitEffortForModel(harness, model, d.effort) : null,
+      // Keep the effort already chosen when the new model has it, else its own
+      // (or null when the model exposes no effort levels).
+      effort: effortForModel(harness, model, d.effort),
     }));
 
   const save = async () => {
     setSaving(true);
     try {
-      await onSave({ ...draft, serviceTier: draft.serviceTier ?? serviceTierForModel(option) });
+      await onSave({
+        ...draft,
+        effort: option ? effortForModel(draft.harness, option, draft.effort) : draft.effort,
+        serviceTier: draft.serviceTier ?? serviceTierForModel(option),
+      });
       onClose();
     } catch (err) {
       toast.error('Couldn’t change the default', { description: apiErrorText(err) });

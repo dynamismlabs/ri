@@ -354,6 +354,16 @@ export function explicitModelForProvider(
   };
 }
 
+/** Resolved effort for a model, or null when that model exposes no effort levels. */
+export function effortForModel(
+  harness: string | null,
+  model: ModelOption | null,
+  preferred: EffortLevel | null | undefined,
+): EffortLevel | null {
+  if (!harness || !model || effortOptionsForModel(harness, model).length === 0) return null;
+  return explicitEffortForModel(harness, model, preferred);
+}
+
 /**
  * Resolve reasoning effort to a concrete provider-supported value. A model's
  * advertised default wins when the preferred value is absent or unsupported.

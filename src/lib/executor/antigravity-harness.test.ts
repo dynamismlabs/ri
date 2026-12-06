@@ -247,6 +247,90 @@ describe('Antigravity chats through the real runner', () => {
       defaultModel: 'gemini-4-neon',
       defaultEffort: 'xhigh',
     });
+
+    // Replaying the Settings pane save after catalog arrival succeeds cleanly
+    // when the pane adopts the migrated server snapshot or switches to Orchestrator.
+    const { PUT: putEnabled } = await import('@/app/api/harness/models/enabled/route');
+    const saveEnabled = await putEnabled(new Request('http://localhost/api/harness/models/enabled', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        harness: 'antigravity',
+        enabledModelIds: body.enabledModelIds,
+        defaultModel: ORCHESTRATOR,
+        defaultVariant: null,
+        defaultEffort: null,
+        defaultServiceTier: null,
+      }),
+    }));
+    expect(saveEnabled.status).toBe(200);
+
+    // Saving Orchestrator as the Home default with model-derived effort (null) succeeds.
+    const { PUT: putDefault } = await import('@/app/api/harness/default/route');
+    const saveDefault = await putDefault(new Request('http://localhost/api/harness/default', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        harness: 'antigravity',
+        model: ORCHESTRATOR,
+        variant: null,
+        effort: null,
+        serviceTier: null,
+      }),
+    }));
+    expect(saveDefault.status).toBe(200);
+    expect(q.getUserState()).toMatchObject({
+      defaultHarness: 'antigravity',
+      defaultModel: ORCHESTRATOR,
+      defaultEffort: null,
+    });
+  });
+
+  it('resolves pre-upgrade suffixed Antigravity schedules and Orchestrator schedules without failing', async () => {
+    const { resolveTriggerSelection } = await import('@/lib/triggers/model-speed');
+
+    const withEffort = await resolveTriggerSelection({
+      harness: 'antigravity',
+      model: 'gemini-4-hydrogen-high',
+      effort: 'high',
+      serviceTier: null,
+    });
+    expect(withEffort.selection).toMatchObject({
+      providerId: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      effort: 'high',
+    });
+
+    const encodedOnly = await resolveTriggerSelection({
+      harness: 'antigravity',
+      model: 'gemini-4-hydrogen-high',
+      effort: null,
+      serviceTier: null,
+    });
+    expect(encodedOnly.selection).toMatchObject({
+      providerId: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      effort: 'high',
+    });
+
+    const orchestrator = await resolveTriggerSelection({
+      harness: 'antigravity',
+      model: ORCHESTRATOR,
+      effort: 'medium',
+      serviceTier: null,
+    });
+    expect(orchestrator.selection).toMatchObject({
+      providerId: 'antigravity',
+      model: ORCHESTRATOR,
+      effort: null,
+    });
+
+    await expect(resolveTriggerSelection({
+      harness: 'antigravity',
+      model: 'gemini-4-hydrogen-xhigh',
+      effort: 'high',
+      serviceTier: null,
+    })).rejects.toThrow(/unavailable/);
   });
 
   it("gives an agent's main chat its brief ahead of the first message, and writes nothing into its folder", async () => {
