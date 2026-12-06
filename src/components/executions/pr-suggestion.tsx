@@ -24,7 +24,7 @@ export function PrSuggestion({ prs, onLink, onDismiss, pending, error }: PrSugge
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" className="flex-shrink-0">
           <GitPullRequest size={12} />
-          {prs.length === 1 ? `Link PR #${prs[0].number}?` : 'Link a PR?'}
+          {prs.length === 1 ? `Link PR #${prs[0].number}` : 'Link a PR'}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 max-w-[calc(100vw-1.5rem)] space-y-3" aria-label="Link a mentioned PR">
