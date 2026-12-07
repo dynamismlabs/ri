@@ -69,4 +69,28 @@ describe('the page', () => {
     expect(render({ connected: true })).toContain('CRM is ready');
     expect(render({ installed: false })).toContain('CRM isn’t installed yet.');
   });
+
+  it('leads with an update on offer, saying what runs now rather than calling the new version ready', () => {
+    const text = render({ connected: true, update: { from: 'v0.1.5', to: 'v0.1.6' } });
+    expect(text).toContain('CRM has an update');
+    expect(text).toContain('v0.1.6 is available. You have v0.1.5, running on AI Mac Mini. Ri checks the update before it switches over, and if a check fails, v0.1.5 keeps running.');
+    expect(text).not.toContain('is ready');
+    expect(text).not.toContain('v0.1.6 is running');
+    expect(text).not.toMatch(/—|;/);
+  });
+
+  it('says an update is under way, and that the version the person has keeps running meanwhile', () => {
+    const text = render({ version: 'v0.1.6', connected: true, job: job({ kind: 'change', steps: [] }) });
+    expect(text).toContain('Updating CRM to v0.1.6');
+    expect(text).toContain('It keeps going if you leave this page, and the CRM you have keeps running until the new version passes its checks.');
+    expect(text).not.toMatch(/—|;/);
+  });
+
+  it('says an update is done, and on which version it runs now', () => {
+    const text = render({ version: 'v0.1.6', connected: true, job: job({ kind: 'change', state: 'done', steps: [{ step: 'switch', status: 'passed' }], result: { outcome: 'switched', message: '' } }) });
+    expect(text).toContain('CRM is updated');
+    expect(text).toContain('Done. CRM v0.1.6 is running on AI Mac Mini, and Ri can use it.');
+    expect(render({ version: 'v0.1.6', connected: true, job: job({ kind: 'change', state: 'done', steps: [], result: { outcome: 'unchanged', message: '' } }) }))
+      .toContain('CRM is up to date');
+  });
 });

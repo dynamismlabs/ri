@@ -16,7 +16,7 @@ vi.mock('@/components/chat/harness-chat', () => ({
   HarnessChatSession: (props: NonNullable<typeof h.props>) => { h.props = props; return null; },
 }));
 vi.mock('./new-app-dialog', () => ({ ensureAppBuilderChat: async () => ({ id: 'opencode-chat' }) }));
-vi.mock('./app-catalog', () => ({ useCatalogApp: () => null, useCatalogUpdate: () => ({}) }));
+vi.mock('./app-catalog', () => ({ useCatalogApp: () => null, useCatalogUpdate: () => ({}), useAskedCatalogUpdate: () => ({ pending: false, take: () => false }) }));
 vi.mock('./app-status', () => ({ AppStatusLine: () => null }));
 vi.mock('./app-progress', () => ({ AppProgress: () => null }));
 vi.mock('./allow-app', () => ({ useAllowApp: () => ({ dialog: null }) }));

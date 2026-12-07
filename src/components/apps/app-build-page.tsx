@@ -14,16 +14,23 @@ import { removeAppDescription, removedNotice } from '@/lib/apps/remove-copy';
 import { TurnOffAccessChoice } from './turn-off-access-choice';
 import { versionLabel } from '@/lib/apps/version-label';
 import { toast } from 'sonner';
-import { useCatalogApp, useCatalogUpdate } from './app-catalog';
+import { useAskedCatalogUpdate, useCatalogApp, useCatalogUpdate } from './app-catalog';
 import { AppStatusLine } from './app-status';
-import { AppProgress } from './app-progress';
+import { AppProgress, type ProgressOutcomeJob } from './app-progress';
 import { stepLabel } from './app-steps';
 import { useAllowApp } from './allow-app';
 import { useOpenApp } from './use-open-app';
+import { catalogUpdateOffer } from './update-offer';
 import { ensureAppBuilderChat } from './new-app-dialog';
 
 type Navigate = (route: string, options?: { replace?: boolean }) => void;
 type BuildSource = Awaited<ReturnType<typeof trpcClient.appBuilds.get.query>>;
+
+/**
+ * An update the person just asked for, before its job starts: Ri fetches the new version and checks
+ * it against the catalog first, which takes a few seconds. The page shows it running from the click.
+ */
+const STARTING_UPDATE: ProgressOutcomeJob = { kind: 'change', state: 'running', steps: [] };
 
 /**
  * An app being built, installed or changed (docs/personal-apps.md "Building and changing apps").
@@ -148,6 +155,15 @@ export function AppBuildPage({ sourceId, navigate }: { sourceId: string; navigat
     onError: (e) => setError(e instanceof Error ? e.message : String(e)),
   });
 
+  // Update to … on the app's card or source panel: start it here, once the offer is known.
+  const asked = useAskedCatalogUpdate(sourceId);
+  const askedOffer = !!source.data?.url && !changing && !!catalogUpdateOffer(catalogApp, source.data.catalogVersion);
+  const idle = source.data?.job?.state !== 'running' && !action.isPending && !reconnect.isPending && !remove.isPending && !update.isPending;
+  useEffect(() => {
+    if (!asked.pending || !askedOffer || !idle) return;
+    if (asked.take()) update.mutate(undefined, { onError: (e) => setError(e instanceof Error ? e.message : String(e)) });
+  });
+
   if (!source.data) return <div className="p-6 text-sm"><Button
     onClick={() => navigate('')}
     variant="ghost"
@@ -157,9 +173,20 @@ export function AppBuildPage({ sourceId, navigate }: { sourceId: string; navigat
   const job = data.job;
   const running = job?.state === 'running';
   const installed = !!data.url;
-  const busy = running || action.isPending || reconnect.isPending || remove.isPending;
+  const busy = running || action.isPending || reconnect.isPending || remove.isPending || update.isPending;
   // Its page shows the install or update that runs or ran last, and nothing for a restart or a remove.
   const progressJob = job && (job.kind === 'install' || job.kind === 'change') ? job : null;
+  // The catalog's update, judged against the version this page's own record says runs, which polls,
+  // so the offer goes once the update switches over, without a reload.
+  const offer = installed && !changing ? catalogUpdateOffer(catalogApp, data.catalogVersion) : null;
+  const startingUpdate = update.isPending && !running;
+  // A catalog app's page leads with its update when one is on offer, unless one is running or just
+  // failed: an install or update that finished before says nothing about the version on offer.
+  const shownJob = startingUpdate ? STARTING_UPDATE : progressJob && !(offer && progressJob.state === 'done') ? progressJob : null;
+  const runningVersion = versionLabel(data.catalogVersion) || null;
+  // While an install or update runs, the version it brings. Otherwise the one that runs.
+  const shownVersion = shownJob?.state === 'running' ? offer?.label ?? (versionLabel(catalogApp?.version ?? data.catalogVersion) || null) : runningVersion;
+  const startUpdate = () => update.mutate(undefined, { onError: (e) => setError(e instanceof Error ? e.message : String(e)) });
   const allowLabel = `Allow ${APP_NAME} in ${data.name}`;
   const canAllow = installed && !!ri && !allowedIn && !running;
   const allowButton = (variant: 'primary' | 'secondary' = 'primary') => (
@@ -198,7 +225,7 @@ export function AppBuildPage({ sourceId, navigate }: { sourceId: string; navigat
         {/* Open app only once Ri may use the app: before that its page has nothing to show. */}
         {allowedIn && <Button
           onClick={() => openApp(ri!.serverId)}
-          variant="primary"
+          variant={offer && !showChat ? 'secondary' : 'primary'}
           size="md"
         >Open app</Button>}
         {canAllow && showChat && allowButton()}
@@ -232,14 +259,15 @@ export function AppBuildPage({ sourceId, navigate }: { sourceId: string; navigat
           variant="primary"
           size="md"
         >Apply change</Button>}
-        {installed && !changing && catalogApp?.updateAvailable && (
+        {/* Beside the builder chat. Without it, the update leads the page below. */}
+        {offer && showChat && (
           <Button
             disabled={running || update.isPending}
-            onClick={() => update.mutate(undefined, { onError: (e) => setError(e instanceof Error ? e.message : String(e)) })}
+            onClick={startUpdate}
             variant="secondary"
             size="sm"
           >
-            {update.isPending ? <Loader2 size={14} className="animate-spin" /> : <ArrowUpCircle size={14} aria-hidden />}Update to {catalogApp.renamedFrom ? `${catalogApp.name} ` : ''}{versionLabel(catalogApp.version)}
+            {update.isPending ? <Loader2 size={14} className="animate-spin" /> : <ArrowUpCircle size={14} aria-hidden />}Update to {offer.label}
           </Button>
         )}
         {data.createdByRi && <Button
@@ -281,20 +309,28 @@ export function AppBuildPage({ sourceId, navigate }: { sourceId: string; navigat
       </> : (
         <AppProgress
           name={data.name}
-          version={versionLabel(catalogApp?.version ?? data.catalogVersion) || null}
+          version={shownVersion}
           description={catalogApp?.description}
-          job={progressJob}
+          job={shownJob}
           installed={installed}
           connected={allowedIn}
           computer={status.data?.computer ?? null}
+          update={offer && !shownJob ? { from: runningVersion, to: offer.label } : null}
           actions={<>
-            {allowedIn && progressJob?.state !== 'running' && progressJob?.state !== 'failed' && <Button
+            {/* An update on offer is the page's one primary action. After one that failed, it's Try again. */}
+            {offer && shownJob?.state !== 'running' && <Button
+              disabled={busy}
+              onClick={startUpdate}
+              variant={shownJob?.state === 'failed' ? 'secondary' : 'primary'}
+              size={shownJob?.state === 'failed' ? 'sm' : 'md'}
+            ><ArrowUpCircle size={14} aria-hidden />{shownJob?.state === 'failed' ? 'Try again' : `Update to ${offer.label}`}</Button>}
+            {allowedIn && shownJob?.state !== 'running' && shownJob?.state !== 'failed' && <Button
               onClick={() => openApp(ri!.serverId)}
-              variant="primary"
+              variant={offer ? 'secondary' : 'primary'}
               size="md"
             >Open {data.name}</Button>}
-            {canAllow && allowButton()}
-            {askButton}
+            {canAllow && allowButton(offer ? 'secondary' : 'primary')}
+            {shownJob?.state === 'failed' && askButton}
             {data.createdByRi && !installed && !running && <Button
               disabled={busy}
               onClick={() => action.mutate('install')}
