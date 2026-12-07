@@ -4,9 +4,11 @@
  * waits for 'close' then reports a Quit that never finished. These helpers wait for Ri's own exit,
  * fail if Ri itself is still running, and name and end any helper that is still holding on.
  *
- * Ri itself sometimes stops partway through exiting: its main process stays up with its helpers
- * and an unreaped child, so its event loop no longer runs. When that happens the failure prints
- * what each of its threads was doing, which is where the cause will show. */
+ * Ri itself used to stop partway through exiting: its main process stayed up with its helpers
+ * and an unreaped child, its event loop no longer running. Its main thread was in Electron's box
+ * for an uncaught error, which Ri no longer shows while quitting (desktop/app-exit.ts). If a Quit
+ * hangs again, the failure prints what each of its threads was doing, which is where the cause
+ * will show. A Quit that ends Ri by a signal (a crash, or its exit watchdog) fails too. */
 import { execFileSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import type { ElectronApplication } from 'playwright-core';
@@ -99,13 +101,17 @@ export async function awaitExit(child: ChildProcess, closed: Promise<unknown>, o
     if (threads) console.error(`[viewer-exit] What Ri's threads were doing ${timeout / 1000} s after ${label}:\n${clip(threads)}`);
     throw new Error(`Ri did not exit within ${timeout / 1000} s of ${label}.${left.length ? ` Its process group:\n${left.join('\n')}` : ''}`);
   }
-  if (await within(closed, grace)) return;
-  // Ri exited. Whatever still holds its output is one of Chromium's helpers.
-  const left = pid ? group(pid) : [];
-  console.warn(`::warning::Ri exited after ${label}, but ${left.length || 'no listed'} helper process(es) still held its output ${grace / 1000} s later. Ending them.${left.length ? `\n${left.join('\n')}` : ''}`);
-  if (report) ((report.lingeringHelpers ??= []) as unknown[]).push({ label, processes: left });
-  if (pid && process.platform !== 'win32') { try { process.kill(-pid, 'SIGKILL'); } catch { /* The group already ended. */ } }
-  if (!await within(closed, grace)) throw new Error(`Ri exited after ${label}, but its output never closed, even after ending its helpers.`);
+  if (!await within(closed, grace)) {
+    // Ri exited. Whatever still holds its output is one of Chromium's helpers.
+    const left = pid ? group(pid) : [];
+    console.warn(`::warning::Ri exited after ${label}, but ${left.length || 'no listed'} helper process(es) still held its output ${grace / 1000} s later. Ending them.${left.length ? `\n${left.join('\n')}` : ''}`);
+    if (report) ((report.lingeringHelpers ??= []) as unknown[]).push({ label, processes: left });
+    if (pid && process.platform !== 'win32') { try { process.kill(-pid, 'SIGKILL'); } catch { /* The group already ended. */ } }
+    if (!await within(closed, grace)) throw new Error(`Ri exited after ${label}, but its output never closed, even after ending its helpers.`);
+  }
+  // A Quit ends Ri with an exit code. A signal means it crashed on the way out, or that its exit
+  // watchdog ended it after a hang, which its output names (desktop/app-exit.ts).
+  if (child.signalCode) throw new Error(`Ri ended with ${child.signalCode} after ${label} instead of exiting.`);
 }
 
 /** Runs `trigger` (a Quit) and waits until Ri has exited and Playwright has let go of it. A Quit can

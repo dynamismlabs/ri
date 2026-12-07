@@ -35,6 +35,13 @@ describe('awaitExit', () => {
     expect(child.exitCode).toBe(0);
   });
 
+  it.skipIf(!posix)('fails when the app ends by a signal instead of exiting', async () => {
+    const child = spawn(process.execPath, ['-e', "process.kill(process.pid, 'SIGSEGV')"], { stdio: ['ignore', 'pipe', 'pipe'] });
+    started.push(child);
+    await expect(awaitExit(child, once(child, 'close'), { label: 'Quit', timeout: 10_000, grace: 10_000 }))
+      .rejects.toThrow('Ri ended with SIGSEGV after Quit instead of exiting.');
+  });
+
   it('fails when the app itself is still running, naming its group and printing its threads', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { child, closed } = leader(0, 60_000);
