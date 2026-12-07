@@ -749,7 +749,7 @@ Branding is already on main. [The asset guide](../assets/brand/README.md) and [p
 
 ### Run from this checkout
 
-Release builds require pnpm and pinned Node 26.5.0 so native modules match the bundled runtime. The checked-in `.nvmrc` selects that version with `nvm install` and `nvm use`. Packaging checks the version before loading build tools, creating output or compiling anything. The dependency build allowlist includes Electron's runtime download. End users of the packaged app need neither Node nor pnpm.
+Release builds require pnpm and pinned Node 26.5.0 so native modules match the bundled runtime. The checked-in `.nvmrc` selects that version with `nvm install` and `nvm use`. Packaging checks the version before loading build tools, creating output or compiling anything. `ri update --from` needs no `nvm use`: it builds each commit on the Node its `.nvmrc` pins (`buildNode` in `src/lib/service/source-build.ts`), getting the official portable Node through `desktop/portable-node.mjs`, the same download and checksum check packaging uses for the runtime it ships. The dependency build allowlist includes Electron's runtime download. End users of the packaged app need neither Node nor pnpm.
 
 ```sh
 pnpm desktop:demo                       # Build the shell and production Next, then open
