@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RailSessionRow } from '@/lib/db/queries';
 import { readDesktopActivity } from '@/lib/sessions/desktop-activity-contract';
 
-const { sessions, running, pending, startedBy, startedActivity } = vi.hoisted(() => ({ sessions: vi.fn(), running: vi.fn(), pending: vi.fn(), startedBy: vi.fn(), startedActivity: vi.fn() }));
+const { sessions, running, pending, startedBy, startedActivity, continuing } = vi.hoisted(() => ({ sessions: vi.fn(), running: vi.fn(), pending: vi.fn(), startedBy: vi.fn(), startedActivity: vi.fn(), continuing: vi.fn() }));
 vi.mock('@/lib/db/queries', () => ({ listRailSessions: sessions, startedByForChats: startedBy, startedChatActivity: startedActivity }));
 vi.mock('@/lib/executor/status-snapshot', () => ({ listRunningSessions: running, listSessionsWithPending: pending }));
+vi.mock('@/lib/sessions/continuing', () => ({ listContinuingSessions: continuing }));
 vi.mock('@/lib/auth/config-file', () => ({ readAuthConfig: () => ({ localToken: 'owner' }) }));
 import { GET } from './route';
 
@@ -21,6 +22,7 @@ beforeEach(() => {
   vi.stubEnv('RI_DESKTOP_CLIENT_SECRET', 'private-desktop-capability');
   sessions.mockReset().mockReturnValue([]); running.mockReset().mockReturnValue([]); pending.mockReset().mockReturnValue([]);
   startedBy.mockReset().mockReturnValue(new Map()); startedActivity.mockReset().mockReturnValue(new Map());
+  continuing.mockReset().mockReturnValue([]);
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -45,6 +47,18 @@ describe('owner desktop activity API', () => {
         { sessionId: 'unread', label: 'Chat unread', state: 'unread' },
         { sessionId: 'running', label: 'Chat running', state: 'running' },
       ] });
+  });
+
+  it('counts a chat still working on its own as running, not unread, as the rail does', async () => {
+    const unread = { lastOutcomeEventAt: '2026-09-26T00:00:00Z' };
+    sessions.mockReturnValue([session('subagent', unread), session('done', unread)]);
+    continuing.mockReturnValue(['subagent']);
+    const body = readDesktopActivity(await GET(request()).json());
+    expect(body).toMatchObject({ running: 1, unread: 1, needsInput: 0 });
+    expect(body.targets).toEqual([
+      { sessionId: 'done', label: 'Chat done', state: 'unread' },
+      { sessionId: 'subagent', label: 'Chat subagent', state: 'running' },
+    ]);
   });
 
   it('leaves out a started chat whose answer already went back, as the rail does', async () => {

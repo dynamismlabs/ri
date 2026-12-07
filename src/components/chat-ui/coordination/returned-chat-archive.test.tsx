@@ -92,7 +92,7 @@ afterEach(async () => {
 
 async function render(children: ReactNode) {
   await act(async () => root.render(createElement(QueryClientProvider, { client },
-    createElement(ChatCapabilities.Provider, { value: { deliveryReceipts: false, prepareResults: false } },
+    createElement(ChatCapabilities.Provider, { value: { deliveryReceipts: false } },
       createElement(WorkContext, { navigation, activity }, children)))));
   await settle();
 }
@@ -232,7 +232,7 @@ describe('the card on a returned result', () => {
 
   it('stays out of shared team chats', async () => {
     await act(async () => root.render(createElement(QueryClientProvider, { client },
-      createElement(ChatCapabilities.Provider, { value: { deliveryReceipts: false, prepareResults: true, coordination: false } },
+      createElement(ChatCapabilities.Provider, { value: { deliveryReceipts: false, coordination: false } },
         createElement(WorkContext, { navigation, activity }, createElement(ReturnedChatArchive, { sessionId: WORK }))))));
     await settle();
     expect(states()).toEqual([]);
@@ -248,7 +248,7 @@ describe('which transcript messages get it', () => {
     ['a failed outcome the chat produced', event({ source: 'error', role: 'system', senderSessionId: null, raw: coordination('failed', 'system') })],
     ['an older answer saved before coordination metadata', event({ content: `[Ri agent request r1: response.]\nRequest: Fix the date tests.\nResponding chat: ${WORK}\nThe date tests pass.\n\n${AGENT_RESPONSE_INSTRUCTIONS}` })],
   ])('offers Archive chat beside the responding chat: %s', async (_name, returned) => {
-    await render(createElement(ExecutionEvent, { event: returned, sessionId: MAIN, handoffActions: false }));
+    await render(createElement(ExecutionEvent, { event: returned, sessionId: MAIN }));
     expect(container.querySelector(`[data-chat-link="${WORK}"]`)).not.toBeNull();
     expect(states()).toEqual(['active']);
   });
@@ -261,7 +261,7 @@ describe('which transcript messages get it', () => {
     ['a message from another chat', event({ raw: coordination('message') })],
     ['something the person shared', event({ raw: coordination('answer', 'human') })],
   ])('offers nothing on %s', async (_name, other) => {
-    await render(createElement(ExecutionEvent, { event: other, sessionId: MAIN, handoffActions: false }));
+    await render(createElement(ExecutionEvent, { event: other, sessionId: MAIN }));
     expect(container.querySelector(`[data-chat-link="${WORK}"]`)).not.toBeNull();
     expect(states()).toEqual([]);
   });

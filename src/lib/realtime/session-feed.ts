@@ -52,7 +52,7 @@ export function openSessionFeed(
       case 'reconcile': emit('reconcile', { status: message.status, replayed: message.replayed }); break;
       case 'delivery': emit('delivery', { eventId: message.eventId, delivery: message.delivery }); break;
       case 'transfer': emit('transfer', { transfer: message.transfer }); break;
-      case 'queue': emit('queue', { messages: message.messages }); break;
+      case 'queue': emit('queue', { messages: message.messages, limit: message.limit }); break;
       case 'session_updated': break;
       case 'device_updated': break;
     }

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5917309c-df01-4172-9b8c-2962eb1e7923",
+  "id": "6ab7e75e-2948-4ce8-8766-beb76269070d",
   "prevId": "89b3b3bd-c768-4b0b-8652-0258c54be846",
   "tables": {
     "agent_coordination_deliveries": {
@@ -6220,24 +6220,6 @@
             "next_attempt_at"
           ],
           "isUnique": false
-        },
-        "idx_notification_deliveries_channel_pending": {
-          "name": "idx_notification_deliveries_channel_pending",
-          "columns": [
-            "channel_id",
-            "status",
-            "created_at",
-            "id"
-          ],
-          "isUnique": false
-        },
-        "idx_notification_deliveries_channel_history": {
-          "name": "idx_notification_deliveries_channel_history",
-          "columns": [
-            "channel_id",
-            "created_at"
-          ],
-          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -10883,6 +10865,13 @@
         },
         "supersedes_id": {
           "name": "supersedes_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "walkthrough": {
+          "name": "walkthrough",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

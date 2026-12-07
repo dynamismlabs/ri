@@ -13,7 +13,7 @@ vi.mock('@/components/executions/restart-menu-item', () => ({ RestartMenuItem: (
 vi.mock('@/components/chat-ui/coordination/controls', () => ({ CoordinationSettings: () => createElement('p', null, 'Messages to other chats') }));
 
 const render = (coordination: boolean, sessionId: string | null = 'chat') => renderToStaticMarkup(
-  createElement(ChatCapabilities.Provider, { value: { deliveryReceipts: false, prepareResults: true, coordination } }, createElement(ChatMenu, { sessionId })),
+  createElement(ChatCapabilities.Provider, { value: { deliveryReceipts: false, coordination } }, createElement(ChatMenu, { sessionId })),
 );
 beforeEach(() => { h.canStop = undefined; });
 

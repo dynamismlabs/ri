@@ -1,0 +1,51 @@
+/**
+ * Whether the end of a chat's turn pings the person, and as what
+ * (docs/chat-sessions.md, "Pings at the end of a turn").
+ *
+ * The promise is: if Ri hasn't pinged you, nothing needs you. So a ping is
+ * held back only when another one is still coming, or when the agent said
+ * itself that nothing is needed on work someone else asked for. Silence from
+ * the agent never holds one back: a turn that set no status pings as before.
+ *
+ * Pure, so the rule is tested case by case on its own.
+ */
+
+/** Whose work a turn is doing. */
+export type TurnStarter =
+  /** A person's message, a reply to a request this chat made, or the agent carrying on with either. */
+  | 'you'
+  /** Another chat's question, message or delegation to this chat. Its answer goes back to that chat. */
+  | 'another_chat'
+  /** A schedule's message into this chat. */
+  | 'schedule';
+
+export interface TurnEndFacts {
+  failed: boolean;
+  starter: TurnStarter;
+  /** The status the agent set during this turn, or null when it set none. */
+  status: { needsYou: boolean } | null;
+  /**
+   * A subagent the agent started is still running. The agent is woken when
+   * it finishes, so another turn follows, and that turn reports.
+   */
+  subagentsRunning: boolean;
+}
+
+export type TurnEndPing =
+  /** The agent ended its turn waiting on the person. */
+  | 'needs_you'
+  /** Finished, with nothing needed. */
+  | 'done'
+  | 'failed';
+
+export function turnEndPing(facts: TurnEndFacts): TurnEndPing | null {
+  if (facts.failed) return 'failed';
+  // A question waits even while other work goes on: you can answer it now.
+  if (facts.status?.needsYou) return 'needs_you';
+  // The turn that reports on the running work pings instead.
+  if (facts.subagentsRunning) return null;
+  // Nothing needed on another chat's request or a schedule's run: the answer
+  // went where it was asked for.
+  if (facts.status && facts.starter !== 'you') return null;
+  return 'done';
+}

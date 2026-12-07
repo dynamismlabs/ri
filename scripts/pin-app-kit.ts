@@ -8,8 +8,8 @@
  * `packages/app-toolchain/kit/`. It also pins the pnpm that Ri carries to the version the kit
  * writes into every app it creates, then refreshes Ri's lockfile.
  *
- * The kit's public name isn't settled, so nothing here names it: the tarball is `kit-<version>-<commit>.tgz`
- * and Ri installs it under the alias `kit`.
+ * The tarball is `kit-<version>-<commit>.tgz`. Declare the name from the kit's
+ * manifest so pnpm deploy can match the tarball to its lockfile entry.
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -45,7 +45,8 @@ try {
   const [tarball] = fs.readdirSync(packed).filter((name) => name.endsWith('.tgz'));
   if (!tarball) throw new Error('The kit didn’t pack.');
 
-  const version = JSON.parse(fs.readFileSync(path.join(core, 'package.json'), 'utf8')).version as string;
+  const { name: packageName, version } = JSON.parse(fs.readFileSync(path.join(core, 'package.json'), 'utf8')) as { name: string; version: string };
+  if (!packageName) throw new Error('The kit’s package.json needs a name.');
   // The pnpm the kit writes into every app's packageManager, so the one Ri carries matches it.
   const cli = fs.readFileSync(path.join(core, 'dist/cli.js'), 'utf8');
   const pnpm = /packageManager\s*=\s*["']pnpm@([0-9][0-9A-Za-z.+-]*)["']/.exec(cli)?.[1];
@@ -60,9 +61,13 @@ try {
 
   const manifestPath = path.join(toolchain, 'package.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const previousPnpm = manifest.dependencies.pnpm;
-  manifest.dependencies.kit = `file:kit/${name}`;
-  manifest.dependencies.pnpm = pnpm;
+  const dependencies: Record<string, string> = manifest.dependencies;
+  const previousPnpm = dependencies.pnpm;
+  for (const [dependency, specifier] of Object.entries(dependencies)) {
+    if (specifier.startsWith('file:kit/')) delete dependencies[dependency];
+  }
+  dependencies[packageName] = `file:kit/${name}`;
+  dependencies.pnpm = pnpm;
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 
   run('pnpm', ['install', '--no-frozen-lockfile'], repo);

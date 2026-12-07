@@ -1,6 +1,6 @@
 ---
 name: {{SKILL_NAME}}
-description: Use when a task needs a real web browser, reading a page a plain fetch cannot (paywalled or login-gated articles, JS-heavy pages), acting on a site (clicking, filling a form, posting), pulling a file down from a site, or checking something behind a login. Also when the user says "read this link", "log into", "download from", or "do this on the web". The agent drives a real browser using the sites the user has signed the agent browser into.
+description: Use when a task needs a real web browser, reading a page a plain fetch cannot (paywalled or login-gated articles, JS-heavy pages), acting on a site (clicking, filling a form, posting), pulling a file down from a site, or checking something behind a login. Also when the user says "read this link", "log into", "download from", or "do this on the web". The agent drives a real browser using saved sessions or credentials available for the user's account, and can test login forms.
 ---
 
 # Agent browser
@@ -12,7 +12,7 @@ Ri's tools attach to an already-open profile automatically. Start with
 `browser_tabs(action: "list")`, select a tab by `index`, or use `action: "new"`
 with a `url` to open another tab with the same sign-ins. If another driver says
 the profile is "already in use", switch to Ri's tools. Ri handles connection
-recovery. A genuine login or challenge block still needs the user's attention.
+recovery. For login pages and challenges, follow the guidance below.
 
 ## When to use it, and when not to
 
@@ -76,11 +76,16 @@ This still connects through Ri, rather than launching another browser.
 
 A profile is a separate signed-in identity with its own cookies. `browser_profiles` lists them, the default is shown. Pass `profile: "<name>"` on any browser action to use a different one.
 
-Never automate a login form. If the user needs the agent signed into a site, tell them to open it and sign in once with `browser_open(url)` (a headed window they log into by hand), or the Settings "Open to sign in" button. From then on the session persists and reads work headless.
+Being asked to work in an account includes signing in when needed. Reuse its saved session first. If sign-in is required and you have credentials for that site and account, fill and submit the login form without asking for separate permission. Credentials may come from the user or a credential source they have given you access to, such as a 1Password vault. This applies to real accounts and test accounts. Login-form testing can also proceed without credentials when the test does not need them, such as checking empty-field validation.
+
+If you do not have the needed credentials, or sign-in requires verification only the user can complete, open the site with `browser_open(url)` (a headed window), or direct them to the Settings "Open to sign in" button, and ask them to sign in there. They do not need to share their password with the agent. The profile keeps the cookies and session, so you can continue in the same profile after they sign in and reuse it later while the session remains valid.
 
 ## Hand back when blocked
 
-If a `browser_read` or `browser_act` result carries a `blocked` field (kind `login` or `challenge`), stop. Do not try to log in or solve a CAPTCHA. Tell the user what is in the way ("this page wants a login, the agent browser is not signed into it") and let them handle it out of band. This is the correct outcome, not a failure to work around.
+A `blocked` field describes the page state. Handle it according to its kind:
+
+- `login`: follow the sign-in rule above. The signal alone is not a reason to stop or ask for permission.
+- `challenge`: try to complete the site's normal verification flow with the browser controls. A CAPTCHA alone is not a reason to stop. If you cannot complete the challenge, it requires the user's action, or the site reports a hard block, hand back with what needs attention. Do not loop on failed attempts.
 
 ## Files
 

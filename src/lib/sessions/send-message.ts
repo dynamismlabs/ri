@@ -86,6 +86,10 @@ export interface HumanMessageInput {
   actor: WorkerCommandActor;
   /** App context frozen for this message, saved as its `raw`. */
   connectedContext: unknown;
+  /** A scheduled message whose time came (docs/send-later.md), saved in its `raw` for the transcript. */
+  sentLater?: { sendAt: string; afterLimit?: true } | null;
+  /** Ri's own Continue after a usage limit, so a limit that stops it again counts toward the stops in a row. */
+  limitContinue?: boolean;
   /** The row exists already: health's orphan logic decides whether it goes. */
   isExistingRetry: boolean;
   /** Called once a new row is saved, in the same tick. */
@@ -99,7 +103,7 @@ export interface HumanMessageInput {
  */
 export async function sendHumanMessage(session: ChatSession, input: HumanMessageInput): Promise<{ ok: true; row: ChatEventRecord } | OperationFailure> {
   const id = session.id;
-  const { content, attachments, senderSessionId, actor, connectedContext, isExistingRetry } = input;
+  const { content, attachments, senderSessionId, actor, connectedContext, sentLater, limitContinue, isExistingRetry } = input;
   // Held from the moment a fresh message is saved until its dispatch has it.
   let releaseMessage: (() => void) | null = null;
   try {
@@ -144,7 +148,13 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
     // decision happens below: on retry we delegate to the health
     // check's orphan logic instead of unconditionally firing.
     const inserted = insertChatEvent({
-      ...(connectedContext ? { raw: { connectedAppContext: connectedContext } } : {}),
+      ...(connectedContext || sentLater || limitContinue ? {
+        raw: {
+          ...(connectedContext ? { connectedAppContext: connectedContext } : {}),
+          ...(sentLater ? { sentLater } : {}),
+          ...(limitContinue ? { limitContinue: true } : {}),
+        },
+      } : {}),
       id: input.id,
       sessionId: id,
       role: 'user',
@@ -267,13 +277,25 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
       // the message sitting there with no answer and no reason.
       let taken = false;
       // Final: orphan recovery never sends a refused message again (`SEND_REFUSED_SUBTYPE`).
+      // It runs in the dispatch's own error handler, where a throw would be a rejection
+      // nobody handles. So each step stands alone: one that fails (a chat gone from the
+      // database by now) is logged, and the others still settle the message.
+      const settle = (what: string, run: () => void) => {
+        try { run(); }
+        catch (err) {
+          console.error(`[send message] could not ${what} for ${id}:`, err instanceof Error ? err.message : String(err));
+        }
+      };
       const refused = (reason: string) => {
         if (taken) return;
-        recordSendRefused(id, row.id, reason);
-        failConversationMessage(row.id, reason);
-        if (failAgentRequestForMessage(row.id, reason)) {
-          void import('@/lib/coordination/service').then(({ drainAgentCoordination }) => drainAgentCoordination());
-        }
+        settle('say in the chat why its message was not sent', () => recordSendRefused(id, row.id, reason));
+        settle('fail its conversation message', () => failConversationMessage(row.id, reason));
+        settle('fail the agent request it carried', () => {
+          if (!failAgentRequestForMessage(row.id, reason)) return;
+          void import('@/lib/coordination/service')
+            .then(({ drainAgentCoordination }) => drainAgentCoordination())
+            .catch((err) => console.error('[send message] agent coordination did not drain:', err instanceof Error ? err.message : String(err)));
+        });
       };
       void (async () => {
         try {

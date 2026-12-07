@@ -15,6 +15,19 @@ In **Settings**, open **Notifications**. It tells you in one line whether you're
 
 Each channel can send a test, and you can turn one off or remove it.
 
+## When a chat pings you
+
+Ri makes one promise: if it hasn't pinged you, no chat needs you. So a ping means something, and you can stop checking.
+
+- **A question or an approval** always pings.
+- **A chat that ends its turn needing you** pings, whoever started that turn. The ping starts with what it needs from you, like "Give the go for staging".
+- **Work you asked for** pings when it's done. If the agent handed parts to subagents, you hear when it has their results, not before.
+- **An answer to another chat or a scheduled run's result** pings only when it needs you or failed. When the agent says nothing is needed, the answer has already gone where it was asked for.
+- **Work that stops before it reports back** pings, so a chat that was Working never goes quiet on you. Its chat is marked unread.
+- **A failed turn** always pings.
+
+An agent that doesn't say where it stands still pings when it's done. Only an agent saying nothing is needed holds a ping back.
+
 ## Choose what reaches you
 
 The routing table sets which events go to which channel:
@@ -34,5 +47,7 @@ Under **Advanced**, scheduled digests send you a summary on a schedule instead o
 Ri keeps up to five of the newest unsent alerts for each destination, so coming back does not flood you with old notifications. Desktop alerts expire after 15 minutes. Browser push and Telegram alerts expire after one hour if Ri has not sent them yet.
 
 Expired and skipped alerts stay in notification history. Your chats, tasks and saved results stay in Ri.
+
+Each destination catches up independently, so a slow service does not delay your other alerts. Turning off a destination stops Ri from starting new deliveries to it.
 
 On a Mac, the desktop app's notifications need a copy of Ri signed by Apple. Preview builds can't show them.

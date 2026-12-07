@@ -1,3 +1,4 @@
+import * as prSuggestion from '@/lib/server/operations/sessions/[id]/pr-suggestion';
 import * as launchPicker from '@/lib/server/operations/workspaces/picker';
 import * as skillCommands from '@/lib/server/operations/skills/commands';
 import { operationContext, unwrapOperation } from '@/lib/server/operation';
@@ -194,6 +195,7 @@ import * as operation172 from "@/lib/server/operations/sessions/[id]/transfer/fi
 import * as operation173 from "@/lib/server/operations/sessions/[id]/transfer/resume";
 import * as operation174 from "@/lib/server/operations/sessions/[id]/transfer/working-state";
 import * as operation175 from "@/lib/server/operations/sessions/[id]/tree";
+import * as operation269 from "@/lib/server/operations/sessions/[id]/tool-calls";
 import * as operation176 from "@/lib/server/operations/sessions/[id]/unpin";
 import * as operation177 from "@/lib/server/operations/sessions/[id]/unread";
 import * as operation178 from "@/lib/server/operations/sessions/[id]/view";
@@ -529,6 +531,7 @@ export const internalRouters = {
     pinPost: sp.input(operation143.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation143.POST(input, operationContext(ctx.request, input, "/sessions/[id]/pin")))),
     prGet: sp.input(operation144.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation144.GET(input, operationContext(ctx.request, input, "/sessions/[id]/pr")))),
     prPost: sp.input(operation144.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation144.POST(input, operationContext(ctx.request, input, "/sessions/[id]/pr")))),
+    prSuggestionGet: sp.input(prSuggestion.GETInput).query(async ({ input, ctx }) => unwrapOperation(await prSuggestion.GET(input, operationContext(ctx.request, input, '/sessions/[id]/pr-suggestion')))),
     prLinkGet: sp.input(operation145.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation145.GET(input, operationContext(ctx.request, input, "/sessions/[id]/pr-link")))),
     prsGet: sharedActionProcedure('read').input(operation146.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation146.GET(input, operationContext(ctx.request, input, "/sessions/[id]/prs")))),
     pullBasePost: sp.input(operation147.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation147.POST(input, operationContext(ctx.request, input, "/sessions/[id]/pull-base")))),
@@ -566,6 +569,7 @@ export const internalRouters = {
     transferResumePost: p.input(operation173.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation173.POST(input, operationContext(ctx.request, input, "/sessions/[id]/transfer/resume")))),
     transferWorkingStateGet: p.input(operation174.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation174.GET(input, operationContext(ctx.request, input, "/sessions/[id]/transfer/working-state")))),
     treeGet: sp.input(operation175.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation175.GET(input, operationContext(ctx.request, input, "/sessions/[id]/tree")))),
+    toolCallsGet: sp.input(operation269.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation269.GET(input, operationContext(ctx.request, input, "/sessions/[id]/tool-calls")))),
     unpinPost: sp.input(operation176.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation176.POST(input, operationContext(ctx.request, input, "/sessions/[id]/unpin")))),
     unreadPost: sp.input(operation177.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation177.POST(input, operationContext(ctx.request, input, "/sessions/[id]/unread")))),
     viewPost: sp.input(operation178.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation178.POST(input, operationContext(ctx.request, input, "/sessions/[id]/view")))),

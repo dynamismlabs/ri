@@ -81,7 +81,7 @@ export type WorkResultDetail = {
   successorId: string | null;
   reviewTargetId: string | null;
 };
-export type { WorkResultLink, WorkResultCodeRevision, WorkResultReviewSelection, WorkResultReviewScope, WorkResultReviewProvenance, WorkResultFeedbackContext } from '@/lib/db/schema';
+export type { WorkResultLink, WorkResultWalkthrough, WorkResultCodeRevision, WorkResultReviewSelection, WorkResultReviewScope, WorkResultReviewProvenance, WorkResultFeedbackContext } from '@/lib/db/schema';
 
 // ─── User State ────────────────────────────────────────────────
 
@@ -270,7 +270,10 @@ export type TeamAiAuthMode = NonNullable<TeamAiSettingsRecord['authMode']>;
 export type TeamChatTurnRecord = InferSelectModel<typeof teamChatTurns>;
 /** A message waiting in a chat's queue (docs/message-queue.md). */
 export type QueuedMessageRecord = WithCamelAttachments<InferSelectModel<typeof queuedMessages>> & { attachments: Attachment[] };
-export type CreateQueuedMessageInput = WithCamelAttachments<Omit<InferInsertModel<typeof queuedMessages>, 'createdAt' | 'updatedAt'>>;
+// `automatic` is a fact every creator states: Ri wrote the message (the usage
+// limit's Continue), or the person did. Nullable in the schema only for rows
+// from before the column (docs/send-later.md).
+export type CreateQueuedMessageInput = WithCamelAttachments<Omit<InferInsertModel<typeof queuedMessages>, 'createdAt' | 'updatedAt' | 'automatic'>> & { automatic: boolean };
 export type ApiKeyRecord = InferSelectModel<typeof apiKeys>;
 export type ApiKeyRole = ApiKeyRecord['role'];
 // A key always says which device it belongs to. Null for the home's own key

@@ -75,6 +75,17 @@ export const TERMINAL_BACKGROUND_TASK_STATUSES: ReadonlySet<BackgroundTaskStatus
   'killed',
 ]);
 
+/**
+ * Task types that are a subagent: agentex's neutral `subagent`, and the legacy
+ * Claude spellings on events from 0.0.32 and earlier. Everything else is a
+ * process (a shell command) or a kind agentex couldn't name.
+ */
+export const SUBAGENT_TASK_TYPES: readonly string[] = ['subagent', 'local_agent', 'remote_agent'];
+
+export function isSubagentTaskType(taskType: string | null | undefined): boolean {
+  return !!taskType && SUBAGENT_TASK_TYPES.includes(taskType);
+}
+
 /** Normalize agentex's `report`, absent on events from <= 0.0.36. */
 function reportFrom(value: unknown): DecodedBackgroundTaskEvent['report'] {
   const r = asRecord(value);

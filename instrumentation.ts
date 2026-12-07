@@ -80,6 +80,8 @@ export async function register() {
   // The queue gives apply.ts its sender when it loads (src/lib/sessions/message-queue-state.ts),
   // so a chat's next queued message goes once its turn finishes, with no screen open.
   await import('@/lib/sessions/message-queue');
+  // An update merged by an app's builder chat applies when the builder's turn finishes (src/lib/apps/update-apply.ts).
+  await import('@/lib/apps/update-apply');
   await (await import('@/lib/home/execution-startup')).startHomeExecutionRuntime();
 
   // Every agent's folders are in the home's records (docs/homes-spec.md

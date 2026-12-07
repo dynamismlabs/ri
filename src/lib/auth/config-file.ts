@@ -53,7 +53,7 @@ export interface AuthConfig {
   /** Name of the default agent browser profile. Null = "agent". Letters,
    *  digits, underscore, and hyphen only (it becomes a directory name). */
   browserDefaultProfile: string | null;
-  /** Durable handoffs and independent review require an explicit opt-in. */
+  /** Handoffs and independent review are on unless turned off (false). Null means never chosen. */
   handoffsEnabled: boolean | null;
   aiReviewEnabled: boolean | null;
   /** Where New app makes each personal app, as its own git repository. Null = `<app-root>/apps`

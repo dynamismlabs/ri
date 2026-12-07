@@ -71,10 +71,13 @@ export function queueNotification(event: NotificationEvent, options: NotifyOptio
 
 async function deliverRow(
   delivery: NotificationDeliveryRecord,
-  channel: NotificationChannelRecord,
   resolveAdapter: (channel: NotificationChannelRecord) => NotificationChannelAdapter | undefined,
 ): Promise<void> {
   try {
+    // Cleanup can yield while the person disables or changes a destination.
+    // Read it at the dispatch boundary for both normal sends and recovery.
+    const channel = getNotificationChannel(delivery.channelId);
+    if (!channel?.enabled) return;
     if (delivery.createdAt < notificationBacklogSince(channel)) {
       markDeliverySkipped(delivery.id, NOTIFICATION_EXPIRED_REASON);
       return;
@@ -106,21 +109,13 @@ async function deliverRow(
 export async function deliverNotification(queued: QueuedNotification, deps: NotifyDeps = {}): Promise<void> {
   const resolveAdapter = deps.resolveAdapter ?? defaultResolveAdapter;
   try {
-    const channels = new Map<string, NotificationChannelRecord>();
     for (const id of queued.channelIds) {
       const channel = getNotificationChannel(id);
-      if (channel) {
-        channels.set(id, channel);
-        await trimNotificationBacklog(channel);
-      }
+      if (channel) await trimNotificationBacklog(channel);
     }
     const deliveries = listProcessableDeliveries(queued.dedupeKey, queued.channelIds);
     await Promise.all(
-      deliveries.map(async (delivery) => {
-        const channel = channels.get(delivery.channelId);
-        if (!channel || !channel.enabled) return; // removed or turned off between queueing and sending
-        await deliverRow(delivery, channel, resolveAdapter);
-      }),
+      deliveries.map(delivery => deliverRow(delivery, resolveAdapter)),
     );
   } catch (err) {
     console.error('[notifier] delivery failed', { dedupeKey: queued.dedupeKey, err });
@@ -145,24 +140,24 @@ export const STRANDED_AFTER_MS = 60_000;
  * Rows younger than `olderThanMs` are left to the sender that queued them. Returns how many
  * it tried. Desktop alerts are claimed by the app and never sent by this sweep.
  * Each destination keeps only a handful of fresh alerts. Cleanup writes only
- * a bounded page at a time, yielding to requests between pages/destinations.
+ * a bounded page at a time, yielding to requests between pages. Destinations
+ * recover independently so provider I/O never holds the other destinations.
  */
 export async function drainPendingNotifications(
   opts: { olderThanMs?: number; deps?: NotifyDeps } = {},
 ): Promise<number> {
   const resolveAdapter = opts.deps?.resolveAdapter ?? defaultResolveAdapter;
   const cutoff = new Date(Date.now() - (opts.olderThanMs ?? STRANDED_AFTER_MS)).toISOString();
-  let attempted = 0;
-  for (const channel of listNotificationChannels()) {
-    await trimNotificationBacklog(channel);
-    if (channel.enabled && channel.kind !== 'in_app') {
-      const stranded = listStrandedDeliveries(channel.id, cutoff, notificationBacklogSince(channel), NOTIFICATION_MAX_PENDING);
-      await Promise.all(stranded.map(delivery => deliverRow(delivery, channel, resolveAdapter)));
-      attempted += stranded.length;
-    }
+  const attempts = await Promise.all(listNotificationChannels().map(async channel => {
     await setImmediate();
-  }
-  return attempted;
+    await trimNotificationBacklog(channel);
+    const current = getNotificationChannel(channel.id);
+    if (!current?.enabled || current.kind === 'in_app') return 0;
+    const stranded = listStrandedDeliveries(current.id, cutoff, notificationBacklogSince(current), NOTIFICATION_MAX_PENDING);
+    await Promise.all(stranded.map(delivery => deliverRow(delivery, resolveAdapter)));
+    return stranded.length;
+  }));
+  return attempts.reduce((total, count) => total + count, 0);
 }
 
 /** Matrix routing (default) or binding routing (opts.deliverTo) → the enabled target channels. */

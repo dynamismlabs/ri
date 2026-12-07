@@ -20,6 +20,9 @@ import { useTranscriptDensity } from '@/lib/client/transcript-density';
 import { coalesceApprovalRequests } from '@/lib/executions/integration-approvals';
 import { NO_RESPONSE_REQUESTED } from '@/lib/executions/conversation';
 import { partitionSubagentEvents } from '@/lib/executions/subagent';
+import { placeBackgroundReports } from '@/lib/executions/main-feed';
+import { deriveBackgroundTasks } from '@/hooks/use-background-tasks';
+import { BackgroundTasksByCallContext, tasksByCall } from '@/components/chat-ui/activity/background-task-context';
 import { isPlumbingTool } from '@/lib/executions/tool-display';
 import { cn } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
@@ -27,9 +30,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'rea
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { ActivityGroup } from '@/components/chat-ui/activity/activity-group';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
+import { LimitLine } from '@/components/chat-ui/activity/limit-line';
 import { TurnFilesFooter } from '@/components/chat-ui/artifacts/file-chip';
 import { ThinkingState } from '@/components/executions/thinking-state';
-import { buildTranscriptNodes } from '@/components/chat-ui/activity/transcript-grouping';
+import { buildTranscriptNodes, handoffPlacements } from '@/components/chat-ui/activity/transcript-grouping';
 
 // Layout effect that no-ops to a passive effect during SSR — the
 // transcript is a client component but still renders once on the server,
@@ -39,6 +43,12 @@ const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : use
 export interface ChatTranscriptProps {
   session: Pick<ChatSessionWithExecution, 'id' | 'startedAt'>;
   events: ChatEventDTO[] | undefined;
+  /**
+   * Launch rows of subagents whose steps are on the loaded page while the
+   * launch is further back (`useSubagentLaunches`). Drawn above the page so
+   * those steps nest inside their subagent. Never the pager's cursor.
+   */
+  launchEvents?: ChatEventDTO[];
   isLoading: boolean;
   isRunning: boolean;
   clientStatus?: Record<string, ClientEventStatus | undefined>;
@@ -53,11 +63,23 @@ export interface ChatTranscriptProps {
 }
 
 /** The same event grouping, paging, scroll anchoring and renderer for every execution audience. */
-export function ChatTranscript({ session, events: rawEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, eventHeader, eventFooter }: ChatTranscriptProps) {
+export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, eventHeader, eventFooter }: ChatTranscriptProps) {
   hot('render ChatTranscript');
   const { density } = useTranscriptDensity();
 
-  const events = useMemo(() => filterRenderable(rawEvents ?? []), [rawEvents]);
+  // The main feed is the main agent (lib/executions/main-feed.ts): finished
+  // background commands leave it, and a subagent's report goes where it
+  // belongs. Launch rows from further back come first: they are older than
+  // anything on the loaded page.
+  const events = useMemo(
+    () => placeBackgroundReports(filterRenderable(
+      launchEvents?.length ? [...launchEvents, ...(rawEvents ?? [])] : rawEvents ?? [],
+    )),
+    [rawEvents, launchEvents],
+  );
+
+  // How each background task ended, for the row that started it.
+  const taskByCall = useMemo(() => tasksByCall(deriveBackgroundTasks(rawEvents ?? [])), [rawEvents]);
 
   // Split off events a subagent produced. They stay fully rendered, but as
   // that subagent's own nested transcript under the tool call that launched
@@ -122,6 +144,9 @@ export function ChatTranscript({ session, events: rawEvents, isLoading, clientSt
     [renderEvents, isRunning, density, subagentEventsByCallId],
   );
 
+  // Each handoff card's fold, summary and next step depend on what came after it.
+  const placements = useMemo(() => handoffPlacements(renderEvents, isRunning), [renderEvents, isRunning]);
+
   // Index lookups for per-event flags (auth banner actionability, last row).
   const eventIndex = useMemo(() => {
     const m = new Map<string, number>();
@@ -159,6 +184,7 @@ export function ChatTranscript({ session, events: rawEvents, isLoading, clientSt
   }, [events, session.startedAt]);
 
   return (
+    <BackgroundTasksByCallContext.Provider value={taskByCall}>
     <Conversation className="flex-1 min-h-0" initial="instant">
       <ConversationContent className="gap-3 px-5 pt-4 pb-8 max-w-3xl mx-auto" scrollClassName={scrollClassName}>
         <InitialScrollSnap sessionId={session.id} ready={!isLoading} />
@@ -202,9 +228,9 @@ export function ChatTranscript({ session, events: rawEvents, isLoading, clientSt
           const event = node.event;
           const idx = eventIndex.get(event.id) ?? -1;
           return (
-            <div key={event.id}>
+            <div key={event.id} data-event-id={event.id}>
               {eventHeader?.(event)}
-              <ExecutionEvent
+              {event.limitFailure ? <LimitLine event={event} /> : <ExecutionEvent
               event={event}
               sessionId={session.id}
               // Merge result summaries onto call rows only in condensed
@@ -225,7 +251,8 @@ export function ChatTranscript({ session, events: rawEvents, isLoading, clientSt
               voiceSent={voiceSentIds?.has(event.id) ?? false}
               clientStatus={clientStatus[event.id]}
               approvalGroup={approvalGroups.get(event.id)}
-            />
+              handoff={placements.get(event.id)}
+            />}
               {eventFooter?.(event)}
             </div>
           );
@@ -250,6 +277,7 @@ export function ChatTranscript({ session, events: rawEvents, isLoading, clientSt
         <ConversationScrollButton className="static" />
       </div>
     </Conversation>
+    </BackgroundTasksByCallContext.Provider>
   );
 }
 

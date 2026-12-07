@@ -11,9 +11,9 @@ await vi.hoisted(async () => {
   vi.stubGlobal('document', document);
 });
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), identity: vi.fn(), logo: null as string | null, assign: vi.fn(), settings: vi.fn(), home: null as { home: { id: string; kind: 'personal' | 'team'; name: string } } | null }));
-vi.mock('@/lib/spaces/my-ri-client', () => ({ myRiClient: { spaces: { list: { query: mocks.list }, identity: { query: mocks.identity } } } }));
-vi.mock('@/lib/spaces/client-cache', () => ({ teamConnectionsKey: () => ['teams'], teamIdentityKey: (id: string) => ['team-identity', id] }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), identity: vi.fn(), personal: vi.fn(), logo: null as string | null, assign: vi.fn(), settings: vi.fn(), home: null as { home: { id: string; kind: 'personal' | 'team'; name: string; color?: string | null } } | null }));
+vi.mock('@/lib/spaces/my-ri-client', () => ({ myRiClient: { spaces: { list: { query: mocks.list }, identity: { query: mocks.identity }, personalContext: { query: mocks.personal } } } }));
+vi.mock('@/lib/spaces/client-cache', () => ({ teamConnectionsKey: () => ['teams'], teamIdentityKey: (id: string) => ['team-identity', id], myRiContextKey: () => ['my-ri'] }));
 vi.mock('@/hooks/use-user-state', () => ({ useCoordinatorIdentity: () => ({ imageUrl: mocks.logo }) }));
 vi.mock('@/components/home/home-context', () => ({ useOptionalHomeContext: () => mocks.home }));
 import { SpaceSelector } from './space-selector';
@@ -27,6 +27,7 @@ beforeEach(() => {
   mocks.home = null;
   mocks.logo = null;
   mocks.identity.mockResolvedValue({ logoFileName: null });
+  mocks.personal.mockResolvedValue({ home: { id: 'my-ri', kind: 'personal', name: 'Trey', color: null } });
   const { window, document } = parseHTML('<!doctype html><html><body><div id="root"></div></body></html>');
   for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'CustomEvent', 'Event', 'MutationObserver']) {
     vi.stubGlobal(name, name === 'window' ? window : name === 'document' ? document : window[name as keyof typeof window]);
@@ -137,4 +138,38 @@ it.each(['no logo', 'offline'] as const)('keeps the Team selectable with initial
   expect(item.querySelector('[aria-hidden]')?.textContent).toBe('T');
   await act(async () => item.click());
   expect(mocks.assign).toHaveBeenCalledWith(`/space/${teamId}`);
+});
+
+it("draws each space in its color: My Ri's from My Ri, the open team's live, others as last read, a personal pick over all", async () => {
+  mocks.home = { home: { id: teamId, kind: 'team', name: 'Team Huffine', color: '#2fb67c' } };
+  mocks.personal.mockResolvedValue({ home: { id: 'my-ri', kind: 'personal', name: 'Trey', color: '#8b6cf0' } });
+  mocks.list.mockResolvedValue([
+    { id: teamId, name: 'Team Huffine', status: 'active', teamColor: '#e8664f', colorOverride: null },
+    { id: 'other', name: 'Other Team', status: 'active', teamColor: '#22b5c9', colorOverride: '#f2a93b' },
+  ]);
+  await render('phone');
+  const trigger = document.querySelector<HTMLElement>('[aria-label$="Switch space"]')!;
+  // On the phone the button is the mark, filled with the color. The menu names every space.
+  expect(trigger.getAttribute('aria-label')).toBe('Space: Team Huffine. Switch space');
+  expect(trigger.textContent).toBe('T');
+  expect(trigger.getAttribute('data-space-color')).toBe('#2fb67c');
+  expect(trigger.style.getPropertyValue('--control-fill')).toBe('#2fb67c');
+  expect(trigger.querySelector('[data-space-color]')).toBeNull();
+  await openMenu();
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  expect(items.slice(0, 3).map(item => item.querySelector('[data-space-color]')?.getAttribute('data-space-color') ?? null)).toEqual(['#8b6cf0', '#2fb67c', '#f2a93b']);
+  expect(mocks.personal).toHaveBeenCalledOnce();
+  // Colors opens My Ri's Settings, Teams, where they're picked.
+  const colors = items.find(item => item.textContent?.trim() === 'Colors')!;
+  await act(async () => colors.click());
+  expect(mocks.assign).toHaveBeenCalledWith('/?settings=teams');
+});
+
+it("keeps the plain marks, and asks My Ri nothing, when nobody picked a color", async () => {
+  delete document.documentElement.dataset.riSpace;
+  mocks.home = { home: { id: 'personal', kind: 'personal', name: 'My Ri', color: null } };
+  await render('wide');
+  await openMenu();
+  expect(document.querySelectorAll('[data-space-color]')).toHaveLength(0);
+  expect(mocks.personal).not.toHaveBeenCalled();
 });

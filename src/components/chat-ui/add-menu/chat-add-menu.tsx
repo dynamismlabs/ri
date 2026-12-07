@@ -7,9 +7,14 @@
  * menu is open, since every composer carries one.
  */
 
-import { useState, type ComponentProps, type RefObject } from 'react';
+import { useRef, useState, type ComponentProps, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Clock, FolderPlus, Plug } from 'lucide-react';
+import { ClockArrowUp, FolderPlus, Plug } from 'lucide-react';
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/system/popover';
+import { SendLaterPicker } from '@/components/chat-ui/queue/send-later-picker';
+import type { SendLaterChoice } from '@/components/chat-ui/queue/send-later-repeat';
+import { useMessageQueue } from '@/hooks/use-message-queue';
+import { useTouchFirst } from '@/hooks/use-touch-first';
 import { LinkedFolderDefiner } from '@/components/agents/agent-folders';
 import { useChatCapabilities } from '@/components/chat-ui/chat-capabilities';
 import type { ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
@@ -17,27 +22,70 @@ import { usePersonalServices } from '@/components/home/use-personal-services';
 import { AppCompanionRows } from '@/components/apps/app-companion-rows';
 import { ChatAppToolsDialog, ChatAppToolsRow } from '@/components/apps/chat-app-tools';
 import { useSettingsLink } from '@/components/settings/settings-destination';
-import { ScheduleChatDialog } from '@/components/triggers/schedule-chat-button';
 import { DropdownMenuSeparator } from '@/components/system/menu';
 import { useSession } from '@/hooks/use-execution';
 import { useAgentFolders, useMentionAgents, useWorkspace } from '@/hooks/use-workspaces';
-import { canScheduleChat } from '@/lib/triggers/chat-schedule';
 import { trpc } from '@/lib/trpc/client';
 import { AddMenuRow, ComposerAddMenu } from './composer-add-menu';
 import { ComposerMentionRows } from './composer-mention-rows';
 
-type Opened = 'schedule' | 'folder' | 'apps' | null;
+type Opened = 'folder' | 'apps' | null;
 
-export function ChatAddMenu({ sessionId, ...menu }: Omit<ComponentProps<typeof ComposerAddMenu>, 'children' | 'mentions'> & {
+export function ChatAddMenu({ sessionId, onSendLater, history, ...menu }: Omit<ComponentProps<typeof ComposerAddMenu>, 'children' | 'mentions' | 'afterCloseRef'> & {
   sessionId: string;
+  /**
+   * Send later (docs/send-later.md): the time, or the repeat, picked from
+   * the row's picker. The composer then sends the message it holds that way.
+   * Without it, the row doesn't show.
+   */
+  onSendLater?: (choice: SendLaterChoice) => void;
+  /** This chat's History in the picker, and how to show one of its messages. */
+  history?: { sessionId: string; onShow: (eventId: string) => void };
 }) {
   const [opened, setOpened] = useState<Opened>(null);
+  const [pickingTime, setPickingTime] = useState(false);
+  const afterCloseRef = useRef<(() => void) | null>(null);
+  const touch = useTouchFirst();
+  const { data: queue } = useMessageQueue(sessionId, !!onSendLater);
   return (
     <>
-      <ComposerAddMenu {...menu} mentions={<MentionRows sessionId={sessionId} editor={menu.editor} />}>
-        <ChatRows sessionId={sessionId} onOpen={setOpened} />
-      </ComposerAddMenu>
-      <ScheduleChatDialog sessionId={sessionId} open={opened === 'schedule'} onOpenChange={(open) => setOpened(open ? 'schedule' : null)} />
+      <Popover open={pickingTime} onOpenChange={setPickingTime}>
+        <PopoverAnchor asChild>
+          <span className="inline-flex">
+            <ComposerAddMenu {...menu} afterCloseRef={afterCloseRef} mentions={<MentionRows sessionId={sessionId} editor={menu.editor} />}>
+              <ChatRows
+                sessionId={sessionId}
+                onOpen={setOpened}
+                onSendLater={onSendLater ? () => { afterCloseRef.current = () => setPickingTime(true); } : undefined}
+              />
+            </ComposerAddMenu>
+          </span>
+        </PopoverAnchor>
+        <PopoverContent
+          side="top"
+          align="start"
+          padding="xs"
+          className="w-72"
+          // A touch screen has no keyboard to move: nothing to focus, and no ring.
+          onOpenAutoFocus={touch ? (event) => event.preventDefault() : undefined}
+        >
+          <SendLaterPicker
+            limit={queue?.limit}
+            touch={touch}
+            holdTip={touch}
+            autoFocus={!touch}
+            onPick={(at) => {
+              setPickingTime(false);
+              onSendLater?.({ kind: 'once', at });
+            }}
+            onRepeat={(repeat) => {
+              setPickingTime(false);
+              onSendLater?.({ kind: 'repeat', repeat });
+            }}
+            history={history && { sessionId: history.sessionId, onShow: (eventId) => { setPickingTime(false); history.onShow(eventId); } }}
+          />
+        </PopoverContent>
+      </Popover>
       {opened === 'folder' && <LinkFolderDialog sessionId={sessionId} onClose={() => setOpened(null)} />}
       <ChatAppToolsDialog chatId={sessionId} open={opened === 'apps'} onOpenChange={(open) => setOpened(open ? 'apps' : null)} />
     </>
@@ -59,9 +107,11 @@ function MentionRows({ sessionId, editor }: {
   return <ComposerMentionRows editor={editor} agents={agents.length > 0} connectors={(connectors?.total ?? 0) > 0} />;
 }
 
-function ChatRows({ sessionId, onOpen }: {
+function ChatRows({ sessionId, onOpen, onSendLater }: {
   sessionId: string;
   onOpen: (opened: Opened) => void;
+  /** The Send later row: once the menu closes, its time picker opens. */
+  onSendLater?: () => void;
 }) {
   const { data: chat } = useSession(sessionId);
   const personalServices = usePersonalServices();
@@ -74,7 +124,7 @@ function ChatRows({ sessionId, onOpen }: {
   return (
     <>
       <DropdownMenuSeparator />
-      {canScheduleChat(chat) && <AddMenuRow icon={Clock} onSelect={() => onOpen('schedule')}>Schedule this chat</AddMenuRow>}
+      {onSendLater && <AddMenuRow icon={ClockArrowUp} onSelect={onSendLater}>Send later</AddMenuRow>}
       {folderAgentId && <AddMenuRow icon={FolderPlus} onSelect={() => onOpen('folder')}>Link a folder</AddMenuRow>}
       <ChatAppToolsRow chatId={chat.id} onOpen={() => onOpen('apps')} />
       <AppCompanionRows chatId={chat.id} />

@@ -215,7 +215,7 @@ chat_events
 - `tool_result` — tool returning a result
 - `system` — session init, meta, compaction boundary markers
 - `result` — run / turn completion (ExecutionResult lives here; full object in `raw`)
-- `background_task` — terminal subagent or background process outcome, with the normalized lifecycle event in `raw`
+- `background_task` — terminal subagent or background process outcome, with the normalized lifecycle event in `raw`. It is the chat's outcome (Unread, the review target) only for a subagent the session itself started. A finished shell command, or a subagent another subagent started, reports to the agent, which Claude Code wakes to answer, and that answer is the outcome (`isOutcomeEvent` in `src/lib/db/queries.ts`). The transcript follows the same line (`src/lib/executions/main-feed.ts`): a finished command never renders as a row (its launch row shows how it ended, and the background list keeps it), a nested subagent's report renders inside its parent subagent, and a foreground subagent's report closes its own nested transcript. Only a report that is news to the main agent stays in the feed. When nested steps are on the loaded page but their launch row is further back, the transcript fetches the launch rows (`sessions.toolCallsGet`, `listToolCallEvents`) so the steps never spill into the feed
 - `rate_limit` — throttling signals
 - `error` — API or harness errors
 - `recap` — idle-timer summary the CLI emits when the user has been away (Claude Code `away_summary`); distinct from compaction, it doesn't replace context — it's a chat-visible "here's where we left off" note
@@ -557,6 +557,36 @@ notifications
 Each notification is triageable: dismiss, act on it, or promote its content into one of the active threads (promotion writes a small reference-style message into the target thread with `refs.notification_id` back-linking, not a wholesale merge).
 
 The routing rule: **did the user ask for this in an active thread they're currently engaged with?** → result surfaces in that thread. Otherwise → notifications. Err toward notifications when unsure; thread pollution is worse than an extra card.
+
+### Pings at the end of a turn
+
+The promise: **if Ri hasn't pinged you, nothing needs you.** Two failures broke it before this design. Turns Claude Code starts by itself (woken when a background task it started finishes) had no run, so they sent nothing, including the ones that asked the person for something. And every answer to another chat or a schedule pinged, needed or not. On one real day that was about 200 pings with 16 needs-you turns missed.
+
+**The rule** (`src/lib/notifications/turn-end.ts`, pure, tested case by case):
+
+| The turn ended | Ping |
+|---|---|
+| Failed | `failed`, always |
+| The agent set a needs-you status during it | `needs_you`, whoever started the turn, even with subagents still running |
+| A subagent the chat started is still running | none: the turn that reports on it pings |
+| The agent said nothing is needed, on another chat's request or a schedule's run | none: the answer went where it was asked for |
+| Anything else, including no status at all | `done` |
+
+Only an explicit "nothing needed" holds a ping back. Silence never does. A shell command left running (a dev server, a watch) never holds one back: it can run for hours and the agent isn't waiting on it.
+
+**The facts** (`src/lib/notifications/turn-pings.ts`):
+
+- *Whose work:* a run with a `triggerId` is a schedule's. A run that accepted an agent-sent `request` or `message` delivery (`runAnswersAnotherChat`) is another chat's. Everything else, including an answer coming back to a request this chat made, is the person's.
+- *This turn's status:* `chat_sessions.turn_status`, counted only when its `at` is no earlier than the turn's start (2 s slack, since a turn's start comes from the runner's clock).
+- *Subagents running:* the live background task ids (here or mirrored from a device), decoded through their lifecycle events, with `isSubagentTaskType` (`src/lib/sessions/continuing.ts`).
+
+**Runs Ri sent** decide in `runTerminal` (`emit.ts`), on the run's terminal notification. A needs-you ping is titled `Needs you · <label>` and its body is the status line, which starts with what the person has to do, then the reply for channels with room. Done keeps ✅ and the reply.
+
+**Turns Claude starts itself** (agentex `turn_start` with `trigger: 'resume'`) have no send, so no run and no `turn_result`. The runner remembers when one opened (`openTurnOpeners.startedAt`) and reports `own_turn_ended` on its `turn_end`, or with reason `session_closed` when the harness is torn down mid-turn. The signal journals from a device like any other. The home (`applyRunnerSignal`) hands it to `notifyOwnTurnEnded`, which applies the same rule, taking whose work it is from the chat's newest run (the work the turn carries on). A message sent during the turn (⌘Enter) joins it, and that message's run pings for the turn's end, so the turn itself sends nothing when the newest run was created after it opened. `reason` other than `result` or `session_closed` (cancelled, refused, discarded) sends nothing: a person who stopped it is there. These turns are still not runs, so their cost isn't tracked on one.
+
+**The safety net.** A ping held back for a running subagent is a promise that a later turn reports. `recordTurnEnd` keeps a token per chat (in `processState`) when that happens. When the chat goes quiet (no turn, nothing running: `scheduleQuietWorkResultDispatch`), `noteChatQuiet` waits `STOPPED_GRACE_MS` (60 s) for the reporting turn, which Claude opens within a second or two. If none comes and the token is unchanged, Ri pings `Needs you · <label>`, "Its work stopped before it reported back", and marks the chat unread. A harness torn down mid-turn arms the same net. The token is in memory, so a restart of Ri itself loses it, and the chat simply stops showing Working.
+
+**The list matches.** The rail (`continuingSessionIds`) and the desktop dock badge (`/api/desktop/activity`) count a chat with a subagent running, no turn running and no needs-you status as Working (`listContinuingSessions`). The strip above the composer ends with "you'll hear back" on the same rule (`runningWorkState`). A needs-you chat with work still going shows needs you, never Working.
 
 ### Execution sessions (CLI as source of truth)
 

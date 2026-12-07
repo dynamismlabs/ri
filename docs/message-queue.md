@@ -17,7 +17,7 @@ one per turn. Each queued message has **Send now**, **Edit** and **Delete**.
 | Enter (or the send button) | Send | Queue |
 | ⌘Enter | Send | Send now |
 
-Hovering the send button while the chat works shows both, with their keys.
+The arrow beside the send button shows both, with their keys (docs/send-later.md).
 The placeholder names ⌘↩ while the chat works, since Enter's new meaning is
 the one the person would otherwise have to discover. On a touch device Enter
 adds a line and the button queues. Send now is on the queued row.
@@ -67,6 +67,16 @@ loop, loaded as its own chunk, makes Turbopack's Windows production build
 panic. The queue gives its sender there when it loads
 (`provideQueueSender`), and the home's startup (`instrumentation.ts`) loads
 it, so the queue moves with no screen open.
+
+## Messages with a time
+
+A queued message can also wait for a time (`queued_messages.send_at`): the
+person's Send later, or the Continue Ri queues when a usage limit stops a
+turn. Once its time comes it goes as soon as the chat is quiet, ahead of the
+plain queue and even while the queue is held, because its time was chosen.
+After it, the plain queue follows its usual rule. The scheduler's tick
+drains chats with one due. The whole design, the limit wait included, is in
+`docs/send-later.md`.
 
 ## Where it lives
 

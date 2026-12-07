@@ -9,8 +9,10 @@ import { Button } from '@/components/system/button';
 
 import { APP_NAME } from '@/constants/app';
 import { trpc, trpcClient } from '@/lib/trpc/client';
-import { useCatalogApp } from './app-catalog';
+import { askCatalogUpdate, useCatalogApp } from './app-catalog';
 import { AppStatusLine } from './app-status';
+import { catalogUpdateOffer } from './update-offer';
+import { versionLabel } from '@/lib/apps/version-label';
 
 /**
  * Where an app's source lives (docs/personal-apps.md "Building and changing apps"), so Ri can fix
@@ -38,6 +40,8 @@ export function AppSourcePanel({ appId, appName, onOpenBuild }: { appId: string;
   const catalogApp = useCatalogApp(source.data?.id);
   if (source.isPending) return null;
   const data = source.data;
+  // Against the version the app's record says runs, as its page and card judge it.
+  const offer = data ? catalogUpdateOffer(catalogApp, data.catalogVersion) : null;
 
   return (
     <section aria-labelledby="app-source" className="space-y-2">
@@ -49,10 +53,10 @@ export function AppSourcePanel({ appId, appName, onOpenBuild }: { appId: string;
           {data.createdByRi && data.url && data.folder && <AppStatusLine sourceId={data.id} name={data.name} />}
           {catalogApp && (
             <p className="text-muted-foreground">
-              From {APP_NAME}&apos;s catalog, {catalogApp.installedVersion ?? 'unknown version'}.
-              {catalogApp.updateAvailable && <> {catalogApp.version} is available. <Button
+              From {APP_NAME}&apos;s catalog, {versionLabel(data.catalogVersion) || 'unknown version'}.
+              {offer && <> {catalogApp.renamedFrom ? `${data.name} is now ${offer.label}.` : `${offer.label} is available.`} <Button
                 type="button"
-                onClick={() => onOpenBuild(data.id)}
+                onClick={() => { askCatalogUpdate(data.id); onOpenBuild(data.id); }}
                 variant="link"
                 size="sm"
               >Update</Button></>}

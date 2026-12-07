@@ -181,7 +181,7 @@ ri agent browser_import_cookies [--param value]
 
 ## browser_open
 
-Connect to the agent browser if it is already open, or launch a headed window so a human can sign in. An open browser is supported and does not need to be closed first. The human signs in by hand and the session persists. For ordinary browsing use browser_read or browser_tabs directly, which also connect automatically. Not for automated login. profile selects which identity to open (default "agent").
+Connect to the agent browser if it is already open, or launch a headed window. An open browser is supported and does not need to be closed first. If needed credentials are unavailable or verification requires the user, ask them to sign in here, then continue with the saved session in the same profile. If credentials for that site and account are available, sign in with browser_act without asking for separate login permission. Login-form testing also uses browser_act. For ordinary browsing use browser_read or browser_tabs directly, which also connect automatically. profile selects which identity to open (default "agent").
 
 Changes data.
 
@@ -207,7 +207,7 @@ ri agent browser_profiles
 
 ## browser_read
 
-Read a web page through the agent browser. Reuses an already-open profile automatically, launching only when needed. Do not ask the user to close the browser to take it over. Navigates when a url is given, then returns the page. mode "snapshot" (default) is the accessibility tree of the whole page with [ref=..] ids to act on (selector narrows it to one element's subtree, the way to look at part of a big page), "text" is the readable article body, "screenshot" is a set-of-marks image for canvas or shadow-DOM pages, "pdf" files the page as a Ri attachment. Reads are ungated within the login scope you curate. If a login or challenge wall is detected, the result carries a "blocked" field: hand back to the user, do not try to log in. profile selects which logged-in identity to use (default "agent").
+Read a web page through the agent browser. Reuses an already-open profile automatically, launching only when needed. Do not ask the user to close the browser to take it over. Navigates when a url is given, then returns the page. mode "snapshot" (default) is the accessibility tree of the whole page with [ref=..] ids to act on (selector narrows it to one element's subtree, the way to look at part of a big page), "text" is the readable article body, "screenshot" is a set-of-marks image for canvas or shadow-DOM pages, "pdf" files the page as a Ri attachment. Reads are ungated within the login scope you curate. A "blocked" field describes a detected login or challenge wall, not an automatic stop. Working in an account includes signing in with credentials available for that site and account from the user or a credential source they have given you access to, such as a 1Password vault. Do not ask for separate login permission. Login-form testing can proceed without credentials when the test does not need them. If needed credentials are unavailable or verification requires the user, use browser_open for them to sign in, then reuse the saved session. Try CAPTCHA and verification challenges through the normal browser controls. Hand back if you cannot complete them, they require the user, or the site reports a hard block. Do not loop on failed attempts. profile selects which logged-in identity to use (default "agent").
 
 Reads only.
 
@@ -1831,7 +1831,7 @@ ri agent reply_agent_request [--param value]
 
 ## report_result
 
-Save a durable handoff for useful work after reading get_handoff_context and preparing the handoff with its applicable guidance. Requires a signed producing Ri chat. Use ordinary chat for progress, questions and confirmations. Uploaded files, labeled HTTP(S) URLs and preview references are retained. Saving never accepts, completes or ships work. Retry identical intent with the same request_id.
+Hand finished work to the person so checking it is quick, after reading get_handoff_context. It shows under your final message in the chat: where to try it, screenshots, steps to check it, what you checked and couldn't, a button for your next step, and folded details. title and body are plain English for the person. Requires a signed producing Ri chat. Use ordinary chat for progress, questions and confirmations. Saving never accepts, completes or ships work. Retry identical intent with the same request_id.
 
 Changes data.
 
@@ -1842,6 +1842,12 @@ Changes data.
 | `title` | string | no |   |
 | `attachments` | list of object | no |   |
 | `links` | list of object | no |   |
+| `try_it` | list of object | no | Where the person can use the work right now, best first: the app running locally (`http://localhost:<port>`), a beamd link, a preview, or the staging or live site. Each is `{"kind":"url","label":"Open locally","url":"http://localhost:3000/tasks"}`. Start what needs starting before you hand off. |
+| `steps` | list of object | no | Two to four things the person does to check the work, each with what they should see: `{"step":"Open a task and set Repeat to Weekly","expect":"Next: Mon Dec 1 appears under the date"}`. |
+| `checked` | list of string | no | What you verified yourself, concretely: "Clicked through it at phone width", "All 214 tests pass". |
+| `not_checked` | list of string | no | What you could not verify, so the person knows where to look. |
+| `next_step` | object | no | The one thing you will do when they say go, as a button. label is short ("Merge PR #80"). message is sent to this chat as the person's reply ("Looks good. Merge PR #80."). |
+| `details` | string | no | Markdown for the technical record: commits, branches, files, test counts, IDs. Shown folded. |
 | `attention` | string | no |   |
 | `task_ids` | list of string | no |   |
 | `supersedes_id` | string | no |   |

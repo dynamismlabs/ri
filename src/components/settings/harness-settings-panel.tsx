@@ -24,9 +24,11 @@ import {
 } from '@/hooks/use-harnesses';
 import { useUserState } from '@/hooks/use-user-state';
 import {
+	effortForModel,
 	effortOptionsForModel,
 	type ModelOption,
 } from '@/lib/harness/options';
+import { harnessServerSnapshot, reconcileHarnessPaneDraft, type HarnessPaneDraft } from './harness-draft';
 import { cn } from '@/lib/utils';
 import { serviceTierForModel, serviceTierOptions } from '@/lib/harness/service-tiers';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -108,24 +110,38 @@ function HarnessPane({
   const removeCustom = useRemoveCustomModel();
   const [query, setQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const [enabled, setEnabled] = useState<string[]>(harness.settings.enabledModels);
-  const [defaultModel, setDefaultModel] = useState<string | null>(harness.settings.defaultModel);
-  const [defaultVariant, setDefaultVariant] = useState<string | null>(harness.settings.defaultVariant);
-  const [defaultEffort, setDefaultEffort] = useState<EffortLevel | null>(harness.settings.defaultEffort);
-  const [defaultServiceTier, setDefaultServiceTier] = useState<string | null>(harness.settings.defaultServiceTier);
+  const [draft, setDraft] = useState<HarnessPaneDraft | null>(null);
+
+  const serverSnapshot = useMemo<HarnessPaneDraft>(
+    () => harnessServerSnapshot(catalog.data, harness.settings),
+    [catalog.data, harness.settings],
+  );
+
+  const currentDraft = useMemo<HarnessPaneDraft>(
+    () => (draft
+      ? reconcileHarnessPaneDraft(harness.id, draft, serverSnapshot, catalog.models, true)
+      : serverSnapshot),
+    [catalog.models, draft, harness.id, serverSnapshot],
+  );
+  const { enabled, defaultModel, defaultVariant, defaultEffort, defaultServiceTier } = currentDraft;
+  const updateDraft = (updater: (prev: HarnessPaneDraft) => HarnessPaneDraft) =>
+    setDraft((prev) => updater(prev
+      ? reconcileHarnessPaneDraft(harness.id, prev, serverSnapshot, catalog.models, true)
+      : serverSnapshot));
 
   const selectedDefault = catalog.models.find((model) => model.id === defaultModel) ?? null;
   const variants = selectedDefault?.variants?.filter((variant) => !variant.disabled) ?? [];
   const efforts = effortOptionsForModel(harness.id, selectedDefault);
   const speeds = serviceTierOptions(selectedDefault);
-  const dirty = useMemo(() => {
-    const initial = catalog.data?.enabledModelIds ?? harness.settings.enabledModels;
-    return [...initial].sort().join('\n') !== [...enabled].sort().join('\n')
-      || defaultModel !== (catalog.data?.defaultModel ?? harness.settings.defaultModel)
-      || defaultVariant !== (catalog.data?.defaultVariant ?? harness.settings.defaultVariant)
-      || defaultEffort !== (catalog.data?.defaultEffort ?? harness.settings.defaultEffort)
-      || defaultServiceTier !== (catalog.data?.defaultServiceTier ?? harness.settings.defaultServiceTier);
-  }, [catalog.data, defaultEffort, defaultModel, defaultVariant, defaultServiceTier, enabled, harness.settings]);
+  const effectiveDefaultEffort = selectedDefault
+    ? effortForModel(harness.id, selectedDefault, defaultEffort)
+    : defaultEffort;
+  const dirty =
+    [...serverSnapshot.enabled].sort().join('\n') !== [...enabled].sort().join('\n')
+    || defaultModel !== serverSnapshot.defaultModel
+    || defaultVariant !== serverSnapshot.defaultVariant
+    || effectiveDefaultEffort !== serverSnapshot.defaultEffort
+    || defaultServiceTier !== serverSnapshot.defaultServiceTier;
 
   const persist = async () => {
     try {
@@ -134,9 +150,10 @@ function HarnessPane({
         enabledModelIds: enabled,
         defaultModel,
         defaultVariant,
-        defaultEffort,
+        defaultEffort: effectiveDefaultEffort,
         defaultServiceTier,
       });
+      setDraft(null);
       toast.success(`${harness.name} models saved`);
     } catch (error) {
       toast.error('Could not save harness settings', {
@@ -196,8 +213,13 @@ function HarnessPane({
         <PinModelInput
           providerId={harness.id}
           onPinned={(model) => {
-            setEnabled((prev) => [...new Set([...prev, model.id])]);
-            setDefaultModel((prev) => prev ?? model.id);
+            setDraft((prev) => (prev
+              ? {
+                  ...prev,
+                  enabled: [...new Set([...prev.enabled, model.id])],
+                  defaultModel: prev.defaultModel ?? model.id,
+                }
+              : null));
             setQuery('');
           }}
         />
@@ -210,8 +232,13 @@ function HarnessPane({
           onRemove={(id) => {
             void removeCustom.mutateAsync({ harness: harness.id, modelId: id })
               .then(() => {
-                setEnabled((prev) => prev.filter((entry) => entry !== id));
-                setDefaultModel((prev) => (prev === id ? null : prev));
+                setDraft((prev) => (prev
+                  ? {
+                      ...prev,
+                      enabled: prev.enabled.filter((entry) => entry !== id),
+                      defaultModel: prev.defaultModel === id ? null : prev.defaultModel,
+                    }
+                  : null));
               })
               .catch((error: unknown) => {
                 toast.error(`Could not remove ${id}`, {
@@ -220,14 +247,33 @@ function HarnessPane({
               });
           }}
           onToggle={(id, checked) => {
-            const next = checked ? [...new Set([...enabled, id])] : enabled.filter((modelId) => modelId !== id);
-            setEnabled(next);
-            if (!checked && defaultModel === id) {
-              setDefaultModel(next[0] ?? null);
-              setDefaultVariant(null);
-            } else if (checked && !defaultModel) {
-              setDefaultModel(id);
-            }
+            updateDraft((prev) => {
+              const next = checked ? [...new Set([...prev.enabled, id])] : prev.enabled.filter((modelId) => modelId !== id);
+              if (!checked && prev.defaultModel === id) {
+                const fallbackId = next[0] ?? null;
+                const fallbackModel = fallbackId ? catalog.models.find((entry) => entry.id === fallbackId) ?? null : null;
+                return {
+                  ...prev,
+                  enabled: next,
+                  defaultModel: fallbackId,
+                  defaultVariant: fallbackModel?.variants?.find((variant) => variant.isDefault)?.id ?? null,
+                  defaultEffort: effortForModel(harness.id, fallbackModel, prev.defaultEffort),
+                  defaultServiceTier: serviceTierForModel(fallbackModel ?? undefined, prev.defaultServiceTier),
+                };
+              }
+              if (checked && !prev.defaultModel) {
+                const model = catalog.models.find((entry) => entry.id === id) ?? null;
+                return {
+                  ...prev,
+                  enabled: next,
+                  defaultModel: id,
+                  defaultVariant: model?.variants?.find((variant) => variant.isDefault)?.id ?? null,
+                  defaultEffort: effortForModel(harness.id, model, prev.defaultEffort),
+                  defaultServiceTier: serviceTierForModel(model ?? undefined, prev.defaultServiceTier),
+                };
+              }
+              return { ...prev, enabled: next };
+            });
           }}
         />
         {!catalog.isLoading && catalog.models.length === 0 && (
@@ -259,10 +305,14 @@ function HarnessPane({
                 };
               })}
               onValue={(value) => {
-                setDefaultModel(value);
-                const model = catalog.models.find((entry) => entry.id === value);
-                setDefaultVariant(model?.variants?.find((variant) => variant.isDefault)?.id ?? null);
-                setDefaultServiceTier(serviceTierForModel(model, defaultServiceTier));
+                const model = catalog.models.find((entry) => entry.id === value) ?? null;
+                updateDraft((prev) => ({
+                  ...prev,
+                  defaultModel: value,
+                  defaultVariant: model?.variants?.find((variant) => variant.isDefault)?.id ?? null,
+                  defaultEffort: effortForModel(harness.id, model, prev.defaultEffort),
+                  defaultServiceTier: serviceTierForModel(model ?? undefined, prev.defaultServiceTier),
+                }));
               }}
             />
             {variants.length > 0 && (
@@ -273,20 +323,20 @@ function HarnessPane({
                   { id: '__default', label: 'Provider default' },
                   ...variants.map((variant) => ({ id: variant.id, label: variant.name })),
                 ]}
-                onValue={(value) => setDefaultVariant(value === '__default' ? null : value)}
+                onValue={(value) => updateDraft((prev) => ({ ...prev, defaultVariant: value === '__default' ? null : value }))}
               />
             )}
             {efforts.length > 0 && (
               <LabeledSelect
                 label="Reasoning"
-                value={defaultEffort ?? selectedDefault?.defaultEffort ?? 'medium'}
+                value={effectiveDefaultEffort ?? selectedDefault?.defaultEffort ?? 'medium'}
                 options={efforts.map((effort) => ({ id: effort.id, label: effort.label }))}
-                onValue={(value) => setDefaultEffort(value as EffortLevel)}
+                onValue={(value) => updateDraft((prev) => ({ ...prev, defaultEffort: value as EffortLevel }))}
               />
             )}
             {(speeds.some(speed => speed.id !== 'default') || (defaultServiceTier && speeds.length > 0)) && (
               <LabeledSelect label="Speed" value={defaultServiceTier ?? 'default'}
-                options={speeds} onValue={setDefaultServiceTier} />
+                options={speeds} onValue={(value) => updateDraft((prev) => ({ ...prev, defaultServiceTier: value }))} />
             )}
           </div>
         </div>

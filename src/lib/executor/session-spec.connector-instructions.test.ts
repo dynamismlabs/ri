@@ -13,7 +13,7 @@ const instructions = vi.hoisted(() => ({ chatConnectorInstructions: vi.fn() }));
 vi.mock('@/lib/integrations/server-instructions', () => instructions);
 vi.setConfig({ testTimeout: 60_000 });
 
-const BLOCK = '<connector-instructions>\n<server-instructions name="People">\nStart with search_people.\n</server-instructions>\n</connector-instructions>';
+const BLOCK = '<connector-instructions>\n<server-instructions name="CRM">\nStart with search_people.\n</server-instructions>\n</connector-instructions>';
 
 let home: TestHome;
 let fake: FakeHarness;
@@ -45,7 +45,7 @@ describe('connector instructions in a chat\'s session', () => {
   });
 
   it('tells an agent\'s chat its own place\'s instructions', async () => {
-    const workspace = q.createWorkspace({ name: 'Family', cwd: home.root, isGit: false, integrationScopes: [{ toolkitId: 'app_people' }] as never });
+    const workspace = q.createWorkspace({ name: 'Family', cwd: home.root, isGit: false, integrationScopes: [{ toolkitId: 'app_crm' }] as never });
     const execution = q.createExecution({ workspaceId: workspace.id });
     const args = input('claude', { sessionType: 'execution', workspaceId: workspace.id, executionId: execution.id });
     const spec = await buildSessionSpec(args);

@@ -53,7 +53,7 @@ export function ResultArtifacts({ result, onFeedback }: { result: WorkResultReco
   );
 }
 
-function ResultPreview({ resultId, targetId, label, onFeedback }: { resultId: string; targetId: string; label: string; onFeedback?: (context: WorkResultFeedbackContext) => void }) {
+export function ResultPreview({ resultId, targetId, label, onFeedback }: { resultId: string; targetId: string; label: string; onFeedback?: (context: WorkResultFeedbackContext) => void }) {
   const [expanded, setExpanded] = useState(false);
   const [resolved, setResolved] = useState<Awaited<ReturnType<typeof workResultsApi.preview>> | null>(null);
   const state = useQuery({

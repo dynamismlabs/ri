@@ -26,6 +26,7 @@ import { fileSizeLabel, MAX_VIEW_DOWNLOAD_BYTES, saveViewDownload, viewDownload,
 import { ConnectedViewForms } from './form/view-forms';
 import { isHubAuthorization, useHubConnect } from '@/components/apps/hub-connect';
 import { useNoticeTimeout } from './notice-timeout';
+import { OperationPreview } from './operation-preview';
 
 type OpenView = RouterOutputs['connectedApps']['open'];
 /**
@@ -46,7 +47,8 @@ function placedBefore(captureId: string): boolean {
 const FRESH_RESULT_MS = 2 * 60_000;
 /** An approval card's buttons wait this long after it appears, so a click meant for the app never lands on them. */
 const APPROVAL_ARM_MS = 500;
-type Pending = {ids: string[]; preview?: unknown; finish: (approve: boolean) => void};
+/** `title` is the tool's own title, when Ri knows it. */
+type Pending = {ids: string[]; preview?: unknown; title?: string; finish: (approve: boolean) => void};
 /** A file the view asked Ri to save, waiting for the person's word. */
 type PendingSave = {file: ViewDownload; finish: (save: boolean) => void};
 /**
@@ -155,22 +157,22 @@ export function ConnectedView({captureId, chatId, expanded = false, onClose, app
  * cannot move its own content out from under the pointer and put Allow once there, and its buttons wait
  * a moment after it appears, so a click already on its way to the app does not land on them.
  */
-function ApprovalCard({pending}: {pending: Pending}) {
+function ApprovalCard({app, pending}: {app: string; pending: Pending}) {
   const [armed, setArmed] = useState(false);
   useEffect(() => { const timer = setTimeout(() => setArmed(true), APPROVAL_ARM_MS); return () => clearTimeout(timer); }, []);
   return <OverlaySurface kind="popover" padding="md" tone="warning" role="alertdialog" aria-label="App operation approval" className="absolute inset-x-0 top-0 z-20 space-y-2">
-    <p className="font-medium">Allow this app operation?</p>
-    <pre className="max-h-32 overflow-auto whitespace-pre-wrap">{JSON.stringify(pending.preview, null, 2)}</pre>
+    <p className="font-medium">{pending.title ? <>Allow {app} to run “{pending.title}”?</> : <>Allow {app} to do this?</>}</p>
+    <OperationPreview preview={pending.preview} className="max-h-32" />
     <div className="flex gap-2"><Button
       disabled={!armed}
       onClick={() => pending.finish(true)}
       variant="primary"
-      size="md"
+      size="sm"
     >Allow once</Button><Button
       disabled={!armed}
       onClick={() => pending.finish(false)}
       variant="secondary"
-      size="xs"
+      size="sm"
     >Decline</Button></div>
   </OverlaySurface>;
 }
@@ -398,7 +400,7 @@ function MountedView({view, expanded, deepLink, onExpand}: {view: OpenView; expa
   }, [deepLink, view.id, view.kind]);
   useEffect(() => controller.current?.displayMode(expanded ? 'fullscreen' : 'inline'), [expanded]);
   return <div className="relative flex min-h-0 flex-1 flex-col">
-    {pending && <ApprovalCard key={pending.ids.join(',')} pending={pending} />}
+    {pending && <ApprovalCard key={pending.ids.join(',')} app={view.app} pending={pending} />}
     {saving && !pending && <SaveCard app={view.app} pending={saving} />}
     {error && <p role="alert" className="border-b border-border p-3 text-xs text-destructive">{error}</p>}
     {notice && <p ref={noticeRef} role="status" className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[11px] text-muted-foreground"><span className="min-w-0 flex-1">{notice}</span><Button

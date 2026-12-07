@@ -16,6 +16,7 @@ import { PERMISSION_MODES } from '@/lib/permissions/modes';
 import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
 import type { OnboardingRecord } from '@/lib/onboarding/progress';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
+import type { ChatLimitState } from '@/lib/sessions/chat-limit-state';
 import type { HarnessId } from '@/lib/harness/registry';
 import type { ExplicitHarnessSelection } from '@/lib/harness/options';
 
@@ -125,6 +126,10 @@ export const userState = sqliteTable('user_state', {
   // Null → resolveVoiceModel() auto-picks an available provider. Model ids
   // churn, so no schema literal.
   voiceModel: text(),
+  // Whether a usage-limit stop queues "Continue where you left off." for its
+  // reset (docs/send-later.md). The limit line's checkbox sets it. Null →
+  // readers resolve `?? true`, the product default.
+  limitAutoContinue: integer({ mode: 'boolean' }),
   // The global default model: the harness, model, variant and effort
   // new chats, executions and background calls start on. Its own value, not a
   // copy of that harness's own default in `harness_settings` (used when
@@ -844,6 +849,12 @@ export const appSources = sqliteTable('app_sources', {
   /** A change in progress: its working copy and branch. */
   changeFolder: text(),
   changeBranch: text(),
+  /**
+   * A change Update opened to merge a catalog version into the person's own changes: that version's
+   * commit. The person already asked for the update, so Ri applies the change by itself once the
+   * builder's commit includes it (src/lib/apps/update-apply.ts).
+   */
+  changeUpdateCommit: text(),
   /** An app added from Ri's catalog (src/lib/apps/catalog.json): its entry's ID. */
   catalogId: text(),
   /** The catalog version the app includes, and the upstream commit it resolved to. */
@@ -1312,6 +1323,10 @@ export const home = sqliteTable('home', {
   // A fact set at creation: a personal home, or a team space.
   kind: text({ enum: ['personal', 'team'] }).notNull(),
   name: text().notNull(),
+  // The Home's own color, one of the mark palette (src/lib/home/home-color.ts):
+  // My Ri's as its owner picked it, a team's as its owner picked it for
+  // everyone. Null until someone picks, which keeps the plain mark.
+  color: text(),
   // The device whose in-process runner serves this home. It changes only
   // when the home moves to another machine.
   hostDeviceId: text()
@@ -1405,6 +1420,12 @@ export const teamConnections = sqliteTable('team_connections', {
   lastSyncedAt: text(),
   lastError: text(),
   lastErrorAt: text(),
+  // The team's own color as the last pass read it (its `home.color`). Null
+  // when it has none, or runs a Ri too old to say.
+  teamColor: text(),
+  // This person's own color for the team, which wins over the team's in My Ri
+  // and its spaces. Null follows the team's.
+  colorOverride: text(),
 });
 
 // A team grant is a single-use secret that admits someone (§9.1, §3.1):
@@ -2010,6 +2031,24 @@ export type WorkResultLink =
   | { kind: 'url'; label: string; url: string }
   | { kind: 'preview'; label: string; previewTargetId: string };
 
+/**
+ * What helps a person check a handoff, shown under the chat's final message:
+ * where to try it, the steps to check it, what the agent checked and couldn't,
+ * the one next step it would take, and the technical details (folded).
+ */
+export interface WorkResultWalkthrough {
+  /** Where the person can use the work now: a running local app, a beamd link, a preview, staging. */
+  tryIt?: WorkResultLink[];
+  /** Two to four things to do, each with what they should see. */
+  steps?: { step: string; expect?: string }[];
+  checked?: string[];
+  notChecked?: string[];
+  /** The step the agent takes when the person says go. `message` is sent to the chat as theirs. */
+  nextStep?: { label: string; message: string };
+  /** Markdown for commits, files, tests and IDs. */
+  details?: string;
+}
+
 export interface WorkResultCodeRevision {
   commitSha: string | null;
   workingTreeState: 'clean' | 'dirty' | 'unknown';
@@ -2099,6 +2138,7 @@ export const workResults = sqliteTable('work_results', {
   links: text({ mode: 'json' }).$type<WorkResultLink[]>().notNull().default([]),
   codeRevision: text({ mode: 'json' }).$type<WorkResultCodeRevision>(),
   supersedesId: text().references((): AnySQLiteColumn => workResults.id, { onDelete: 'restrict' }),
+  walkthrough: text({ mode: 'json' }).$type<WorkResultWalkthrough>(),
 }, (table) => [
   index('idx_work_results_source_chat').on(table.sourceChatSessionId, table.createdAt, table.id),
   index('idx_work_results_source_execution').on(table.sourceExecutionId, table.createdAt, table.id),
@@ -2372,6 +2412,12 @@ export const chatSessions = sqliteTable(
     externalSyncLastEventId: text(),
     externalHistoryCheckpoint: text({ mode: 'json' }).$type<{ kind: string; value: unknown }>(),
 
+    // While the chat waits out a provider usage limit (docs/send-later.md):
+    // the failure, its reset (null when the provider didn't say), the
+    // limit's name and how many limit stops in a row. Null otherwise. Set and
+    // cleared as turns end (`src/lib/sessions/chat-limit.ts`).
+    limitState: text({ mode: 'json' }).$type<ChatLimitState>(),
+
     // How tool permission requests are handled for this session. App-native
     // vocabulary (see src/lib/permissions/modes.ts); each harness adapter
     // translates it in src/lib/executor/permission-map.ts:
@@ -2523,6 +2569,10 @@ export const isAuthRequiredEvent = (t: { source: AnySQLiteColumn }) => sql`${t.s
 export const isConnectionCardEvent = (t: { source: AnySQLiteColumn }) =>
   sql`${t.source} IN ('connection_request', 'connection_response')`;
 
+/** Human sends only. The recall reader repeats this literal partial-index predicate. */
+export const isRecallMessage = (t: { role: AnySQLiteColumn; source: AnySQLiteColumn; senderSessionId: AnySQLiteColumn }) =>
+  sql`(${t.role} = 'user' AND ${t.source} = 'user' AND ${t.senderSessionId} IS NULL)`;
+
 /** Messages that can share artifacts. Literal predicate shared with the paged reader. */
 export const isArtifactMessage = (t: { source: AnySQLiteColumn; attachments: AnySQLiteColumn }) =>
   sql`(${t.source} = 'agent' OR ${t.attachments} <> '[]')`;
@@ -2603,6 +2653,9 @@ export const chatEvents = sqliteTable(
       .on(table.sessionId, table.externalEventId, table.sourcePartIndex)
       .where(sql`${table.externalEventId} IS NOT NULL`),
     index('idx_chat_events_session_created').on(table.sessionId, table.createdAt),
+    index('idx_chat_events_recall')
+      .on(table.sessionId, table.authorMemberId, table.createdAt, table.id)
+      .where(isRecallMessage(table)),
     // SQLite appends rowid to this index, so insertion-order team cursors
     // seek and page without sorting every event in a long chat.
     index('idx_chat_events_session_cursor').on(table.sessionId),
@@ -2657,8 +2710,21 @@ export const queuedMessages = sqliteTable(
     appContext: text({ mode: 'json' }).$type<unknown[]>(),
     // The key it was queued with, for the command a connected device gets.
     apiKeyId: text(),
+    // When the home sends it (docs/send-later.md). Null for a message queued
+    // behind the current turn.
+    sendAt: text(),
+    // The usage-limit failure this message waits out, so the next limit can
+    // move it and a finished turn can free it. A plain id: the chat's
+    // deletion removes both.
+    limitEventId: text(),
+    // Ri wrote it: the limit's "Continue where you left off.", not the
+    // person. The creator always sets it. Null only on rows from before.
+    automatic: integer({ mode: 'boolean' }),
   },
-  (table) => [index('idx_queued_messages_chat').on(table.chatSessionId, table.id)],
+  (table) => [
+    index('idx_queued_messages_chat').on(table.chatSessionId, table.id),
+    index('idx_queued_messages_send_at').on(table.sendAt),
+  ],
 );
 
 // ─── Connected app results ────────────────────────────────────

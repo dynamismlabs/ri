@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { assertSameNativeWindow, clickClosingPage, settledWindowSnapshot } from './acceptance-surfaces';
+import { assertSameNativeWindow, clickClosingPage, describeWindow, settledWindowSnapshot } from './acceptance-surfaces';
 
 type App = Parameters<typeof settledWindowSnapshot>[0];
 
@@ -77,4 +77,13 @@ it('does not excuse a closed-target error while the local page remains open', as
 it('preserves other click failures even if the page also closes', async () => {
   const { page, control } = closingControl({ error: 'button was not actionable' });
   await expect(clickClosingPage(page, control)).rejects.toThrow('button was not actionable');
+});
+
+it('describes a window without the page address query or fragment', () => {
+  const state = { ...shown(953), viewer: { id: 2, target: 'viewer', url: 'https://localhost:42242/note/abc?tab=1#pair=secret' },
+    local: [{ id: 3, target: 'local', bounds: { x: 0, y: 0, width: 1280, height: 953 }, visible: false, separateSession: true }] };
+  const described = describeWindow(state, ['setup']);
+  expect(JSON.parse(described)).toEqual({ visible: true, viewer: 'https://localhost:42242/note/abc',
+    local: [{ visible: false, bounds: { x: 0, y: 0, width: 1280, height: 953 }, separateSession: true }], localViews: ['setup'] });
+  expect(described).not.toContain('secret');
 });

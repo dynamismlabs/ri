@@ -1,7 +1,8 @@
 {
   "name": "ai-task-manager",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
+  "packageManager": "pnpm@12.26.0",
   "scripts": {
     "postinstall": "node scripts/fetch-symbols-icons.mjs",
     "prepare": "pnpm gallery:build && tsup",
@@ -65,6 +66,7 @@
     "test:watch": "vitest",
     "test:browser": "RI_BROWSER_E2E=1 vitest run src/lib/browser/browser.integration.test.ts",
     "desktop:package": "node desktop/package.mjs",
+    "icon:mac": "node scripts/compile-mac-icon.mjs",
     "desktop:relay": "node desktop/relay/server.mjs",
     "desktop:release": "node desktop/package.mjs --release",
     "desktop:dmg": "node desktop/package.mjs --share",
@@ -95,7 +97,7 @@
     "skills"
   ],
   "dependencies": {
-    "@agentex/agent": "^0.0.54",
+    "@agentex/agent": "^0.0.55",
     "@agentex/github": "^0.0.3",
     "@agentex/workspace": "^0.0.7",
     "@ai-sdk/anthropic": "^3.0.63",

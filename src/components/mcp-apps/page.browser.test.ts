@@ -203,6 +203,41 @@ it('opens a standalone screen full screen with no inputs, through approval, and 
   } finally {releaseLaunch(); await browser.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));}
 }, 30_000);
 
+it('shows Opening from the first moment, says so when the app is slow, and leaving drops its late answer', async () => {
+  const prepared: unknown[] = [], launches: string[] = [], cancellations: unknown[] = [];
+  let releasePrepare!: () => void;
+  const slowPrepare = new Promise<void>(resolve => {releasePrepare = resolve;});
+  const {server, origin} = await serve(async (method, input) => {
+    if (method === 'connectedApps.prepare') {prepared.push(input); await slowPrepare; return {kind: 'launch', viewId: 'view-1', invocationId: 'invocation-1'};}
+    if (method === 'connectedApps.launch') {launches.push(input.viewId as string); return {kind: 'opened', captureId: 'screen-1'};}
+    if (method === 'connectedApps.cancel') {cancellations.push(input); return null;}
+    return undefined;
+  });
+  const browser = await chromium.launch({executablePath: chromium.executablePath(), headless: true, chromiumSandbox: true});
+  try {
+    const page = await browser.newPage(), errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.clock.install();
+    // Open from Apps: the app is starting up, so it's slow to answer.
+    await page.goto(`${origin}/?server=canvas-server&open=open-canvas`);
+    await page.getByText('Opening Canvas…', {exact: true}).waitFor();
+    expect(await page.getByRole('heading', {name: 'Canvas'}).count()).toBe(0);
+    await expect.poll(() => prepared.length).toBe(1);
+    expect(await page.getByText(/Still opening/).count()).toBe(0);
+    // Past the 6 s Opening waits before it says so (SLOW_OPEN_MS in page.tsx).
+    await page.clock.fastForward(7_000);
+    await page.getByText('Still opening. Canvas may be starting up, which can take a minute.', {exact: true}).waitFor();
+    // Going back shows its page, and an answer that comes after doesn't open it.
+    await page.getByRole('button', {name: 'Back to Canvas', exact: true}).click();
+    await page.getByRole('heading', {name: 'Canvas'}).waitFor();
+    releasePrepare();
+    await expect.poll(() => cancellations).toContainEqual({viewId: 'view-1', invocationId: 'invocation-1'});
+    expect(launches).toEqual([]);
+    expect(await page.getByText('Full screen screen-1 for no chat').count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {releasePrepare(); await browser.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));}
+}, 30_000);
+
 it('shows an entrypoint that rejects {} as a plain error, and tries again as a new request', async () => {
   let attempts = 0;
   const {server, origin} = await serve(async method => {

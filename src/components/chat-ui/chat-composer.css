@@ -6,3 +6,28 @@ html:root .ri-chip-remove { --control-size: 16px; --control-icon: 10px; border-r
 /* A note across the top of the message box (who this chat is working with)
    is part of the box: a band above a hairline, not a card inside it. */
 html:root [data-slot="composer-band"] { padding: 6px 12px; border-bottom: 1px solid var(--line); color: var(--t3); font-size: 12px; line-height: 16px; }
+/* The send button and its arrow are one control, split like Slack's and
+   Gmail's: the button sends, and the arrow opens the other ways to send
+   (docs/send-later.md). A hairline in the button's own ink parts them. */
+html:root [data-slot="send-split"] > .ri-button:first-child:not(:last-child) {
+  width: calc(var(--control-size) * 1.25);
+  padding-inline-start: 2px;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+html:root [data-slot="send-split"] > .ri-button:last-child:not(:first-child) {
+  width: calc(var(--control-size) * 1);
+  min-width: 0;
+  padding-inline-end: 2px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  box-shadow: inset 1px 0 0 color-mix(in oklab, var(--control-ink) 20%, transparent);
+}
+/* The arrow's chevron is the same size as the model chip's beside it (the
+   button's icon size), so one glyph means "opens a menu" across the row,
+   a little quieter than the send arrow on the solid fill. */
+html:root [data-slot="send-split"] svg.ri-disclosure-chevron { width: var(--control-icon); height: var(--control-icon); opacity: 0.85; }
+/* With nothing to send, the arrow dims with the button, so the pair still
+   reads as one control. It stays usable (Send later sets the box's time,
+   and History is there) and brightens under the pointer or while open. */
+html:root [data-slot="send-split"]:has(> .ri-button:first-child:disabled) > .ri-button:last-child:not(:first-child):not(:hover, [aria-expanded='true'], [data-state='open']) { opacity: 0.5; }

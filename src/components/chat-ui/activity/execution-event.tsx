@@ -49,9 +49,8 @@ import {
 import { approvalResponseView } from '@/lib/executions/integration-approvals';
 import { computeEditDiff } from '@/lib/executions/edit-diff';
 import { extractPullRequestUrl } from '@/lib/executions/pr-link';
-import { isProgressNote } from '@/lib/executions/progress-note';
 import { describeToolCall, describeToolResult, fileTargetPath, isSubagentTool, toolDisplayName, type ToolGlyph } from '@/lib/executions/tool-display';
-import { decodeBackgroundTaskEvent } from '@/lib/executor/background-task-event';
+import { decodeBackgroundTaskEvent, isSubagentTaskType } from '@/lib/executor/background-task-event';
 import { DEFAULT_HARNESS, harnessDefinition, isKnownHarnessId, type HarnessId } from '@/lib/harness/registry';
 import { cn } from '@/lib/utils';
 import { useMutation } from '@tanstack/react-query';
@@ -72,6 +71,7 @@ import {
 	Loader2,
 	LogIn,
 	MessageCircleMore,
+	MessageSquare,
 	Pencil,
 	RefreshCw,
 	Search,
@@ -80,15 +80,22 @@ import {
 	SquareTerminal,
 	Terminal,
 	Wrench,
-	XCircle
+	XCircle,
+	ClockArrowUp,
+	Repeat
 } from 'lucide-react';
+import { withoutScheduleHeader } from '@/lib/sessions/schedule-message';
+import { clockTime, whenShort } from '@/components/chat-ui/queue/send-later-time';
 import { useMemo, useState, type ReactNode } from 'react';
 import { backgroundTaskOutcomePresentation } from './background-task-presentation';
+import { useBackgroundTaskForCall } from './background-task-context';
+import { ranInBackground } from '@/lib/executions/main-feed';
+import { isSubagentEvent } from '@/lib/executions/subagent';
 import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection-request-card';
 import { IntegrationApprovalCard } from '@/components/chat-ui/approvals/integration-approval-card';
 import { DiffLines, FileChip } from '@/components/chat-ui/artifacts/file-chip';
 import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
-import { OutputHandoffActions } from '@/components/chat-ui/handoffs/output-handoff-actions';
+import type { HandoffPlacement } from '@/components/chat-ui/activity/transcript-grouping';
 import { resultEventId } from '@/components/chat-ui/handoffs/presentation';
 import { PreparationStatus } from '@/components/chat-ui/handoffs/preparation-status';
 import { EmailComposer } from '@/components/chat-ui/email/email-composer';
@@ -147,8 +154,8 @@ interface ExecutionEventProps {
    * lib/executions/integration-approvals.ts). Absent → the row stands alone.
    */
   approvalGroup?: readonly ChatEventRecord[];
-  /** Internal reviewer activity remains inspectable without packaging actions. */
-  handoffActions?: boolean;
+  /** For a handoff row: how it shows given what came after it (transcript-grouping.ts). */
+  handoff?: HandoffPlacement;
 }
 
 /** The small line above a message the main agent sent from a check-in's note. */
@@ -171,11 +178,11 @@ function CheckInOrigin({ sessionId, at }: { sessionId: string; at: string }) {
  *   - tool_call / tool_result — collapsible cards, paired visually.
  *   - system / result / background_task / recap / rate_limit / error / unknown — bespoke.
  */
-export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoffActions }: ExecutionEventProps) {
+export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoff }: ExecutionEventProps) {
   hot(`render ExecutionEvent[${event.source}]`);
   const [expanded, setExpanded] = useState(false);
   const capabilities = useChatCapabilities();
-  const canPrepareResult = handoffActions ?? capabilities.prepareResults;
+  const backgroundTask = useBackgroundTaskForCall(event.source === 'tool_call' ? event.externalToolCallId : null);
   const coordinationMessage = (event.raw as {agentCoordination?: {checkIn?: {at?: string}; deliveryId?: string; content?: string; senderKind?: string; sourceSessionId?: string; sourceEventId?: string; kind?: string; directions?: string; originalRequest?: string; relatedRequestId?: string; lateFollowup?: boolean}} | null)?.agentCoordination;
   // A system-authored outcome retains its saved role and error source, with
   // the same provenance and full-message presentation as other received sends.
@@ -188,7 +195,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
     }
     case 'work_result': {
       const id = resultEventId(event);
-      return id ? <ResultRenderer resultId={id} /> : <p className="text-xs text-muted-foreground">Saved handoff reference is unavailable.</p>;
+      return id ? <ResultRenderer resultId={id} placement={handoff} sessionId={sessionId} /> : <p className="text-xs text-muted-foreground">Saved handoff reference is unavailable.</p>;
     }
     case 'user': {
       const metadata = coordinationMessage;
@@ -198,7 +205,8 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       if (metadata?.checkIn && sourceId) return <CheckInOrigin sessionId={sourceId} at={metadata.checkIn.at ?? event.createdAt} />;
       const origin = metadata ? { body: metadata.content ?? event.content ?? '', originalRequest: metadata.originalRequest ?? null, label: metadata.senderKind === 'human' ? 'Shared by you' : metadata.senderKind === 'system' ? 'Ri coordination update' : metadata.kind === 'request' ? 'Request from' : metadata.kind === 'answer' ? 'Answer from' : 'Message from' }
         : event.senderSessionId ? agentMessagePresentation(event.content ?? '', event.senderSessionId) : null;
-      const content = displaySkillReferences(origin?.body ?? event.content ?? '');
+      // A schedule's message reads as the message, with the schedule named under it.
+      const content = displaySkillReferences(origin?.body ?? (event.fromSchedule ? withoutScheduleHeader(event.content ?? '') : event.content ?? ''));
       // A result another chat returned: archive that chat right here, once read.
       const returned = origin ? returnedChatOf(event) : null;
       const segments = parseEntitySegments(content);
@@ -233,6 +241,13 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
           </details>}
           {metadata?.deliveryId && sessionId && <IncomingDeliveryStatus sessionId={sessionId} deliveryId={metadata.deliveryId} />}
           {voiceSent && <VoiceSentBadge />}
+          {event.sentLaterAt && <SentLaterLine sendAt={event.sentLaterAt} sentAt={event.createdAt} afterLimit={event.sentAfterLimit === true} />}
+          {event.fromSchedule && !origin && (
+            <div className="self-end mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
+              <Repeat size={10} aria-hidden />
+              <span>From a schedule: {event.fromSchedule.name}</span>
+            </div>
+          )}
           <PreparationStatus event={event} />
           {isFailed && sessionId && (
             <FailedSendBadge sessionId={sessionId} eventId={event.id} error={clientStatus?.error} />
@@ -260,9 +275,34 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       );
     }
 
-    case 'agent':
+    case 'agent': {
       // The main agent chose not to pass a check-in's note on.
       if (isNoMessageReply(event.content)) return null;
+      // A subagent's note is work in progress, not a reply to the person:
+      // one quiet line in its log, opened on click, like a thinking row.
+      if (isSubagentEvent(event)) {
+        const note = (event.content ?? '').trim();
+        if (!note) return null;
+        return (
+          <InlineAction purpose="caption"
+            onClick={() => setExpanded((v) => !v)}
+            className="group/row w-full text-left"
+            data-slot="subagent-note"
+          >
+            <div className="flex items-center gap-1.5">
+              <RowDisclosure expanded={expanded}>
+                <MessageSquare size={11} className="opacity-50" />
+              </RowDisclosure>
+              <span className="truncate">{expanded ? 'Note' : truncate(note, 120)}</span>
+            </div>
+            {expanded && (
+              <div className="mt-1.5 ml-5 border-l border-border/50 pl-3 whitespace-pre-wrap break-words text-muted-foreground/80">
+                {note}
+              </div>
+            )}
+          </InlineAction>
+        );
+      }
       return (
         <div className="group flex flex-col">
           <Message from="assistant">
@@ -279,10 +319,9 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
               timestamp={event.createdAt}
             />
           )}
-          {/* A progress note is what the agent was doing, not a result to hand on. */}
-          {canPrepareResult && sessionId && !event.externalParentToolCallId && !isProgressNote(event) && <OutputHandoffActions event={event} sessionId={sessionId} />}
         </div>
       );
+    }
 
     case 'thinking': {
       const content = (event.content ?? '').trim();
@@ -331,6 +370,13 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
         : null;
       const pairedError = paired?.toolIsError === true;
       const resultText = paired?.content ?? '';
+      // Work the agent left running in the background ends here, on the row
+      // that started it, not as a row of its own (lib/executions/main-feed.ts).
+      // Its result only says it started, so the task's outcome replaces it.
+      const leftRunning = backgroundTask && ranInBackground(event) ? backgroundTask : undefined;
+      const leftRunningOutcome = leftRunning && !leftRunning.isActive
+        ? backgroundTaskOutcomePresentation(leftRunning.status)
+        : null;
       const pr =
         extractPullRequestUrl(paired?.content) ??
         extractPullRequestUrl(typeof event.toolInput === 'string' ? event.toolInput : null);
@@ -395,7 +441,16 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
                   <span className="tabular-nums">{nestedStepLabel(nestedEvents!)}</span>
                 </span>
               )}
-              {(resultSummary || pairedError) && (
+              {leftRunning ? (
+                <span
+                  className={cn(
+                    'text-[10.5px]',
+                    leftRunningOutcome?.tone === 'failure' ? 'text-red-500' : 'text-muted-foreground/55',
+                  )}
+                >
+                  {leftRunningOutcome?.label ?? 'in background'}
+                </span>
+              ) : (resultSummary || pairedError) && (
                 <span className="tabular-nums text-[10.5px] text-muted-foreground/55">
                   {pairedError && !resultSummary ? 'error' : resultSummary}
                 </span>
@@ -432,10 +487,17 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
                   ownCallId={event.externalToolCallId}
                 />
               )}
-              {paired && resultText && (
+              {/* Left running, its result only said it started: the task's
+                  own summary below says how it went. */}
+              {paired && resultText && !leftRunning && (
                 <pre className="text-[10.5px] text-muted-foreground whitespace-pre-wrap wrap-anywhere font-mono border-l border-border/40 pl-2">
                   {resultText.length > 4000 ? resultText.slice(0, 4000) + '…' : resultText}
                 </pre>
+              )}
+              {leftRunning?.summary && (
+                <div className="whitespace-pre-wrap break-words border-l border-border/40 pl-2 text-[10.5px] text-muted-foreground">
+                  {leftRunning.summary}
+                </div>
               )}
             </div>
           )}
@@ -475,9 +537,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       const task = decodeBackgroundTaskEvent(event.raw);
       const taskType = task?.taskType;
       const outcome = backgroundTaskOutcomePresentation(task?.status);
-      const isSubagent = taskType === 'subagent'
-        || taskType === 'local_agent'
-        || taskType === 'remote_agent';
+      const isSubagent = isSubagentTaskType(taskType);
       const label = `${isSubagent ? 'Subagent' : 'Background task'} ${outcome.label}`;
       const summary = task?.summary ?? event.content ?? '';
       const description = task?.description ?? '';
@@ -491,11 +551,9 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
         : outcome.tone === 'stopped'
           ? CircleSlash
           : CheckCircle2;
-      const outcomeColor = outcome.tone === 'failure'
-        ? 'text-red-500'
-        : outcome.tone === 'stopped' || outcome.tone === 'neutral'
-          ? 'text-muted-foreground'
-          : 'text-emerald-500';
+      // Muted unless it failed: a green check here sat right above a
+      // handoff's "Checked" list and read as part of it.
+      const outcomeColor = outcome.tone === 'failure' ? 'text-red-500' : 'text-muted-foreground';
 
       return (
         <InlineAction purpose="caption"
@@ -1263,7 +1321,7 @@ function nestedStepLabel(events: ChatEventRecord[]): string {
  * standalone. `subagentEventsByCallId` is passed straight through so a
  * subagent that spawns its own subagent nests the same way.
  */
-function NestedTranscript({
+export function NestedTranscript({
   events,
   sessionId,
   resultByCallId,
@@ -1432,5 +1490,23 @@ function RenderMessageSegments({
         </MessageFileStrip>
       </div>
     </SourceMetadataProvider>
+  );
+}
+
+/**
+ * Under a message the person scheduled (docs/send-later.md): when it went,
+ * so the history makes sense later, and that it went late if the home was
+ * off when its time came.
+ */
+function SentLaterLine({ sendAt, sentAt, afterLimit }: { sendAt: string; sentAt: string; afterLimit: boolean }) {
+  const late = Date.parse(sentAt) - Date.parse(sendAt) > 5 * 60_000;
+  const said = late ? `Sent at ${whenShort(sentAt)}, set for ${whenShort(sendAt)}`
+    : afterLimit ? `Sent when the limit reset, at ${clockTime(sendAt)}`
+    : `Sent later, at ${clockTime(sendAt)}`;
+  return (
+    <div className="self-end mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
+      <ClockArrowUp size={10} aria-hidden />
+      <span>{said}</span>
+    </div>
   );
 }

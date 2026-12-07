@@ -12,7 +12,7 @@ Favor a narrow first workflow with usable inputs, clear provenance and a complet
 
 ## Candidate experiences
 
-Travel, Job Search and Relationships now have separate implementation proposals with visual concepts: [Travel](travel-app-spec.md), [Job Search](job-search-app-spec.md) and [People](people-app-spec.md). Their [shared foundation](included-apps-foundation.md) defines the reusable Ri seams and remaining connector work. These are specs, not implemented apps. People is the suggested first build among these three, based on its recurring meeting and follow-up workflow.
+Travel, Job Search and Relationships now have separate implementation proposals with visual concepts: [Travel](travel-app-spec.md), [Job Search](job-search-app-spec.md) and [CRM](crm-app-spec.md). Their [shared foundation](included-apps-foundation.md) defines the reusable Ri seams and remaining connector work. These are specs, not implemented apps. CRM is the suggested first build among these three, based on its recurring meeting and follow-up workflow.
 
 | App | Likely audience | Experience worth returning to | Feasible first version | Main constraint |
 | --- | --- | --- | --- | --- |
@@ -21,7 +21,7 @@ Travel, Job Search and Relationships now have separate implementation proposals 
 | Research | Researchers, analysts, students and writers | A question-centered collection of sources with comparison tables, evidence links and unresolved disagreements. Ask "Which sources support this claim?" | PDFs, links and bibliographic imports with source passages and reviewable evidence tables. | Reliable citations, document versions and access to full text matter more than generating fluent summaries. |
 | Travel | Occasional and frequent travelers | Reservations become a coherent itinerary with documents, local times, gaps and changes. Ask "What is still missing for this trip?" | Confirmation emails, uploaded documents and a day-by-day itinerary. | Value is episodic. Live disruption alerts, maps, prices and booking actions are separate provider dependencies. |
 | Job Search | People actively seeking a role | Each opportunity retains the job description, correspondence, tailored materials, interview preparation and next action. | User-saved postings, email and files, with a pipeline and interview timeline. | Avoid promising universal job-board access or automatic applications. A saved description must remain available after the listing disappears. |
-| People | Individuals, founders and independent professionals | A lightweight CRM starts with relationship context and follow-through, then expands to company workspaces, saved lists and optional opportunity pipelines. | Selected email/calendar records, manual people/companies, dated affiliations and sourced commitments, using Ri's own SQLite and bounded AI work. | Keep the default experience simple. Optional CRM views must preserve the same records, scoped evidence and correction history. No gbrain runtime dependency. |
+| CRM | Individuals, founders and independent professionals | A lightweight CRM starts with relationship context and follow-through, then expands to company workspaces, saved lists and optional opportunity pipelines. | Selected email/calendar records, manual people/companies, dated affiliations and sourced commitments, using Ri's own SQLite and bounded AI work. | Keep the default experience simple. Optional CRM views must preserve the same records, scoped evidence and correction history. No gbrain runtime dependency. |
 | Home Projects | Homeowners and people undertaking renovations | Compare quotes by scope, track decisions and costs, and keep photos, manuals and warranties associated with the finished work. | Uploaded quotes and documents, comparison tables and a project timeline linked to Ri tasks. | Missing exclusions and mismatched quote scopes must stay visible. Avoid adding broad contractor or smart-home integrations to the first version. |
 
 [Bookmarks](bookmarks-app-spec.md) came after this list. It is built and included, and could become the capture layer for Research.
@@ -34,7 +34,7 @@ Client Work is the strongest candidate for frequent professional value. Its payo
 
 Research is the strongest candidate for demonstrating the benefit of combining visuals with conversation. A stable evidence table or source comparison can be more useful than repeatedly rebuilding an answer in chat. The initial workflow should complete one real research question with inspectable sources.
 
-Travel and Job Search have clear, approachable stories and concentrated periods of high value. People could become a frequently used personal or professional CRM, with companies and optional pipelines growing from the same relationship records. It depends on good matching, useful sourced context and a low correction burden. Home Projects is a narrower, consequential workflow with useful file-based inputs.
+Travel and Job Search have clear, approachable stories and concentrated periods of high value. CRM could become a frequently used personal and professional tool, with companies and optional pipelines growing from the same relationship records. It depends on good matching, useful sourced context and a low correction burden. Home Projects is a narrower, consequential workflow with useful file-based inputs.
 
 ## Existing products and integration evidence
 

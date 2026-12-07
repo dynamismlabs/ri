@@ -30,7 +30,7 @@
 @import '../components/home/home-navigation.css';
 @import '../components/mobile/mobile-create-sheet.css';
 @import '../components/mobile/mobile-tab-bar.css';
-@import '../components/coordinator/identity-editor.css';
+@import '../components/shared/color-swatches.css';
 @import '../components/settings/agent-skill-access.css';
 @import '../components/settings/connect-agents.css';
 @import '../components/settings/desktop-controls.css';
@@ -239,6 +239,21 @@ html[data-ri-desktop='darwin'] [data-slot='sheet-content']:is([data-side='left']
   [role="button"] {
     cursor: pointer;
   }
+}
+
+/* The dashboard shell owns the viewport: lock document scroll and rubber-band
+   overscroll so dragging top/bottom chrome on a phone cannot scroll the whole
+   page. Standalone pages (/runs, /results, /triggers, /pair) do not mount
+   HomeShell and keep normal document scrolling. */
+html:has([data-slot='home-shell']) {
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html:has([data-slot='home-shell']) body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 /* Dashboard-specific utilities */

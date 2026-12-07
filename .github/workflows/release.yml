@@ -68,7 +68,10 @@ jobs:
       # Set once a Windows signing provider is chosen. See the optional step below.
       WINDOWS_SIGNING: ${{ secrets.WINDOWS_SIGNING_CREDENTIALS != '' }}
     strategy:
-      fail-fast: true
+      # Each platform finishes on its own: publish needs every build, so a failed one still stops
+      # the release, and re-running the failed jobs rebuilds only that platform (a flaky Windows
+      # exit or a runner GitHub couldn't find used to cancel both Macs halfway).
+      fail-fast: false
       matrix:
         include:
           - { os: macos-15, platform: darwin, arch: arm64 }
@@ -82,7 +85,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          version: 12.14.0
           install: false
           node-version-file: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -145,7 +147,8 @@ jobs:
         run: |
           case "$RUNNER_OS" in
             # The installer alpha builds: unsigned, and with no feed, since nothing on Windows reads one yet.
-            Windows) RI_RELEASE_FEED= RI_RELEASE_PUBLIC_KEY_FILE= pnpm desktop:package --share ;;
+            # desktop/windows-package.sh lets through Node's known abort on exit, once packaging is done.
+            Windows) RI_RELEASE_FEED= RI_RELEASE_PUBLIC_KEY_FILE= bash desktop/windows-package.sh --share ;;
             # With no Developer ID yet, a Mac gets an ad-hoc signed dmg, which can't update itself.
             macOS) if [ -n "$CSC_NAME" ]; then pnpm desktop:release; else pnpm desktop:dmg; fi ;;
             *) pnpm desktop:release ;;

@@ -248,7 +248,8 @@
 
 .ri-overlay[class*='ri-tone--'] {
   color: var(--control-ink);
-  background: var(--control-fill);
+  /* A tone's fill is a light tint. Over the opaque surface, so what lies beneath an overlay never shows through. */
+  background: linear-gradient(var(--control-fill), var(--control-fill)), var(--popover);
 }
 @media (max-width: 767px) {
   .ri-overlay--phone-page {

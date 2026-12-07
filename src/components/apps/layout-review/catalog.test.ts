@@ -45,15 +45,15 @@ describe('one library across Apps', () => {
     expect(popularItems(every).map(item => item.key)).toEqual(['provider:google', 'provider:microsoft', 'provider:slack', 'provider:notion']);
   });
   it('opens an added catalog app once Ri is connected to it, and manages it until then', () => {
-    const app = { id: 'people', name: 'People', description: 'Relationships.', reaches: [], git: 'https://example.test/people.git', version: 'v0.1.6', checksum: 'sha256-x',
-      sourceId: 'source-1', personalAppId: 'app-1', installedVersion: 'v0.1.6', updateAvailable: false } as CatalogApp;
-    const connected = { id: 'people-server', app: { id: 'app-1', place: { kind: 'ri' } } } as unknown as NonNullable<LibrarySources['connectedApps']>[number];
-    const item = (sources: LibrarySources) => reviewItems(sources).find(candidate => candidate.key === 'catalog:people')!;
-    expect(item({ catalogApps: [app], connectedApps: [connected] })).toMatchObject({ connectedAppId: 'people-server' });
+    const app = { id: 'crm', name: 'CRM', description: 'Relationships.', reaches: [], git: 'https://example.test/crm.git', version: 'v0.1.6', checksum: 'sha256-x',
+      sourceId: 'source-1', personalAppId: 'app-1', installedVersion: 'v0.1.6', updateAvailable: false, renamedFrom: null } as CatalogApp;
+    const connected = { id: 'crm-server', app: { id: 'app-1', place: { kind: 'ri' } } } as unknown as NonNullable<LibrarySources['connectedApps']>[number];
+    const item = (sources: LibrarySources) => reviewItems(sources).find(candidate => candidate.key === 'catalog:crm')!;
+    expect(item({ catalogApps: [app], connectedApps: [connected] })).toMatchObject({ connectedAppId: 'crm-server' });
     expect(primaryLabel(item({ catalogApps: [app], connectedApps: [connected] }))).toBe('Open');
     // Not allowed yet, or an agent's connection only: its page in Apps finishes it.
     expect(primaryLabel(item({ catalogApps: [app] }))).toBe('Manage');
-    expect(primaryLabel(item({ catalogApps: [app], connectedApps: [{ ...connected, app: { id: 'app-1', name: 'People', place: { kind: 'agent', workspaceId: 'w' } } }] }))).toBe('Manage');
+    expect(primaryLabel(item({ catalogApps: [app], connectedApps: [{ ...connected, app: { id: 'app-1', name: 'CRM', place: { kind: 'agent', workspaceId: 'w' } } }] }))).toBe('Manage');
     // Added but never installed: Manage, where its page says why.
     expect(primaryLabel(item({ catalogApps: [{ ...app, installedVersion: null }], connectedApps: [connected] }))).toBe('Manage');
   });
@@ -88,23 +88,23 @@ describe('one library across Apps', () => {
 
 describe('Ri\'s own apps in Discover', () => {
   const catalogApp = (over: Partial<CatalogApp>): CatalogApp => ({
-    id: 'people', name: 'People', description: 'The people you know, and what you last talked about.', reaches: ['your Gmail through Ri (read only)'],
-    git: 'https://github.com/dynamismlabs/app-people.git', version: 'v0.1.4', checksum: `sha256-${'a'.repeat(64)}`,
-    sourceId: null, personalAppId: null, installedVersion: null, updateAvailable: false, ...over,
+    id: 'crm', name: 'CRM', description: 'The people you know, and what you last talked about.', reaches: ['your Gmail through Ri (read only)'],
+    git: 'https://github.com/dynamismlabs/app-crm.git', version: 'v0.1.4', checksum: `sha256-${'a'.repeat(64)}`,
+    sourceId: null, personalAppId: null, installedVersion: null, updateAvailable: false, renamedFrom: null, ...over,
   });
   const catalogApps = [catalogApp({}), catalogApp({ id: 'bookmarks', name: 'Bookmarks', reaches: [], sourceId: 's1', personalAppId: 'a1', installedVersion: 'v0.1.5' })];
 
   it('lists them first, in the catalog\'s order, under Apps and All, with Add', () => {
     const items = reviewItems({ ...sources, catalogApps });
-    expect(items.filter(discoverable).slice(0, 2).map(item => item.key)).toEqual(['catalog:people', 'catalog:bookmarks']);
-    const people = items.find(item => item.key === 'catalog:people')!;
-    expect(people).toMatchObject({ kind: 'apps', added: false, view: true, target: { kind: 'catalog-app', id: 'people' } });
-    expect(itemType(people)).toBe('App');
-    expect(primaryLabel(people)).toBe('Add');
-    expect(matchesReview(people, '', 'Apps')).toBe(true);
-    expect(matchesReview(people, '', 'All')).toBe(true);
-    expect(matchesReview(people, 'gmail')).toBe(true);
-    expect(matchesReview(people, '', 'Skills')).toBe(false);
+    expect(items.filter(discoverable).slice(0, 2).map(item => item.key)).toEqual(['catalog:crm', 'catalog:bookmarks']);
+    const crm = items.find(item => item.key === 'catalog:crm')!;
+    expect(crm).toMatchObject({ kind: 'apps', added: false, view: true, target: { kind: 'catalog-app', id: 'crm' } });
+    expect(itemType(crm)).toBe('App');
+    expect(primaryLabel(crm)).toBe('Add');
+    expect(matchesReview(crm, '', 'Apps')).toBe(true);
+    expect(matchesReview(crm, '', 'All')).toBe(true);
+    expect(matchesReview(crm, 'gmail')).toBe(true);
+    expect(matchesReview(crm, '', 'Skills')).toBe(false);
   });
 
   it('keeps the library to what the person has: an added catalog app is listed there as the app it became', () => {
@@ -115,7 +115,7 @@ describe('Ri\'s own apps in Discover', () => {
     expect(items.filter(inLibrary).some(item => item.target.kind === 'catalog-app')).toBe(false);
   });
 
-  it('puts People in the bundle for running a small business', () => {
-    expect(collectionItems(reviewItems({ ...sources, catalogApps }), 'business').map(item => item.key)).toContain('catalog:people');
+  it('puts CRM in the bundle for running a small business', () => {
+    expect(collectionItems(reviewItems({ ...sources, catalogApps }), 'business').map(item => item.key)).toContain('catalog:crm');
   });
 });

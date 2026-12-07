@@ -44,12 +44,15 @@ describe('signed handoff action surface', () => {
     const { runAction } = await import('./dispatch');
     const gates = await import('@/lib/work-results/capabilities');
     const q = await import('@/lib/db/queries');
+    // On until turned off: a fresh Home offers every action.
+    expect(discoverableResultActions().map((action) => action.name)).toEqual(['get_handoff_context', 'report_result', 'get_result', 'list_results', 'request_result_review', 'report_result_review']);
+    gates.setWorkResultCapabilities({ handoffsEnabled: false });
     expect(discoverableResultActions()).toEqual([]);
     const session = q.createChatSession({ harness: 'claude', type: 'coordinator', userId: 'local' });
     const context = { remote: true, actor: { source: 'ai' as const, sessionId: session.id } };
     const input = { request_id: 'one', body: 'Useful research findings.' };
     expect((await runAction('report_result', input, context)).error?.code).toBe('unsupported');
-    gates.setWorkResultCapabilities({ handoffsEnabled: true });
+    gates.setWorkResultCapabilities({ handoffsEnabled: true, aiReviewEnabled: false });
     expect(discoverableResultActions().map((action) => action.name)).toEqual(['get_handoff_context', 'report_result', 'get_result', 'list_results']);
     const created = await runAction('report_result', input, context);
     expect(created.ok).toBe(true);
@@ -62,6 +65,40 @@ describe('signed handoff action surface', () => {
     expect((await runAction('report_result', { ...input, request_id: 'two' }, context)).error?.code).toBe('unsupported');
     expect((await runAction('report_result', { ...input, body: 'Changed content.' }, context)).error?.code).toBe('conflict');
     expect((await runAction('report_result', input, { remote: false })).error?.code).toBe('unsupported');
+  });
+
+  it('saves the parts that make checking quick, and folds a replaced handoff from its event alone', async () => {
+    const { runAction } = await import('./dispatch');
+    const q = await import('@/lib/db/queries');
+    const session = q.createChatSession({ harness: 'codex', type: 'coordinator', userId: 'local' });
+    const context = { remote: true, actor: { source: 'ai' as const, sessionId: session.id } };
+    const walkthrough = {
+      try_it: [{ kind: 'url', label: 'Open locally', url: 'http://localhost:3000/tasks' }],
+      steps: [{ step: 'Set Repeat to Weekly', expect: 'Next: Mon Dec 7 appears' }],
+      checked: ['Clicked through at phone width'], not_checked: ['The Windows app'],
+      next_step: { label: 'Merge PR #81', message: 'Looks good. Merge PR #81.' },
+      details: 'Branch `repeat-weekly`.',
+    };
+    const first = await runAction('report_result', { request_id: 'repeat', title: 'Tasks repeat weekly', body: 'Set Repeat to Weekly.', ...walkthrough }, context);
+    expect(first.ok).toBe(true);
+    const id = (first.result as { result_id: string }).result_id;
+    expect(q.getWorkResult(id)!.result.walkthrough).toEqual({
+      tryIt: [{ kind: 'url', label: 'Open locally', url: 'http://localhost:3000/tasks' }],
+      steps: [{ step: 'Set Repeat to Weekly', expect: 'Next: Mon Dec 7 appears' }],
+      checked: ['Clicked through at phone width'], notChecked: ['The Windows app'],
+      nextStep: { label: 'Merge PR #81', message: 'Looks good. Merge PR #81.' }, details: 'Branch `repeat-weekly`.',
+    });
+    // The same content again is no update, a changed step is.
+    expect((await runAction('report_result', { request_id: 'repeat-again', body: 'Set Repeat to Weekly.', title: 'Tasks repeat weekly', supersedes_id: id, ...walkthrough }, context)).error?.code).toBe('conflict');
+    const next = await runAction('report_result', { request_id: 'repeat-2', title: 'Tasks repeat weekly', body: 'Set Repeat to Weekly.', supersedes_id: id, ...walkthrough, steps: [{ step: 'Mark it done' }] }, context);
+    expect(next.ok).toBe(true);
+    const events = q.listChatEvents(session.id).filter((event) => event.source === 'work_result');
+    expect(events.map((event) => event.raw)).toEqual([{ resultId: id }, { resultId: (next.result as { result_id: string }).result_id, supersedesId: id }]);
+    // A link with credentials is refused wherever it appears.
+    expect((await runAction('report_result', { request_id: 'bad', body: 'x', try_it: [{ kind: 'url', label: 'Open', url: 'https://user:pass@example.com' }] }, context)).error?.code).toBe('invalid_params');
+    // A handoff with none of the parts stores none.
+    const plain = await runAction('report_result', { request_id: 'plain', body: 'Findings.' }, context);
+    expect(q.getWorkResult((plain.result as { result_id: string }).result_id)!.result.walkthrough).toBeNull();
   });
 
   it('confines a background reviewer to its assigned result and completion action', async () => {

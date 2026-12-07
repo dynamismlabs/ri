@@ -1,5 +1,7 @@
 # Durable results: personal integration
 
+> **Current design:** the handoff card, its placement in the chat and the agent guidance changed in December 2026. See [Handoffs](handoffs.md). Accept, Request changes, Accept and complete and Save as handoff are no longer in the UI. This document records the earlier personal expansion.
+
 The personal-home expansion requested after the original pilot is implemented and exercised through isolated real-runtime and browser trials. The [task specification](durable-results-spec.md) remains the design source. The [historical pilot record](durable-results-pilot.md) preserves the original code and non-code trial, including its omissions and portability limitations. Its original checks do not claim to verify this expansion.
 
 Current internal storage uses `work_results`, `work_result_tasks`, `work_result_decisions`, and `work_result_ai_reviews`, with matching `workResults`, `workResultTasks`, `workResultDecisions`, and `workResultAiReviews` schema exports and schema-derived `WorkResult*` types. The forward `drizzle/0006_work_result_names.sql` naming migration preserves existing data, rowids, and foreign keys, and leaves historical migrations `0002` through `0005` unchanged. Decisions are human, agent, or system dispositions, distinct from AI review requests and reports. The public result actions and `/results` and `/api/results` routes remain stable. The earlier verification and trial records below predate this internal naming migration. The final naming migration verification section records the current checks.

@@ -43,6 +43,8 @@ interface SessionRowProps {
    * workspace.
    */
   hidePinMarker?: boolean;
+  /** Suppress the mark when the group already names the starter. */
+  groupAddress?: string;
   /**
    * `compact` is the agents-first rail's thread row (docs/rail-agents-first.md):
    * one line, label then a right-aligned cluster (pin, where it runs, time)
@@ -86,6 +88,7 @@ export function SessionRow({
   onOpenWorkspaceSettings,
   onOpenLauncher,
   hidePinMarker,
+  groupAddress,
   density = 'regular',
   inactive = false,
 }: SessionRowProps) {
@@ -226,7 +229,7 @@ export function SessionRow({
       </span>
       {density === 'compact' ? (
         <>
-          {session.startedBy && <StartedMark startedBy={session.startedBy} />}
+          {session.startedBy && session.startedBy.address !== groupAddress && <StartedMark startedBy={session.startedBy} />}
           <span
             className={cn(
               'flex-1 min-w-0 truncate text-[11px]',
@@ -267,7 +270,7 @@ export function SessionRow({
         <div className="flex-1 min-w-0 flex items-center">
           <div className="flex-1 min-w-0">
             <span className="flex min-w-0 items-center gap-1">
-              {session.startedBy && <StartedMark startedBy={session.startedBy} />}
+              {session.startedBy && session.startedBy.address !== groupAddress && <StartedMark startedBy={session.startedBy} />}
               <span
                 className={cn(
                   'block min-w-0 flex-1 text-[11px] truncate',

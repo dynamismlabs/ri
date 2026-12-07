@@ -1,11 +1,15 @@
 import { readAuthConfig, writeAuthConfig } from '@/lib/auth/config-file';
 import { ActionError } from '@/lib/actions/types';
 
-/** Gates admit new work only. Saved records and retention always remain available. */
+/**
+ * Gates admit new work only. Saved records and retention always remain available.
+ * Both are on unless the person turned them off: handing work over is how a chat
+ * finishes, so nothing saved means on.
+ */
 export function getWorkResultCapabilities() {
   const config = readAuthConfig();
-  const handoffsEnabled = config?.handoffsEnabled === true;
-  return { handoffsEnabled, aiReviewEnabled: handoffsEnabled && config?.aiReviewEnabled === true };
+  const handoffsEnabled = config?.handoffsEnabled !== false;
+  return { handoffsEnabled, aiReviewEnabled: handoffsEnabled && config?.aiReviewEnabled !== false };
 }
 
 export function handoffsEnabled(): boolean {

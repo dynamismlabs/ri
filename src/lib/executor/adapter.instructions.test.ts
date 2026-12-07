@@ -247,11 +247,11 @@ describe('scoped handoff guidance and general agent instructions at the dispatch
       await executor.dispatch(session.id, 'Progress update', { internalCall: true });
       const handle = await mock.createSession.mock.results.at(-1)!.value;
       let sent = handle.send.mock.calls.at(-1)![0];
-      expect(sent).toContain('call get_handoff_context before preparing or reporting');
-      expect(sent).toContain('Use ordinary chat for progress');
+      expect(sent).toContain('call get_handoff_context, then report_result');
+      expect(sent).toContain('stay ordinary chat');
       expect(sent).not.toContain('SHARED HANDOFF:');
       expect(sent).not.toContain('AGENT HANDOFF:');
-      expect(sent).not.toContain('Upload an existing local screenshot');
+      expect(sent).not.toContain('attachment upload');
       await executor.dispatch(session.id, 'Cached progress update', { internalCall: true });
       sent = handle.send.mock.calls.at(-1)![0];
       expect(sent).toContain('get_handoff_context');

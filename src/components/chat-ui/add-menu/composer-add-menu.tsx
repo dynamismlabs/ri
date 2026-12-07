@@ -16,7 +16,7 @@ import { IconButton } from '@/components/system/icon-button';
  * An existing chat adds actions through `ChatAddMenu`.
  */
 
-import { useRef, type ComponentProps, type ReactNode, type RefObject } from 'react';
+import { useRef, type ComponentProps, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 import { AtSign, Paperclip, Plus, ScrollText, type LucideIcon } from 'lucide-react';
 import type { ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
 import {
@@ -44,7 +44,7 @@ export function AddMenuRow({ icon: Icon, typed, children, ...props }: ComponentP
   );
 }
 
-export function ComposerAddMenu({ editor, onPick, disabled, skills, mentions, className, children }: {
+export function ComposerAddMenu({ editor, onPick, disabled, skills, mentions, afterCloseRef, className, children }: {
   editor: RefObject<ChatInputEditorHandle | null>;
   /** Each picked file, one at a time. */
   onPick: (file: File) => void;
@@ -53,6 +53,11 @@ export function ComposerAddMenu({ editor, onPick, disabled, skills, mentions, cl
   skills?: boolean;
   /** Rows that open the `@` menu narrowed to one kind, above the row that opens all of it. */
   mentions?: ReactNode;
+  /**
+   * What a row opens once the menu has closed: a popover opened any sooner
+   * reads the closing menu's focus as a click outside and shuts.
+   */
+  afterCloseRef?: MutableRefObject<(() => void) | null>;
   className?: string;
   children?: ReactNode;
 }) {
@@ -88,6 +93,12 @@ export function ComposerAddMenu({ editor, onPick, disabled, skills, mentions, cl
             // than send. Where a row or a click sent focus stays as it is, and
             // a touch composer doesn't raise the keyboard for nothing.
             event.preventDefault();
+            const next = afterCloseRef?.current;
+            if (next) {
+              afterCloseRef.current = null;
+              next();
+              return;
+            }
             if (!touchFirst && document.activeElement === document.body) editor.current?.focus();
           }}
         >

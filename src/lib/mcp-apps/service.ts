@@ -326,7 +326,9 @@ async function invoke(view: View, name: string, args: Record<string, unknown>, i
     await checkCapture(view.capture);
     if (!outcome.ok) {
       if (outcome.reason === 'approval_required') return {kind: 'approval' as const,
-        ids: listPendingApprovals({ownerId: getIntegrationOwnerId()}).filter(p => p.connectedApp?.viewId === view.id && p.connectedApp.invocationId === invocationId).map(p => p.id), preview: outcome.preview};
+        ids: listPendingApprovals({ownerId: getIntegrationOwnerId()}).filter(p => p.connectedApp?.viewId === view.id && p.connectedApp.invocationId === invocationId).map(p => p.id), preview: outcome.preview,
+        // What the person is asked to allow, in the app's own words for the tool.
+        title: toolTitle(tool)};
       throw new Error(outcome.reason === 'error' ? outcome.message : `This operation needs attention: ${outcome.reason}`);
     }
     return {kind: 'result' as const, result: CallToolResultSchema.parse(original)};

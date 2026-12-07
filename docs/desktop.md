@@ -578,6 +578,8 @@ Renderer reload follows the changed backend only after local edits and recording
 
 Native quit keeps the window alive through the save acknowledgement and connection-helper shutdown, then destroys it. A real macOS quit probe caught and fixed a hang when that last window was destroyed before waiting for the helper's exit.
 
+A Quit also hung when an error nothing caught reached Electron's own handler while Ri was exiting. That handler shows a native error box, which holds the main thread until someone answers it and keeps `app.exit` from finishing. The error came from the viewer session's request hooks, which still run for the page's last requests after its window is destroyed and read the destroyed window. Ri now handles uncaught errors itself (`desktop/app-exit.ts`): it writes them to its output as `[desktop]` lines, and shows the box only to a person and never while quitting. Quit hands the viewer session back to Chromium's defaults before destroying the window, logs `Exiting (code N)`, and arms a watchdog. If Ri is still running 5 s after `app.exit`, it logs what is still open and ends itself, and a worker thread ends it at 10 s if the main thread cannot run that check. The watchdog starts only once `app.exit` returns. Before Electron's main loop runs, as in a second instance that hands off to the first, `app.exit` ends the process on the spot, and a worker thread still running then crashes it. By then the backend has stopped and the window is gone, so no Ri data is still being written. The smokes fail a Quit that ends Ri by a signal, so a crash on the way out or a watchdog kill shows up in the gate.
+
 Release builds use `pnpm desktop:release` (macOS DMG/ZIP or Linux AppImage). `pnpm runtime:package` builds the display-free archive. The build pins ordinary Node 26.5.0, Electron 44.4.5, electron-builder 26.17.0 and electron-updater 6.8.9 through package/lock configuration. The desktop workflow builds and tests native macOS/Linux jobs without public publication.
 
 Publisher configuration consists of `RI_RELEASE_FEED` (an HTTPS folder, `https://releases.ri.app/` for published releases, which redirects to the GitHub release tagged `feed`) and `RI_RELEASE_PUBLIC_KEY_FILE` (the release root key's Ed25519 PUBLIC PEM, which every installation pins, docs/publishing.md "Signing keys"). The channel is each computer's own preference, not part of a build. macOS releases additionally require the actual Developer ID identity in `CSC_NAME` and notarization credentials, an Apple ID (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) or an App Store Connect API key (`APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`), checked before packaging starts. In CI, `desktop/mac-signing.sh` takes the identity from the `APPLE_CERTIFICATE` secret (docs/publishing.md). Native Node/addon bytes are signed before the immutable manifest is computed, excluded from subsequent re-signing, and verified after outer-app signing. No signing private key belongs in the application or runtime archive.
@@ -749,7 +751,7 @@ Branding is already on main. [The asset guide](../assets/brand/README.md) and [p
 
 ### Run from this checkout
 
-Release builds require pnpm and pinned Node 26.5.0 so native modules match the bundled runtime. The checked-in `.nvmrc` selects that version with `nvm install` and `nvm use`. Packaging checks the version before loading build tools, creating output or compiling anything. The dependency build allowlist includes Electron's runtime download. End users of the packaged app need neither Node nor pnpm.
+Release builds require pnpm and pinned Node 26.5.0 so native modules match the bundled runtime. The checked-in `.nvmrc` selects that version with `nvm install` and `nvm use`. Packaging checks the version before loading build tools, creating output or compiling anything. `ri update --from` needs no `nvm use`: it builds each commit on the Node its `.nvmrc` pins (`buildNode` in `src/lib/service/source-build.ts`), getting the official portable Node through `desktop/portable-node.mjs`, the same download and checksum check packaging uses for the runtime it ships. The dependency build allowlist includes Electron's runtime download. End users of the packaged app need neither Node nor pnpm.
 
 ```sh
 pnpm desktop:demo                       # Build the shell and production Next, then open
@@ -838,7 +840,10 @@ Verification on 1 October 2026: all 364 desktop tests, the full typecheck and sc
 
 ### Standalone macOS app
 
+From the checkout, use the Node version in `.nvmrc`. The root `package.json` pins the pnpm version for local builds and CI. pnpm selects that version when you run it in the checkout.
+
 ```sh
+pnpm install --frozen-lockfile
 pnpm desktop:package
 # macOS output: release/desktop/mac-arm64/Ri.app
 # Headless output: release/ri-runtime-0.1.0-darwin-arm64.tar.gz

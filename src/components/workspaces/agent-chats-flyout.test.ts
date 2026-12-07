@@ -27,6 +27,7 @@ beforeAll(async () => {
   );
   const fixture = `
     import React, {createContext, useContext, useState} from 'react';
+    import {WorkContext} from '@/contexts/work-context';
     const Context=createContext(null);
     const rows=[
       {id:'older',label:'Older recent chat',startedAt:'2026-10-07T12:00:00Z'},
@@ -51,7 +52,11 @@ beforeAll(async () => {
         openAgent:id=>{record('agent',id);navigate({kind:'agent',id})},
         update:input=>{record('update',input);setState(prev=>({...prev,collapsed:input.collapsed}))},
       };
-      return <Context.Provider value={value}>{children}</Context.Provider>;
+      const activeSessionId=activeView.kind==='execution'?activeView.id:null;
+      return <Context.Provider value={value}><WorkContext
+        navigation={{openAgent:value.openAgent,openExecution:id=>value.setActiveView({kind:'execution',id}),goHome:()=>value.setActiveView({kind:'home'}),openTask:()=>{},openNote:()=>{}}}
+        activity={{activeSessionId,activeExecutionId:activeSessionId,streamingSessionIds:new Set(['latest']),pendingInputSessionIds:new Set(),backgroundSessionIds:new Set(),setActiveExecutionId:()=>{},setSessionStreaming:()=>{}}}
+      >{children}</WorkContext></Context.Provider>;
     }
     export const useFixture=()=>useContext(Context);
     export function useDashboard(){const f=useFixture();return {...f,activeSessionId:f.activeView.kind==='execution'?f.activeView.id:null,
@@ -301,10 +306,15 @@ it('scrolls long chat lists below a fixed header and follows the rail height on 
     await page.goto(base);
     await nameButton(page).waitFor();
     await page.evaluate(() => (window as unknown as FixtureWindow).fixture.patch({ many: true }));
-    await nameButton(page).hover();
-    const panel = flyout(page);
     // Drawing 87 chats with React's development build takes seconds on a slow runner (4.5 s with
-    // the CPU slowed 20 times), past the 3 s a step gets. It opens, just later.
+    // the CPU slowed 20 times), past the 3 s a step gets. It starts 150 ms after the pointer
+    // reaches the row. The row's actions appear at once and take the name's far end, which leaves
+    // the middle of the name in the gap before them: a hover aimed there always missed once, and
+    // on the Intel Mac its second try waited behind the draw. So the pointer rests near the start
+    // of the name. The hover's own last check can still land after the draw starts, so the hover
+    // gets the draw's time, as the chooser opening does. It opens, just later.
+    await nameButton(page).hover({ position: { x: 8, y: 8 }, timeout: 15_000 });
+    const panel = flyout(page);
     await panel.waitFor({ timeout: 15_000 });
     await expectFullHeight(panel, page.locator('aside'));
     const header = panel.locator(':scope > div').first();

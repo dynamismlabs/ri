@@ -82,7 +82,7 @@ describe('the hub surface an app sees', () => {
 
   it('lists the accounts Ri lent the app, one per account, with the tools each backs', async () => {
     const app = q.upsertHubApp({
-      clientId: `people-${crypto.randomUUID()}`, name: 'People',
+      clientId: `crm-${crypto.randomUUID()}`, name: 'CRM',
       grant: {
         accounts: [
           { connectionId: 'c-home', toolkitId: 'gmail', tools: ['gmail__search_messages', 'gmail__send_email'] },

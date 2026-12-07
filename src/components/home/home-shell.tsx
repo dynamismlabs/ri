@@ -10,7 +10,10 @@ export function HomeShell({ header, navigation, phoneHeader, phoneNavigation, ov
   children: ReactNode;
 }) {
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background font-sans text-foreground antialiased transition-colors duration-300">
+    <div
+      data-slot="home-shell"
+      className="flex h-dvh min-h-0 flex-col overflow-hidden overscroll-none bg-background font-sans text-foreground antialiased transition-colors duration-300"
+    >
       {header}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {navigation}

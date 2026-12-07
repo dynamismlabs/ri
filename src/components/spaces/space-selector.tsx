@@ -1,17 +1,19 @@
 'use client';
+import type { CSSProperties } from 'react';
 import { MenuAction } from '@/components/system/menu-action';
 
 import { IconButton } from '@/components/system/icon-button';
 import { Button } from '@/components/system/button';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronsUpDown, House, Plus, Settings, User, UserPlus } from 'lucide-react';
+import { Check, ChevronsUpDown, House, Palette, Plus, Settings, User, UserPlus } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/system/menu';
 
 import { currentSpaceId, spacePath, spaceApiBase, spacePlaceKey } from '@/lib/spaces/document';
 import { myRiClient } from '@/lib/spaces/my-ri-client';
 import { teamDisplayName } from '@/lib/home/team-display-name';
-import { cn } from '@/lib/utils';
-import { teamConnectionsKey, teamIdentityKey } from '@/lib/spaces/client-cache';
+import { myRiContextKey, teamConnectionsKey, teamIdentityKey } from '@/lib/spaces/client-cache';
+import { spaceColor } from '@/lib/home/home-color';
+import { SpaceGlyph, SpaceMark, spaceMarkLook } from './space-mark';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { restoredHomeNavigation } from '@/lib/home/navigation';
 import { useCoordinatorIdentity } from '@/hooks/use-user-state';
@@ -62,32 +64,9 @@ function createTeam() {
   else openTeamsSettings();
 }
 
-function Mark({ name, imageUrl, size = 18 }: { name: string | null; imageUrl?: string | null; size?: number }) {
-  if (imageUrl) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={imageUrl} alt="" aria-hidden className="shrink-0 rounded-md object-contain" style={{ width: size, height: size }} />;
-  }
-  if (!name) {
-    return (
-      <span aria-hidden className="inline-flex flex-shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground" style={{ width: size, height: size }}>
-        <House size={Math.round(size * 0.62)} />
-      </span>
-    );
-  }
-  return (
-    <span
-      aria-hidden
-      className="inline-flex flex-shrink-0 items-center justify-center rounded-md bg-primary text-[10px] font-semibold text-primary-foreground"
-      style={{ width: size, height: size }}
-    >
-      {name.trim().charAt(0).toUpperCase() || 'T'}
-    </span>
-  );
-}
-
 /** Menu entries read only their own logo. The selected Team already has its
  * live identity, and another Team's image is served through its own file store. */
-function ConnectedTeamMark({ id, name, selected, currentLogo }: { id: string; name: string; selected: boolean; currentLogo: string | null }) {
+export function ConnectedTeamMark({ id, name, selected = false, currentLogo = null, color, size }: { id: string; name: string; selected?: boolean; currentLogo?: string | null; color: string | null; size?: number }) {
   const identity = useQuery({
     queryKey: teamIdentityKey(id),
     queryFn: () => myRiClient.spaces.identity.query({ id }),
@@ -96,7 +75,17 @@ function ConnectedTeamMark({ id, name, selected, currentLogo }: { id: string; na
     retry: false,
   });
   const imageUrl = selected ? currentLogo : identity.data?.logoFileName ? `${spaceApiBase(id)}/attachments/${identity.data.logoFileName}` : null;
-  return <Mark name={name} imageUrl={imageUrl} />;
+  return <SpaceMark name={name} imageUrl={imageUrl} color={color} size={size} />;
+}
+
+/** A button drawn as the mark takes its fill, a shade deeper while pressed or open. */
+function markFill(look: ReturnType<typeof spaceMarkLook>): CSSProperties | undefined {
+  if (!look.solid) return undefined;
+  return {
+    '--control-fill': look.fill,
+    '--control-ink': look.ink,
+    '--button-hover-fill': `color-mix(in oklab, ${look.fill} 85%, var(--t1))`,
+  } as CSSProperties;
 }
 
 export function SpaceSelector({ variant, onOpenSettings, onOpenAccount }: { variant: 'wide' | 'collapsed' | 'phone'; onOpenSettings?: () => void; onOpenAccount?: () => void }) {
@@ -106,31 +95,52 @@ export function SpaceSelector({ variant, onOpenSettings, onOpenAccount }: { vari
   const here = currentSpaceId();
   const standalone = home?.home.kind === 'team' && !here ? home.home : null;
   const connected = useConnectedTeams(!standalone);
+  // In a team's space, My Ri's own color comes from My Ri.
+  const myRi = useQuery({
+    enabled: !!here,
+    queryKey: myRiContextKey(),
+    queryFn: () => myRiClient.spaces.personalContext.query(),
+    staleTime: 60_000,
+    retry: false,
+  });
   const teams = standalone ? [] : (connected.data ?? []).filter((t) => t.status === 'active');
   if (!standalone && !here && teams.length === 0) return null;
   const currentName = standalone?.name ?? (here ? teamDisplayName(here, connected.data) : null);
   const label = currentName ?? 'My Ri';
+  // The open team's own color is read live. Others are as My Ri last read them.
+  const teamColor = (team: (typeof teams)[number]) =>
+    spaceColor(team.colorOverride, team.id === here && home?.home.color !== undefined ? home.home.color : team.teamColor);
+  const myRiColor = here ? spaceColor(null, myRi.data?.home.color) : spaceColor(null, home?.home.color);
+  const currentTeam = here ? teams.find((t) => t.id === here) : undefined;
+  const currentColor = standalone ? spaceColor(null, standalone.color) : currentTeam ? teamColor(currentTeam) : here ? spaceColor(null, home?.home.color) : myRiColor;
 
+  // On the phone and the folded rail the button is the mark itself, at the
+  // height of the controls beside it. The menu names every space.
+  const mark = { name: currentName, imageUrl: currentLogo, color: currentColor };
+  const look = spaceMarkLook(mark);
+  const markSize = variant === 'phone' ? 40 : 28;
   const trigger =
-    variant === 'collapsed' ? (
-        <IconButton
-          type="button"
-          label={`Space: ${label}. Switch space`}
-          tooltip={`Space: ${label}`}
-          variant="ghost"
-          size="sm"
-        >
-          <Mark name={currentName} imageUrl={currentLogo} />
-        </IconButton>
+    variant === 'collapsed' || variant === 'phone' ? (
+      <IconButton
+        type="button"
+        label={`Space: ${label}. Switch space`}
+        tooltip={`Space: ${label}`}
+        variant={look.solid || variant === 'phone' ? 'secondary' : 'ghost'}
+        size={variant === 'phone' ? 'touch' : 'sm'}
+        data-space-color={look.color ?? undefined}
+        style={markFill(look)}
+      >
+        <SpaceGlyph {...mark} size={markSize} ink={look.solid ? look.ink : undefined} />
+      </IconButton>
     ) : (
       <Button
         type="button"
         aria-label={`Space: ${label}. Switch space`}
         variant="secondary"
         size="sm"
-        className={cn("flex min-w-0 items-center gap-2", (variant === 'wide' ? "w-full" : "max-w-[11rem]"))}
+        className="flex w-full min-w-0 items-center gap-2"
       >
-        <Mark name={currentName} imageUrl={currentLogo} />
+        <SpaceMark name={currentName} imageUrl={currentLogo} color={currentColor} />
         <span className="min-w-0 flex-1 truncate text-left">{label}</span>
         <ChevronsUpDown size={12} className="flex-shrink-0 text-muted-foreground" />
       </Button>
@@ -141,17 +151,17 @@ export function SpaceSelector({ variant, onOpenSettings, onOpenAccount }: { vari
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
       <DropdownMenuContent align="start" side={variant === 'phone' ? 'bottom' : 'top'} className="w-56">
         {standalone ? <MenuAction kind="menu" className="gap-2">
-          <Mark name={standalone.name} imageUrl={currentLogo} />
+          <SpaceMark name={standalone.name} imageUrl={currentLogo} color={currentColor} />
           <span className="min-w-0 flex-1 truncate">{standalone.name}</span>
           <Check size={14} />
         </MenuAction> : <MenuAction kind="menu" onSelect={() => openSpace(null)} className="gap-2">
-          <Mark name={null} />
+          <SpaceMark name={null} color={myRiColor} />
           <span className="flex-1">My Ri</span>
           {!here && <Check size={14} />}
         </MenuAction>}
         {teams.map((team) => (
           <MenuAction kind="menu" key={team.id} onSelect={() => openSpace(team.id)} className="gap-2">
-            <ConnectedTeamMark id={team.id} name={teamDisplayName(team.id, connected.data)} selected={here === team.id} currentLogo={currentLogo} />
+            <ConnectedTeamMark id={team.id} name={teamDisplayName(team.id, connected.data)} selected={here === team.id} currentLogo={currentLogo} color={teamColor(team)} />
             <span className="min-w-0 flex-1 truncate">{teamDisplayName(team.id, connected.data)}</span>
             {here === team.id && <Check size={14} />}
           </MenuAction>
@@ -162,6 +172,9 @@ export function SpaceSelector({ variant, onOpenSettings, onOpenAccount }: { vari
         {standalone ? <MenuAction kind="menu" onSelect={onOpenSettings} className="gap-2">
           <Settings size={14} className="text-muted-foreground" /> Team settings
         </MenuAction> : <><MenuAction kind="menu" onSelect={openTeamsSettings} className="gap-2">
+          <Palette size={14} className="text-muted-foreground" /> Colors
+        </MenuAction>
+        <MenuAction kind="menu" onSelect={openTeamsSettings} className="gap-2">
           <UserPlus size={14} className="text-muted-foreground" /> Join a team
         </MenuAction>
         <MenuAction kind="menu" onSelect={createTeam} className="gap-2">

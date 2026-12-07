@@ -108,16 +108,17 @@ export function PanelLayout() {
 
       {/* Reset layout — context.resetLayout snaps tabs + focus + panel split */}
       {!expandedPanel &&
-        <IconButton
-          onClick={resetLayout}
-          label="Reset layout to default"
-          tooltip="Reset layout to default"
-          variant="ghost"
-          size="sm"
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 z-40"
-        >
-          <RotateCcw size={12} />
-        </IconButton>
+        <div className="group absolute bottom-3 left-1/2 -translate-x-1/2 z-40">
+          <IconButton
+            onClick={resetLayout}
+            label="Reset layout to default"
+            variant="ghost"
+            size="sm"
+            reveal
+          >
+            <RotateCcw size={12} />
+          </IconButton>
+        </div>
       }
     </div>
   );

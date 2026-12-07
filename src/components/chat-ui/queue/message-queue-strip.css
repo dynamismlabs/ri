@@ -27,3 +27,17 @@ html:root .ri-message-queue-row {
 }
 html:root .ri-message-queue-row + .ri-message-queue-row { border-top: 1px solid var(--line); }
 html:root .ri-message-queue-row[data-busy] { opacity: 0.6; }
+/* Up next folds after two rows: the rest wait under one line, split from
+   the rows above by the same hairline (docs/send-later.md). */
+html:root .ri-message-queue-fold {
+  border-top: 1px solid var(--line);
+  padding: 4px 12px;
+}
+/* Under the background-task strip, Up next continues the same tab rather
+   than starting a second rounded one: a square top, and the hairline that
+   parts its own rows. */
+html:root [data-slot="background-tasks-bar"] ~ * [data-slot="message-queue"] {
+  border-top: 1px solid var(--line);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}

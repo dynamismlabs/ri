@@ -25,8 +25,11 @@ describe('saveHarnessSetup', () => {
   it("makes the harness's own default model the global default model", async () => {
     const saved = await saveHarnessSetup({ harness: 'claude' });
     expect(saved.model).toBe('opus');
+    // Effort is left null when the person did not pick one so the server
+    // resolves the model's own default (medium for Opus, null for non-effort
+    // models such as Orchestrator).
     expect(calls).toContain(
-      `defaultPut ${JSON.stringify({ harness: 'claude', model: 'opus', variant: null, effort: 'medium', serviceTier: null })}`,
+      `defaultPut ${JSON.stringify({ harness: 'claude', model: 'opus', variant: null, effort: null, serviceTier: null })}`,
     );
     // The harness's own default is a separate setting and isn't written.
     expect(calls.some((c) => c.startsWith('modelsEnabledPut'))).toBe(false);

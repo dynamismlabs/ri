@@ -43,6 +43,55 @@ function counts(id: string) {
 }
 
 describe('notification recovery backlog', () => {
+  it('recovers another destination while a provider is still waiting', async () => {
+    const fast = channel('web_push');
+    const slow = q.createNotificationChannel({ kind: 'integration', userId: 'local', enabled: true,
+      config: {}, providerId: 'test', events: ['execution.finished'], createdAt: ago(-1000) });
+    pending(slow, 'slow-alert');
+    pending(fast, 'fast-alert');
+    let releaseSlow!: () => void;
+    const gate = new Promise<void>(resolve => { releaseSlow = resolve; });
+    let startedSlow!: () => void;
+    const started = new Promise<void>(resolve => { startedSlow = resolve; });
+    const delivered: string[] = [];
+    const recovery = drain({ deps: { resolveAdapter: () => ({ kind: 'integration', async deliver(ch) {
+      if (ch.id === slow.id) { startedSlow(); await gate; }
+      delivered.push(ch.id);
+      return {};
+    } }) } });
+    try {
+      await started;
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(delivered).toContain(fast.id);
+      expect(delivered).not.toContain(slow.id);
+    } finally {
+      releaseSlow();
+      expect(await recovery).toBe(2);
+    }
+    expect(q.getDelivery('fast-alert', fast.id)?.status).toBe('sent');
+    expect(q.getDelivery('slow-alert', slow.id)?.status).toBe('sent');
+  });
+
+  it.each(['normal', 'recovery'] as const)('does not dispatch a %s alert when the destination is disabled during cleanup', async mode => {
+    const destination = channel('integration');
+    raw.transaction(() => {
+      for (let i = 0; i < 100; i++) pending(destination, `obsolete-${i}`, 2 * 3_600_000);
+      pending(destination, 'fresh-alert');
+    })();
+    const adapter = { kind: 'integration' as const, deliver: vi.fn(async () => ({})) };
+    const deps = { resolveAdapter: () => adapter };
+    const { deliverNotification } = await import('./notify');
+    const disabled = new Promise<void>(resolve => setImmediate(() => {
+      q.updateNotificationChannel(destination.id, { enabled: false });
+      resolve();
+    }));
+    if (mode === 'normal') await deliverNotification({ dedupeKey: 'fresh-alert', channelIds: [destination.id] }, deps);
+    else await drain({ deps });
+    await disabled;
+    expect(adapter.deliver).not.toHaveBeenCalled();
+    expect(q.getDelivery('fresh-alert', destination.id)).toMatchObject({ attempts: 0, sentAt: null });
+  });
+
   it('retires thousands of desktop alerts without parsing them, yields, and sends only five fresh alerts per external destination', async () => {
     const desktop = channel('in_app');
     const telegram = channel('integration');

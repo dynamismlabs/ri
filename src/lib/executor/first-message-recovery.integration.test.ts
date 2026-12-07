@@ -77,6 +77,10 @@ beforeEach(async () => {
 
 afterEach(async () => {
   provisioning.release();
+  // Let the test's send finish in this home. One left running after a failed attempt
+  // carried on into the retry's home and wrote to a chat that isn't there.
+  const executor = await import('./adapter');
+  await vi.waitFor(() => expect(executor.isRunning(chatId)).toBe(false), { timeout: 5_000 }).catch(() => {});
   vi.restoreAllMocks();
   await (await import('@/lib/runner/local-runner')).closeAllSessions();
   fake.restore();

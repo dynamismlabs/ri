@@ -1,6 +1,7 @@
 'use client';
 import { IconButton } from '@/components/system/icon-button';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { OperationPreview } from './operation-preview';
 import { Loader2, RotateCcw, X } from 'lucide-react';
 import { Button } from '@/components/system/button';
 
@@ -106,7 +107,7 @@ function TabStatus({opening, onRetry, onClose}: {opening: Opening; onRetry: () =
       >Close</Button></div>
     </div> : approval ? <div role="group" aria-label={`Allow ${tab.title} to open`} className="w-full max-w-sm space-y-3 rounded-xl bg-amber-500/10 p-4">
       <p>Allow {tab.title} to open beside this chat?</p>
-      {approval.preview != null && <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(approval.preview, null, 2)}</pre>}
+      <OperationPreview preview={approval.preview} />
       <div className="flex gap-2"><Button
         onClick={() => approval.answer(true)}
         variant="primary"
@@ -114,7 +115,7 @@ function TabStatus({opening, onRetry, onClose}: {opening: Opening; onRetry: () =
       >Allow once</Button><Button
         onClick={() => approval.answer(false)}
         variant="ghost"
-        size="xs"
+        size="md"
       >Decline</Button></div>
     </div> : <p role="status" className="flex items-center gap-2 text-muted-foreground"><Loader2 size={14} className="animate-spin"/>Opening {tab.title}…</p>}
   </div>;

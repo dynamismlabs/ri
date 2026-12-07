@@ -22,6 +22,7 @@ import type { NoteRecord, SharedNoteSource, SharedSourceState, SharedTaskSource,
 import { TASK_STATUSES } from '@/lib/tasks/lifecycle';
 import { assertCurrentTeam, recordTeamFailure, teamFor, TeamConnectionChangedError, type ConnectedTeam } from './connect';
 import { bodyForDocument } from './document';
+import { homeColor } from '@/lib/home/home-color';
 import { teamRequestProblem, type TeamClient } from './remote';
 export { teamSyncGeneration } from './generation';
 
@@ -229,6 +230,7 @@ export async function syncTeam(teamId: string): Promise<TeamSyncResult> {
 
     q.updateTeamConnection(teamId, {
       name: me.team.name,
+      teamColor: homeColor(me.team.color),
       memberName: me.member.name,
       role: me.member.role,
       lastSyncedAt: now,

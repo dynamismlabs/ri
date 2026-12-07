@@ -68,8 +68,61 @@ export function connectionResponse(outcome: string) {
   return event('connection_response', { id: 'connection-answer', toolIsError: outcome === 'declined', toolInput: { requestEventId: 'connection_request-example', outcome, providerId: 'google', label: 'Gmail', account: 'sam@example.com', toolkitIds: ['gmail'] }, content: outcome === 'declined' ? 'Not now' : 'Access granted' });
 }
 
+const HANDOFF_BASE = {
+  createdAt: NOW, updatedAt: NOW, userId: 'local', actorSource: 'ai', actorUserId: 'local', actorMemberId: null, actorSessionId: CHAT_ID, sourceChatSessionId: CHAT_ID, sourceExecutionId: null, sourceEventId: null, requestHash: 'gallery', attention: null, codeRevision: null, supersedesId: null,
+} as const;
+const shot = (fileName: string, originalName: string) => ({ fileName, originalName, mimeType: 'image/png', size: 2048, uploadedAt: NOW });
+
+/** A code change handed off the way the guidance asks: where to try it, pictures, steps, what was checked, the next step. */
 export const HANDOFF: WorkResultRecord = {
-  id: RECORD_ID, createdAt: NOW, updatedAt: NOW, userId: 'local', actorSource: 'ai', actorUserId: 'local', actorMemberId: null, actorSessionId: CHAT_ID, sourceChatSessionId: CHAT_ID, sourceExecutionId: null, sourceEventId: null, requestHash: 'gallery', title: 'A clearer Friday review', body: 'The project plan is ready.\n\n- Shortened the agenda to three decisions.\n- Included the open questions from the team.\n- Added a suggested owner for each next step.\n\nPlease review the plan and let me know what you would change.', attention: null, attachments: [], links: [], codeRevision: null, supersedesId: null,
+  ...HANDOFF_BASE, id: RECORD_ID,
+  title: 'Tasks can repeat weekly, and the next date shows on the card',
+  body: 'Repeating tasks now work from the task itself. Set Repeat to Weekly and the next date appears under the due date. Marking it done makes next week\'s copy right away.',
+  attachments: [shot('gallery-shot-menu.png', 'Repeat menu.png'), shot('gallery-shot-rail.png', 'Task card on a phone.png')],
+  links: [{ kind: 'url', label: 'PR #81', url: 'https://github.com/example/ri/pull/81' }],
+  walkthrough: {
+    tryIt: [
+      { kind: 'url', label: 'Open locally', url: 'http://localhost:42241/?task=example' },
+      { kind: 'url', label: 'Open on any device', url: 'https://repeat-sam.beamd.run/?task=example' },
+    ],
+    steps: [
+      { step: 'Open any task and set Repeat to Weekly', expect: '"Next: Mon Dec 7" appears under the due date' },
+      { step: 'Mark the task done', expect: 'A copy for next week appears at the top of the list' },
+      { step: 'Open the same task on your phone', expect: 'The Repeat row fits on one line' },
+    ],
+    checked: ['Clicked through it at desktop and phone width', 'All 214 task tests pass, and typecheck and lint are clean'],
+    notChecked: ['The Windows desktop app'],
+    nextStep: { label: 'Merge PR #81', message: 'Looks good. Merge PR #81.' },
+    details: '**Branch** `repeat-weekly` at `9ee2b3e`\n\n**Files changed**\n- `src/components/tasks/repeat-editor.tsx`\n- `src/lib/tasks/recurrence.ts`\n\n**Tests** 214 passed in `src/lib/tasks`',
+  },
+};
+
+/** Findings take the same shape: the verdict, how to confirm what matters, the evidence folded. */
+export const HANDOFF_FINDINGS: WorkResultRecord = {
+  ...HANDOFF_BASE, id: RECORD_ID,
+  title: 'Hold today\'s release: one checkout bug',
+  body: 'Everything else is ready to ship. A coupon applied at checkout still charges the full price, so the release should wait for that fix.',
+  attachments: [{ fileName: 'gallery-report.pdf', originalName: 'Release audit.pdf', mimeType: 'application/pdf', size: 48_000, uploadedAt: NOW }],
+  links: [{ kind: 'url', label: 'Staging', url: 'https://staging.example.com/checkout' }],
+  walkthrough: {
+    steps: [
+      { step: 'On staging, check out a membership with the coupon FRIDAY10', expect: 'The total shows $18. Today it shows $20' },
+      { step: 'Read the second page of the audit', expect: 'The other eleven changes are marked ready' },
+    ],
+    checked: ['Read all 12 changes since the last release', 'Ran checkout on staging with three coupons'],
+    notChecked: ['Checkout with live payments'],
+    nextStep: { label: 'Fix the coupon price', message: 'Fix the coupon price first, then hand it back.' },
+    details: 'Staging runs `305cdcb` (develop). Production runs `97a779b`. The coupon path skips `applyDiscount` when the price ID is a legacy one.',
+  },
+};
+
+/** The handoff a newer one replaced, as it folds in the chat. */
+export const HANDOFF_EARLIER_ID = 'gallery-handoff-earlier';
+export const HANDOFF_EARLIER: WorkResultRecord = {
+  ...HANDOFF_BASE, id: HANDOFF_EARLIER_ID,
+  title: 'Tasks can repeat weekly',
+  body: 'Weekly repeat works. The next date isn\'t shown on the card yet.',
+  attachments: [], links: [], walkthrough: null,
 };
 
 export const VERSIONS: EntityVersionRecord[] = [
@@ -123,4 +176,49 @@ export function coordinationDeliveryExample(state: string): import('@/db/types')
   const content = state === 'long' ? 'Review the complete implementation, including retry behavior and human control.\n'.repeat(80) : 'Review the date boundary handling before we ship.';
   return { id: 'gallery-coordination-send', createdAt: NOW, updatedAt: NOW, requestId: state === 'forward-failed' ? null : 'gallery-coordination-request', kind: state === 'forward-failed' ? 'message' : 'request', senderKind: state === 'forward-failed' ? 'human' : 'agent', sourceSessionId: CHAT_ID, sourceRunId: null, targetAddress: `session:${SENDER_CHAT_ID}`, targetSessionId: SENDER_CHAT_ID, eventId: 'gallery-coordination-event', sourceEventId: null,
     payload: { version: 1, content, prompt: content, attachments: [] }, status: state === 'forward-failed' ? 'failed' : state === 'approved' ? 'queued' : state === 'denied' ? 'denied' : 'awaiting_approval', acceptedByRunId: null, continuationRunId: null, attempts: 0, nextAttemptAt: null, error: state === 'forward-failed' ? 'The receiving chat was closed before this message could be supplied.' : null };
+}
+
+/**
+ * A chat that left work running: a dev server and a review subagent still
+ * going, a test run that finished and a lint run that failed. Timestamps are
+ * relative to now, so the background list's elapsed times read true.
+ */
+export function backgroundWork(): ChatEventRecord[] {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const at = (minutes: number, source: string, input: Partial<ChatEventRecord>) => {
+    const when = ago(minutes);
+    return event(source, { createdAt: when, updatedAt: when, ...input });
+  };
+  const lifecycle = (id: string, minutes: number, fields: Record<string, unknown>, done = false) => at(minutes, done ? 'background_task' : 'system', {
+    id, role: 'system', content: done ? String(fields.summary ?? '') : 'background_task',
+    raw: { type: 'background_task', phase: done ? 'completed' : 'started', ...fields, ...(done ? { report: { summary: fields.summary ?? null, outputFile: null, usage: null } } : {}) },
+  });
+  const bash = (id: string, minutes: number, callId: string, command: string, description: string) => [
+    at(minutes, 'tool_call', { id, toolName: 'Bash', externalToolCallId: callId, toolInput: { command, description, run_in_background: true } }),
+    at(minutes, 'tool_result', { id: `${id}-result`, role: 'tool', externalToolCallId: callId, content: `Command running in background with ID: ${callId}` }),
+  ];
+  return [
+    at(24, 'user', { id: 'bg-ask', role: 'user', content: 'Fix the calendar date bug, then check it.' }),
+    at(23, 'agent', { id: 'bg-plan', content: 'Fixed. Starting a dev server for the preview, running the tests and lint, and asking a subagent to review the diff.' }),
+    ...bash('bg-server', 22, 'gallery-server', 'pnpm dev --port 3123', 'Start the dev server on port 3123'),
+    lifecycle('bg-server-start', 22, { taskId: 'server', taskType: 'process', toolUseId: 'gallery-server', description: 'Start the dev server on port 3123', status: 'running' }),
+    ...bash('bg-tests', 21, 'gallery-tests', 'pnpm test calendar', 'Run the calendar tests'),
+    lifecycle('bg-tests-start', 21, { taskId: 'tests', taskType: 'process', toolUseId: 'gallery-tests', description: 'Run the calendar tests', status: 'running' }),
+    ...bash('bg-lint', 21, 'gallery-lint', 'pnpm lint src/calendar', 'Lint the calendar module'),
+    lifecycle('bg-lint-start', 21, { taskId: 'lint', taskType: 'process', toolUseId: 'gallery-lint', description: 'Lint the calendar module', status: 'running' }),
+    at(20, 'tool_call', { id: 'bg-review', toolName: 'Agent', externalToolCallId: 'gallery-review', toolInput: { description: 'Review the calendar diff', prompt: 'Review the diff for date handling mistakes.', run_in_background: true } }),
+    at(20, 'tool_result', { id: 'bg-review-result', role: 'tool', externalToolCallId: 'gallery-review', content: 'Async agent launched successfully.' }),
+    lifecycle('bg-review-start', 20, { taskId: 'review', taskType: 'subagent', toolUseId: 'gallery-review', description: 'Review the calendar diff', status: 'running' }),
+    at(19, 'agent', { id: 'bg-review-note', content: 'Reading the date helpers first.', externalParentToolCallId: 'gallery-review' }),
+    at(19, 'tool_call', { id: 'bg-review-read', toolName: 'Read', toolInput: { file_path: 'src/calendar/dates.ts' }, externalToolCallId: 'gallery-review-read', externalParentToolCallId: 'gallery-review' }),
+    at(19, 'tool_result', { id: 'bg-review-read-result', role: 'tool', content: 'export function weekStart(date: Date) {', externalToolCallId: 'gallery-review-read', externalParentToolCallId: 'gallery-review' }),
+    at(19, 'tool_call', { id: 'bg-review-grep', toolName: 'Grep', toolInput: { pattern: 'weekStart\\(', path: 'src' }, externalToolCallId: 'gallery-review-grep', externalParentToolCallId: 'gallery-review' }),
+    at(19, 'tool_result', { id: 'bg-review-grep-result', role: 'tool', content: 'src/calendar/week.ts\nsrc/calendar/dates.ts\nsrc/calendar/dates.test.ts', externalToolCallId: 'gallery-review-grep', externalParentToolCallId: 'gallery-review' }),
+    at(18, 'agent', { id: 'bg-review-note-2', content: 'weekStart is called from three places. The week view passes a local date, so the fix has to keep the time zone. Checking the tests cover that.', externalParentToolCallId: 'gallery-review' }),
+    at(18, 'tool_call', { id: 'bg-review-read-2', toolName: 'Read', toolInput: { file_path: 'src/calendar/dates.test.ts' }, externalToolCallId: 'gallery-review-read-2', externalParentToolCallId: 'gallery-review' }),
+    at(18, 'tool_result', { id: 'bg-review-read-2-result', role: 'tool', content: 'describe(\'weekStart\', () => {', externalToolCallId: 'gallery-review-read-2', externalParentToolCallId: 'gallery-review' }),
+    lifecycle('bg-lint-done', 18, { taskId: 'lint', taskType: 'process', toolUseId: 'gallery-lint', description: 'Lint the calendar module', status: 'failed', summary: 'Two problems in dates.ts.' }, true),
+    lifecycle('bg-tests-done', 17, { taskId: 'tests', taskType: 'process', toolUseId: 'gallery-tests', description: 'Run the calendar tests', status: 'completed', summary: 'All 48 tests passed.' }, true),
+    at(16, 'agent', { id: 'bg-update', content: 'The tests pass. Lint found two problems in dates.ts, so I fixed them. The review is still going, and I will report back when it finishes.' }),
+  ];
 }

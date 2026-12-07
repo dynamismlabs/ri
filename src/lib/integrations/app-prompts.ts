@@ -1,6 +1,6 @@
 /**
  * A personal app's prompts in a chat's composer (docs/personal-apps.md, "Prompts"): the requests an
- * app ships for the person to start, such as People's "Prepare for a meeting". The `/` menu lists
+ * app ships for the person to start, such as CRM's "Prepare for a meeting". The `/` menu lists
  * the prompts of every app the chat can use on its place's own connection (not those switched Off
  * in the chat). Picking one asks the app for its text (`prompts/get`) with the arguments the person
  * filled in, and the text lands in the draft as text they edit and send themselves, never sent for
@@ -205,7 +205,7 @@ export async function getChatAppPrompt(chatId: string, serverId: string, name: s
   const prompt = menuPrompts(await view.listPrompts(), app).find((candidate) => candidate.name === name);
   if (!prompt) throw new AppPromptError('not_found', `${app.name} no longer offers that prompt.`);
   const result = await view.getPrompt({ name, arguments: promptArguments(prompt, given) }).catch((error: unknown) => {
-    // The app's own refusal ("No one called … is in People") is what the person needs to read.
+    // The app's own refusal ("No one called … is in CRM") is what the person needs to read.
     throw new AppPromptError('unavailable', error instanceof Error && error.message ? error.message.replace(/^MCP error -?\d+:\s*/, '') : `${app.name} couldn’t fill in that prompt.`);
   });
   const connection = connections.find((candidate) => candidate.id === app.connectionId);

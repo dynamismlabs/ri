@@ -31,6 +31,8 @@ import { HtmlPreviewLink } from '@/components/chat-ui/artifacts/html-preview-lin
 import { EntityEditChip } from '@/components/chat-ui/edits/entity-edit-chip';
 import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
+import { BackgroundTasksBar } from '@/components/chat-ui/activity/background-tasks-bar';
+import { useSessionEvents } from '@/hooks/use-execution';
 import { ChatTranscript } from '@/components/chat-ui/chat-transcript';
 import { ChatCapabilities } from '@/components/chat-ui/chat-capabilities';
 import { ChatComposer } from '@/components/chat-ui/chat-composer';
@@ -44,10 +46,16 @@ import { HarnessMark } from '@/components/settings/harness-connection-ui';
 import { ModelMenuProvider } from '@/components/chat-ui/model-menu/model-menu-provider';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
 import { textToDocJSON } from '@/components/chat/editor/history-recall';
-import { MessageQueueStrip, queuedMessagePreview, type QueueStripMessage } from '@/components/chat-ui/queue/message-queue-strip';
+import { MessageQueueStrip, queuedMessagePreview, type QueueStripMessage, type UpNextSchedule } from '@/components/chat-ui/queue/message-queue-strip';
+import { describeRepeat, type SendLaterChoice } from '@/components/chat-ui/queue/send-later-repeat';
+import { LimitLine } from '@/components/chat-ui/activity/limit-line';
+import { ComposerSendControl } from '@/components/executions/composer-send-control';
+import { useMessageQueue, useRescheduleQueued, type QueuedMessage } from '@/hooks/use-message-queue';
+import { whenSentence } from '@/components/chat-ui/queue/send-later-time';
+import { GALLERY_LIMIT_EVENT_ID } from './runtime';
 import { StartedChatsList } from '@/components/chat-ui/coordination/started-chats-list';
 import type { StartedChatRow } from '@/lib/db/coordination-queries';
-import { queuePlaceholder } from '@/components/executions/composer-send-route';
+import { limitPlaceholder, queuePlaceholder } from '@/components/executions/composer-send-route';
 import { MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
 import { toChatEventDTO } from '@/lib/api/dto/chat-event';
 import { AgentResponse } from '@/components/chat-ui/messages/agent-response';
@@ -61,7 +69,7 @@ import { ModelMenuPreview } from './model-menu-preview';
 import { galleryExample, type ChatUiExampleId } from './catalog';
 
 declare const __GALLERY_EXAMPLE__: ChatUiExampleId;
-import { CHAT_ID, DRAFT_ID, event, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState } from './fixtures';
+import { CHAT_ID, DRAFT_ID, event, HANDOFF_EARLIER_ID, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState } from './fixtures';
 import { fixtureConfig as config, fixtureQueryClient as client, fixtureRuntime as runtime } from './fixture-client';
 
 document.documentElement.classList.toggle('dark', config.theme === 'dark');
@@ -135,7 +143,7 @@ function Mentions() {
       </div>
     </section>
     <section aria-label="Sent message"><p className="mb-2 text-xs text-muted-foreground">Once sent</p>
-      <ExecutionEvent event={event('user', { id: 'mention-message', role: 'user', content: message })} sessionId={CHAT_ID} handoffActions={false} />
+      <ExecutionEvent event={event('user', { id: 'mention-message', role: 'user', content: message })} sessionId={CHAT_ID} />
     </section>
   </div>;
 }
@@ -160,7 +168,7 @@ function SharedConversation() {
     setEvents(current => [...current, toChatEventDTO(event('user', { id: `shared-maya-${current.length}`, role: 'user', authorMemberId: 'maya', content: text }))]);
     editor.current?.clear();
   };
-  return <ChatCapabilities.Provider value={{ deliveryReceipts: false, prepareResults: false }}>
+  return <ChatCapabilities.Provider value={{ deliveryReceipts: false }}>
     <div className="flex h-[460px] flex-col rounded-xl border border-border">
       <p className="border-b px-4 py-2 text-xs text-muted-foreground">Everyone in Acme can read this chat.{config.state === 'off' ? ' AI is off. Saved history remains readable.' : ''}</p>
       <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={false} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} eventHeader={item => item.source === 'user' ? <p className="mb-1 text-xs font-semibold">{item.id.startsWith('shared-maya') ? 'Maya' : 'Sam'}</p> : null} />
@@ -297,13 +305,13 @@ function ChatMessages() {
   return <WorkContext navigation={GALLERY_NAVIGATION} activity={activity}><div className="space-y-7">
     <section aria-label="Receiving chat" className="space-y-3">
       <p className="text-xs text-muted-foreground">In the receiving chat</p>
-      <ExecutionEvent event={received} handoffActions={false} />
+      <ExecutionEvent event={received} />
       <p className="text-[12.5px] leading-relaxed">{isReturnedAnswerState(config.state) ? 'I’ll include these findings in the handoff.' : 'I’ll check the boundary cases and report back with the results.'}</p>
     </section>
     <section aria-label="Sending chat" className="space-y-3">
       <p className="text-xs text-muted-foreground">In the sending chat</p>
       <p className="text-[12.5px] leading-relaxed">{isReturnedAnswerState(config.state) ? 'The review is complete. I’m sending the findings back.' : 'I’m asking the date handling chat to review this before the handoff.'}</p>
-      <ExecutionEvent event={sent} handoffActions={false} />
+      <ExecutionEvent event={sent} />
     </section>
   </div></WorkContext>;
 }
@@ -341,6 +349,39 @@ function ArtifactCollection() {
     /></label>
     <ArtifactList items={items} query={query} />
   </div>;
+}
+
+/**
+ * A finished turn as a person meets it: the agent's short answer, its handoff
+ * under it, and the message box a step's "Didn't work" writes into.
+ */
+function Handoffs() {
+  if (config.state === 'page') return <ResultRenderer resultId={RECORD_ID} exact />;
+  const answer = config.state === 'findings'
+    ? 'I finished the release check. One bug blocks today\'s release. Everything else is ready.'
+    : 'Weekly repeat is done. It\'s running locally, and on a beamd link so you can try it on your phone.';
+  const placement = { replaced: false, actionable: true, summarized: true };
+  return <div className="space-y-4">
+    {config.state === 'replaced' && <ResultRenderer resultId={HANDOFF_EARLIER_ID} placement={{ ...placement, replaced: true }} sessionId={CHAT_ID} />}
+    <ExecutionEvent event={event('agent', { content: answer })} sessionId={CHAT_ID} />
+    <ResultRenderer resultId={RECORD_ID} placement={placement} sessionId={CHAT_ID} />
+    <HandoffComposer />
+  </div>;
+}
+
+function HandoffComposer() {
+  const editor = useRef<ChatInputEditorHandle | null>(null);
+  const [hasContent, setHasContent] = useState(false);
+  const send = () => {
+    const content = editor.current?.getMarkerOutput().text.trim();
+    if (!content) return;
+    void runtime.invoke('sessions.messagesPost', { body: { content } });
+    editor.current?.clear();
+  };
+  return <ChatComposer>
+    <ChatInputEditor ref={editor} ariaLabel="Example message" placeholder="Message your agent" attachmentsEnabled={false} onContentChange={setHasContent} onSubmit={send} />
+    <div className="flex justify-end px-2 pb-2"><Button type="button" onClick={send} disabled={!hasContent} variant="primary" size="xs">Send example</Button></div>
+  </ChatComposer>;
 }
 
 /** Keep status in the real composer card, so the preview covers its placement. */
@@ -421,6 +462,12 @@ function StartedChatsExample() {
 /** The real + beside the real editor, so Mention and Skills open their real menus. */
 /** Two messages written while the example chat works, one with a file. */
 function QueueExample() {
+  if (config.state === 'scheduled') return <SentLaterExample />;
+  if (config.state === 'limit') return <LimitExample />;
+  return <WorkingQueueExample />;
+}
+
+function WorkingQueueExample() {
   const editor = useRef<ChatInputEditorHandle | null>(null);
   const working = config.state !== 'paused';
   const stopsTurn = config.state === 'one-at-a-time';
@@ -452,13 +499,115 @@ function QueueExample() {
   </div>;
 }
 
+/** Send later (docs/send-later.md): the idle send button's menu and picker, and scheduled messages in the strip. */
+function SentLaterExample() {
+  const editor = useRef<ChatInputEditorHandle | null>(null);
+  const [opened] = useState(() => Date.now());
+  const [messages, setMessages] = useState<QueueStripMessage[]>(() => {
+    const monday = new Date(opened);
+    monday.setDate(monday.getDate() + (((1 - monday.getDay() + 7) % 7) || 7));
+    monday.setHours(9, 0, 0, 0);
+    return [
+      { id: 'gallery-later-1', content: 'Check whether CI passed on #212, and merge it if it did', attachments: [], sendAt: new Date(opened + 60 * 60_000).toISOString() },
+      { id: 'gallery-later-2', content: 'Write the weekly update from this week\u2019s merged PRs', attachments: [], sendAt: monday.toISOString() },
+    ];
+  });
+  // A repeating check-in and a schedule's one-time check-in send into this chat too.
+  const [schedules, setSchedules] = useState<UpNextSchedule[]>(() => [
+    { id: 'gallery-repeat', prompt: 'Check on progress and keep going. When the work is done, pause this.', kind: 'every', intervalSeconds: 3600, cronExpression: null, timezone: null, nextRunAt: new Date(opened + 30 * 60_000).toISOString(), enabled: true },
+    { id: 'gallery-checkin', prompt: 'Verify staging and beta after the merge', kind: 'at', intervalSeconds: null, cronExpression: null, timezone: null, nextRunAt: new Date(opened + 20 * 60_000).toISOString(), enabled: true },
+  ]);
+  const [status, setStatus] = useState('This example saves nothing.');
+  const [hasText, setHasText] = useState(false);
+  const order = (queue: QueueStripMessage[]) => [...queue].sort((a, b) => (a.sendAt ?? '').localeCompare(b.sendAt ?? ''));
+  return <div className="pt-24">
+    <MessageQueueStrip
+      messages={messages}
+      schedules={schedules}
+      onPauseSchedule={schedule => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, enabled: false } : item)); setStatus('Paused in the example. A paused repeat leaves Up next.'); }}
+      onRepeatSchedule={(schedule, repeat) => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, kind: repeat.kind, intervalSeconds: repeat.kind === 'every' ? repeat.intervalSeconds : null, cronExpression: repeat.kind === 'cron' ? repeat.cronExpression : null } : item)); setStatus(`Now ${describeRepeat(repeat).toLowerCase()} in the example.`); }}
+      onDeleteSchedule={schedule => { setSchedules(list => list.filter(item => item.id !== schedule.id)); setStatus('Removed in the example.'); }}
+      onMoveCheckIn={(schedule, at) => { setSchedules(list => list.map(item => item.id === schedule.id ? { ...item, nextRunAt: at.toISOString() } : item)); setStatus('Moved to another time in the example.'); }}
+      working={false}
+      sendNowStopsTurn={false}
+      onSendNow={message => { setMessages(queue => queue.filter(item => item.id !== message.id)); setStatus('Sent now in the example. No agent got it.'); }}
+      onEdit={message => {
+        setMessages(queue => queue.filter(item => item.id !== message.id));
+        editor.current?.restore({ doc: textToDocJSON(message.content) });
+        setStatus('Back in the message box.');
+      }}
+      onDelete={message => { setMessages(queue => queue.filter(item => item.id !== message.id)); setStatus('Removed from the example queue.'); }}
+      onReschedule={(message, at) => { setMessages(queue => order(queue.map(item => item.id === message.id ? { ...item, sendAt: at.toISOString() } : item))); setStatus('Moved to another time in the example.'); }}
+    />
+    <ChatComposer status={status}>
+      <ChatInputEditor ref={editor} ariaLabel="Example message" attachmentsEnabled={false} onContentChange={setHasText}
+        placeholder="Write a message, then open the arrow beside send" />
+      <div className="flex justify-end px-2 pb-2">
+        <ComposerSendControl
+          state="idle"
+          canSend={hasText}
+          sending={false}
+          touch={false}
+          hasPendingUploads={false}
+          takesMessagesMidTurn
+          onSend={() => { editor.current?.clear(); setHasText(false); setStatus('Sent in the example. No agent got it.'); }}
+          history={{ sessionId: CHAT_ID, onShow: () => setStatus('In a real chat, this scrolls to that message.') }}
+          onSendLater={choice => {
+            const content = editor.current?.getMarkerOutput().text.trim() ?? '';
+            if (!content) return;
+            if (choice.kind === 'once') {
+              setMessages(queue => order([...queue, { id: `gallery-later-${Date.now()}`, content, attachments: [], sendAt: choice.at.toISOString() }]));
+              setStatus('Scheduled in the example. No agent will get it.');
+            } else {
+              const { repeat } = choice;
+              setSchedules(list => [...list, { id: `gallery-repeat-${Date.now()}`, prompt: content, kind: repeat.kind, intervalSeconds: repeat.kind === 'every' ? repeat.intervalSeconds : null, cronExpression: repeat.kind === 'cron' ? repeat.cronExpression : null, timezone: null, nextRunAt: new Date(Date.now() + 60 * 60_000).toISOString(), enabled: true }]);
+              setStatus(`Repeats ${describeRepeat(repeat).toLowerCase()} in the example. No agent will get it.`);
+            }
+            editor.current?.clear();
+            setHasText(false);
+          }}
+        />
+      </div>
+    </ChatComposer>
+  </div>;
+}
+
+/** A usage limit stopped the example turn: the line with its checkbox, and the Continue it queued. */
+function LimitExample() {
+  const { data } = useMessageQueue(CHAT_ID);
+  const reschedule = useRescheduleQueued(CHAT_ID);
+  const limit = data?.limit ?? null;
+  return <div className="pt-12">
+    <div className="mx-auto max-w-3xl px-5 pb-4">
+      <LimitLine event={{ id: GALLERY_LIMIT_EVENT_ID, sessionId: CHAT_ID, content: "You've hit your limit" }} />
+    </div>
+    <MessageQueueStrip
+      messages={data?.messages ?? []}
+      working={false}
+      sendNowStopsTurn={false}
+      limit={limit}
+      onReschedule={(message, at) => reschedule.mutate({ message: message as QueuedMessage, sendAt: at.toISOString() })}
+      onSendNow={() => {}}
+      onEdit={() => {}}
+      onDelete={() => {}}
+    />
+    <ChatComposer status="This example saves nothing.">
+      <ChatInputEditor ariaLabel="Example message" attachmentsEnabled={false}
+        placeholder={limit?.resetAt ? limitPlaceholder('Claude', limit.resetAt) : 'Ask for anything. @ to mention, / for skills'} />
+    </ChatComposer>
+  </div>;
+}
+
 function AddMenuExample() {
   const editor = useRef<ChatInputEditorHandle | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
+  const [sendLater, setSendLater] = useState<SendLaterChoice | null>(null);
   const inChat = config.state === 'chat';
   const onPick = (file: File) => setPicked(names => [...names, file.name]);
+  const status = sendLater ? (sendLater.kind === 'once' ? `The next message would go ${whenSentence(sendLater.at)}. Nothing is scheduled.` : `The next message would repeat ${describeRepeat(sendLater.repeat).toLowerCase()}. Nothing is scheduled.`)
+    : picked.length > 0 ? `Picked ${picked.join(', ')}. Nothing was uploaded.` : 'This example saves nothing.';
   // Room above the composer, where the menu opens, as a chat has its transcript.
-  return <div className="pt-96"><ChatComposer status={picked.length > 0 ? `Picked ${picked.join(', ')}. Nothing was uploaded.` : 'This example saves nothing.'}>
+  return <div className="pt-96"><ChatComposer status={status}>
     <ChatInputEditor
       ref={editor} ariaLabel="Example message" placeholder="Ask for anything. @ to mention, / for skills" attachmentsEnabled={false} sourceChatId={inChat ? CHAT_ID : undefined}
       searchMentionEntities={async () => ({ tasks: [{ kind: 'task', id: 'gallery-task', title: 'Plan the launch', status: 'todo' }], notes: [{ kind: 'note', id: 'gallery-note', title: 'Launch checklist' }], totals: { tasks: 1, notes: 1 } })}
@@ -468,16 +617,16 @@ function AddMenuExample() {
     />
     <div className="flex items-center gap-1 px-1.5 pb-1.5">
       {inChat
-        ? <ChatAddMenu sessionId={CHAT_ID} editor={editor} onPick={onPick} skills />
+        ? <ChatAddMenu sessionId={CHAT_ID} editor={editor} onPick={onPick} onSendLater={setSendLater} history={{ sessionId: CHAT_ID, onShow: () => undefined }} skills />
         : <ComposerAddMenu editor={editor} onPick={onPick} skills mentions={<ComposerMentionRows editor={editor} agents />} />}
     </div>
   </ChatComposer></div>;
 }
 
-/** Fictional prompts from a People app: one that goes straight in, one that asks who first. */
+/** Fictional prompts from a CRM app: one that goes straight in, one that asks who first. */
 const GALLERY_PROMPTS: ChatAppPrompt[] = [
-  { serverId: 'gallery-people', toolkitId: 'app_people', app: 'People', command: 'people:weekly-review', name: 'weekly-review', title: 'Weekly review', description: 'Go over this week\u2019s conversations and what you offered to do.', arguments: [] },
-  { serverId: 'gallery-people', toolkitId: 'app_people', app: 'People', command: 'people:prepare-for-a-meeting', name: 'prepare-for-a-meeting', title: 'Prepare for a meeting', description: 'Get ready to talk to someone you know.',
+  { serverId: 'gallery-crm', toolkitId: 'app_crm', app: 'CRM', command: 'crm:weekly-review', name: 'weekly-review', title: 'Weekly review', description: 'Go over this week\u2019s conversations and what you offered to do.', arguments: [] },
+  { serverId: 'gallery-crm', toolkitId: 'app_crm', app: 'CRM', command: 'crm:prepare-for-a-meeting', name: 'prepare-for-a-meeting', title: 'Prepare for a meeting', description: 'Get ready to talk to someone you know.',
     arguments: [{ name: 'person', title: 'Person', description: 'Who you\u2019re meeting: a person or a company.', required: true }, { name: 'focus', title: 'Focus', required: false }] },
 ];
 
@@ -487,7 +636,7 @@ function AppPromptsExample() {
   const [open, setOpen] = useState<ChatAppPrompt | null>(config.state === 'form' ? GALLERY_PROMPTS[1]! : null);
   const fill = (prompt: ChatAppPrompt, args: Record<string, string>) => {
     const text = prompt.name === 'weekly-review'
-      ? 'Review my week in People: who I talked to, what each of us offered to do, and what is still open.'
+      ? 'Review my week in CRM: who I talked to, what each of us offered to do, and what is still open.'
       : `Prepare me for my meeting with ${args.person}${args.focus ? `, focusing on ${args.focus}` : ''}. Start with what we discussed last and what I owe them.`;
     editor.current?.insertAppPrompt(null, [{ type: 'text', text }]);
   };
@@ -520,7 +669,7 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'references' && <References />}
     {__GALLERY_EXAMPLE__ === 'server-form' && <ServerForm />}
     {__GALLERY_EXAMPLE__ === 'chat-messages' && <ChatMessages />}
-    {__GALLERY_EXAMPLE__ === 'coordination' && <div className="space-y-5"><div className="flex justify-end"><ChatMenu sessionId={CHAT_ID} /></div>{config.state === 'forward-failed' ? <ExecutionEvent sessionId={CHAT_ID} handoffActions={false} event={event('system', {role:'system',content:'coordination_send_failed',raw:{agentCoordination:{deliveryId:'gallery-coordination-send'}}})} /> : config.state === 'shared' ? <ExecutionEvent sessionId={CHAT_ID} handoffActions={false} event={event('user', {id:'gallery-shared',role:'user',content:'Full original review content.',raw:{agentCoordination:{senderKind:'human',kind:'message',sourceSessionId:CHAT_ID,sourceEventId:'gallery-original',content:'Full original review content.',directions:'Compare this with your implementation.'}}})} /> : config.state === 'unavailable' ? <ExecutionEvent sessionId={CHAT_ID} handoffActions={false} event={event('error', {role:'system',content:'[Ri routing text remains saved]',raw:{agentCoordination:{senderKind:'system',kind:'failed',content:'The destination agent is unavailable. The assigned work did not start.',originalRequest:'Review the date boundary handling before we ship.'}}})} /> : ['idle', 'manager', 'active', 'finished', 'held'].includes(config.state) ? <p className="text-sm text-muted-foreground">{config.state === 'manager' ? 'This main chat manages work across other chats.' : config.state === 'idle' ? 'An ordinary chat, ready for your next message.' : config.state === 'finished' ? 'The review is complete. Its linked messages remain in the transcript.' : config.state === 'held' ? 'Incoming messages are queued until you resume.' : 'The other chat is reviewing the date handling.'}</p> : <CoordinationApproval deliveryId="gallery-coordination-send" sessionId={CHAT_ID} />}<CoordinationComposer /></div>}
+    {__GALLERY_EXAMPLE__ === 'coordination' && <div className="space-y-5"><div className="flex justify-end"><ChatMenu sessionId={CHAT_ID} /></div>{config.state === 'forward-failed' ? <ExecutionEvent sessionId={CHAT_ID} event={event('system', {role:'system',content:'coordination_send_failed',raw:{agentCoordination:{deliveryId:'gallery-coordination-send'}}})} /> : config.state === 'shared' ? <ExecutionEvent sessionId={CHAT_ID} event={event('user', {id:'gallery-shared',role:'user',content:'Full original review content.',raw:{agentCoordination:{senderKind:'human',kind:'message',sourceSessionId:CHAT_ID,sourceEventId:'gallery-original',content:'Full original review content.',directions:'Compare this with your implementation.'}}})} /> : config.state === 'unavailable' ? <ExecutionEvent sessionId={CHAT_ID} event={event('error', {role:'system',content:'[Ri routing text remains saved]',raw:{agentCoordination:{senderKind:'system',kind:'failed',content:'The destination agent is unavailable. The assigned work did not start.',originalRequest:'Review the date boundary handling before we ship.'}}})} /> : ['idle', 'manager', 'active', 'finished', 'held'].includes(config.state) ? <p className="text-sm text-muted-foreground">{config.state === 'manager' ? 'This main chat manages work across other chats.' : config.state === 'idle' ? 'An ordinary chat, ready for your next message.' : config.state === 'finished' ? 'The review is complete. Its linked messages remain in the transcript.' : config.state === 'held' ? 'Incoming messages are queued until you resume.' : 'The other chat is reviewing the date handling.'}</p> : <CoordinationApproval deliveryId="gallery-coordination-send" sessionId={CHAT_ID} />}<CoordinationComposer /></div>}
     {__GALLERY_EXAMPLE__ === 'app-context' && <AppContext />}
     {__GALLERY_EXAMPLE__ === 'app-prompts' && <AppPromptsExample />}
     {__GALLERY_EXAMPLE__ === 'model-menu' && <ModelMenuPreview state={config.state} />}
@@ -530,12 +679,26 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'edits' && <div className="space-y-4 text-sm"><p>I clarified the agenda and made the next steps easier to scan.</p><EntityEditChip entityType="note" entityId={RECORD_ID} /></div>}
     {__GALLERY_EXAMPLE__ === 'files' && (config.state === 'beside' ? <FilesBeside /> : config.state === 'sent' ? <SentFiles /> : <FileChips />)}
     {__GALLERY_EXAMPLE__ === 'html' && <HtmlPreviewLink sessionId={CHAT_ID} path="review-plan.html">An interactive plan for the Friday review</HtmlPreviewLink>}
-    {__GALLERY_EXAMPLE__ === 'handoffs' && <ResultRenderer resultId={RECORD_ID} />}
-    {__GALLERY_EXAMPLE__ === 'activity' && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} handoffActions={false} /></div>}
+    {__GALLERY_EXAMPLE__ === 'handoffs' && <Handoffs />}
+    {__GALLERY_EXAMPLE__ === 'activity' && config.state === 'background' && <BackgroundActivityExample />}
+    {__GALLERY_EXAMPLE__ === 'activity' && config.state !== 'background' && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} /></div>}
     {__GALLERY_EXAMPLE__ === 'connected-app' && <div className="h-[580px]"><ConnectedCompanion chatId={CHAT_ID}>{() => <div className="p-2"><p className="text-sm text-muted-foreground">The estimate is $960 for eight hours. Try changing the hours in the app.</p><ConnectedView captureId={DRAFT_ID} chatId={CHAT_ID} /></div>}</ConnectedCompanion></div>}
     {runtime.logs.length > 0 && <Card padding="md" className="mt-6 space-y-1" aria-live="polite" key={`log-${revision}`}><p className="font-medium text-foreground">In this example</p>{runtime.logs.map((line, index) => <p key={index}>{line}</p>)}</Card>}
   </div>;
 }
 
 const root = document.getElementById('root')!;
-createRoot(root).render(<QueryClientProvider client={client}><ThemeProvider attribute="class" forcedTheme={config.theme} enableSystem={false}><TipProvider><ConfirmProvider><ArtifactPreviewProvider><ChatCapabilities.Provider value={{ deliveryReceipts: false, prepareResults: false }}><Example /></ChatCapabilities.Provider></ArtifactPreviewProvider></ConfirmProvider></TipProvider></ThemeProvider></QueryClientProvider>);
+createRoot(root).render(<QueryClientProvider client={client}><ThemeProvider attribute="class" forcedTheme={config.theme} enableSystem={false}><TipProvider><ConfirmProvider><ArtifactPreviewProvider><ChatCapabilities.Provider value={{ deliveryReceipts: false }}><Example /></ChatCapabilities.Provider></ArtifactPreviewProvider></ConfirmProvider></TipProvider></ThemeProvider></QueryClientProvider>);
+
+/**
+ * Work the agent left running, through the real transcript and strip: the
+ * feed keeps to the agent, the commands end on the rows that started them,
+ * the subagent's steps stay inside it, and the strip says what still runs.
+ */
+function BackgroundActivityExample() {
+  const { data: events } = useSessionEvents(CHAT_ID);
+  return <div className="flex h-[560px] flex-col rounded-xl border border-border">
+    <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={!events} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} />
+    <div className="pb-3"><BackgroundTasksBar sessionId={CHAT_ID} /></div>
+  </div>;
+}

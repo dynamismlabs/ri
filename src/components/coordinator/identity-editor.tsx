@@ -15,7 +15,7 @@ import { apiErrorText } from '@/lib/api/client';
 import { uploadAttachment } from '@/lib/attachments/client';
 import { attachmentUrl } from '@/lib/attachments/view';
 import { avatarArtDataUrl, avatarArtSvg, newArtSeed } from '@/lib/coordinator/art';
-import { COORDINATOR_COLORS } from '@/lib/coordinator/look';
+import { ColorSwatches } from '@/components/shared/color-swatches';
 import {
   DEFAULT_COORDINATOR_NAME,
   normalizeCoordinatorName,
@@ -287,48 +287,9 @@ function ColorRow({
 }) {
   return (
     <Tip label={disabled ? 'A picture covers the color. Remove it to pick one.' : undefined}>
-      <div
-        role="radiogroup"
-        aria-label="Color"
-        className={cn('flex flex-wrap items-center gap-1.5', disabled && 'pointer-events-none opacity-40')}
-      >
-        <Swatch label="Theme" selected={color === null} onClick={() => onPick(null)} className="bg-primary" />
-        {COORDINATOR_COLORS.map((c) => (
-          <Swatch key={c.hex} label={c.label} selected={color === c.hex} onClick={() => onPick(c.hex)} style={{ backgroundColor: c.hex }} />
-        ))}
+      <div>
+        <ColorSwatches value={color} onPick={onPick} disabled={disabled} none={{ label: 'Theme', fill: 'var(--primary)' }} />
       </div>
-    </Tip>
-  );
-}
-
-function Swatch({
-  label,
-  selected,
-  onClick,
-  className,
-  style,
-}: {
-  label: string;
-  selected: boolean;
-  onClick: () => void;
-  className?: string;
-  style?: React.CSSProperties;
-}) {
-  return (
-    <Tip label={label}>
-      <button data-native-action="ri-identity-swatch"
-        type="button"
-        role="radio"
-        aria-checked={selected}
-        aria-label={label}
-        onClick={onClick}
-        style={style}
-        className={cn(
-          'size-5 rounded-full ring-offset-2 ring-offset-background transition-shadow',
-          selected ? 'ring-2 ring-foreground/70' : 'hover:ring-2 hover:ring-foreground/25',
-          className,
-        )}
-      />
     </Tip>
   );
 }

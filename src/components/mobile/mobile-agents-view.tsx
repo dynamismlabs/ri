@@ -44,7 +44,9 @@ import {
   Settings,
 } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
-import { StartedFromLine, StartedMark } from '@/components/workspaces/started-mark';
+import { StartedMark } from '@/components/workspaces/started-mark';
+import { StartedGroupHeading } from '@/components/workspaces/started-group-heading';
+import { GroupedSessionList } from '@/components/workspaces/started-group';
 import { stackStartedChats, type StartedBy, type StartedFields } from '@/lib/sessions/started-by';
 import { RunOnSheet } from './run-on-sheet';
 import { Tip } from '@/components/ui/tip';
@@ -75,7 +77,7 @@ export function MobileAgentsView() {
   // No agents, nothing to sort: just the way to add one.
   if (!isLoading && (workspaces?.length ?? 0) === 0) {
     return (
-      <div className="flex flex-col h-full overflow-y-auto">
+      <div className="flex flex-col h-full overflow-y-auto overscroll-y-contain">
         <EmptyWorkspaces onCreate={canConfigure ? () => setCreateWsOpen(true) : undefined} />
         {createModal}
       </div>
@@ -83,8 +85,8 @@ export function MobileAgentsView() {
   }
 
   return (
-    <ChatLenses value={lens} onChange={setLens} className="flex h-full min-h-0 flex-col">
-      <div className="flex-shrink-0 px-3 pb-2">
+    <ChatLenses value={lens} onChange={setLens} className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex-shrink-0 touch-pan-x px-3 pb-2">
         <ChatLensBar<PhoneChatLens>
           size="touch"
           label="Show chats"
@@ -95,13 +97,13 @@ export function MobileAgentsView() {
           ]}
         />
       </div>
-      <ChatLensPanel value="unread" className="flex-1 min-h-0 overflow-y-auto">
+      <ChatLensPanel value="unread" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
         <UnreadLens work={work} />
       </ChatLensPanel>
-      <ChatLensPanel value="working" className="flex-1 min-h-0 overflow-y-auto">
+      <ChatLensPanel value="working" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
         <WorkingLens work={work} />
       </ChatLensPanel>
-      <ChatLensPanel value="agents" className="flex-1 min-h-0 overflow-y-auto">
+      <ChatLensPanel value="agents" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
         <div className="px-3 pb-24 space-y-1">
           {isLoading && (
             <div className="px-3 py-3 text-[12px] italic text-muted-foreground/60">
@@ -450,9 +452,9 @@ function WorkspaceBlock({ workspace }: { workspace: WorkspaceWithCounts }) {
             </Button>
           ) : (
             <>
-              {sessions.map((s) => <MobileChatRow key={s.id} session={s} inactive={isInactive(s)} />)}
+              <GroupedSessionList sessions={sessions} workspaceId={workspace.id} touch renderRow={(s, groupAddress) => <MobileChatRow session={s} inactive={isInactive(s)} hideMark={s.startedBy?.address === groupAddress} />} />
               <InactiveFold sectionId={`agent:${workspace.id}`} count={inactive.length} touch className="pl-8">
-                {inactive.map((s) => <MobileChatRow key={s.id} session={s} inactive />)}
+                <GroupedSessionList sessions={inactive} workspaceId={workspace.id} touch renderRow={(s, groupAddress) => <MobileChatRow session={s} inactive hideMark={s.startedBy?.address === groupAddress} />} />
               </InactiveFold>
             </>
           )}
@@ -602,22 +604,14 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
 }
 
 /**
- * Two or more chats one chat started, in one tab: one row that opens in
- * place (docs/started-chats.md), as in the desktop header's lists.
+ * Siblings in one tab have a parent link and a separate touch disclosure,
+ * as in the desktop header's lists (docs/started-chats.md).
  */
 function MobileStartedStack({ startedBy, sessions, agentName }: { startedBy: StartedBy; sessions: (ChatSessionWithExecution & StartedFields)[]; agentName: (workspaceId: string | null) => string | undefined }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex flex-col" data-started-stack={startedBy.address}>
-      <MenuAction type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="w-full flex items-start gap-2 text-left">
-        <span className="flex h-[18px] w-4 flex-shrink-0 items-center justify-center">
-          <ChevronRight size={14} aria-hidden className={cn('text-muted-foreground transition-transform', open && 'rotate-90')} />
-        </span>
-        <span className="flex-1 min-w-0">
-          <span className="block truncate text-[14px] font-medium leading-[18px] text-foreground/90">{sessions.length} started chats</span>
-          <StartedFromLine startedBy={startedBy} iconSize={11} className="mt-0.5 text-[12px] text-muted-foreground/80" />
-        </span>
-      </MenuAction>
+      <StartedGroupHeading startedBy={startedBy} count={sessions.length} open={open} onToggle={() => setOpen((v) => !v)} touch />
       {open && (
         <div className="ml-4 border-l border-border pl-1">
           {sessions.map((s) => <MobileChatRow key={s.id} session={s} agentName={agentName(s.workspaceId)} hideMark />)}

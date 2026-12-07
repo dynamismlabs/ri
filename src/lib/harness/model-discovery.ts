@@ -3,13 +3,20 @@ import {
   customModelOption,
   explicitHarnessSelection,
   modelsForProvider,
+  resolveLegacyAntigravityModel,
   type ExplicitHarnessSelection,
   type HarnessModelsResponse,
   type ModelOption,
   type ProviderId,
 } from '@/lib/harness/options';
-import { getHarnessSettings } from '@/lib/db/queries';
-import { EFFORT_LEVELS, type EffortLevel } from '@/db/types';
+import {
+  ensureHarnessSettings,
+  getHarnessSettings,
+  getUserState,
+  setHomeDefaultSelection,
+  upsertHarnessSettings,
+} from '@/lib/db/queries';
+import { EFFORT_LEVELS, type EffortLevel, type HarnessSettingsRecord } from '@/db/types';
 import { getHarnessRuntime, runtimeContextForHarness } from '@/lib/harness/runtime';
 import { assertHarnessEnabled, HARNESS_REGISTRY } from '@/lib/harness/registry';
 import { getAppRoot } from '@/lib/config/paths';
@@ -324,6 +331,77 @@ export async function cheapModelFor(providerId: ProviderId): Promise<string | un
   }
 }
 
+/**
+ * Migrate pre-0.0.55 effort-suffixed Antigravity ids saved in harness settings
+ * and global home defaults against a live catalog. Preserves the encoded effort
+ * (for example `gemini-4-hydrogen-high` -> `gemini-4-hydrogen` + `high`), clears
+ * stale efforts saved on non-effort models (such as orchestrators), and writes
+ * nothing once already normalized.
+ */
+export function migrateLegacyAntigravitySettings(catalog: readonly ModelOption[]): HarnessSettingsRecord {
+  let settings = ensureHarnessSettings('antigravity');
+  const nextEnabled: string[] = [];
+  const seen = new Set<string>();
+  for (const id of settings.enabledModels) {
+    const migrated = resolveLegacyAntigravityModel(id, null, catalog)?.model ?? id;
+    if (!seen.has(migrated)) {
+      seen.add(migrated);
+      nextEnabled.push(migrated);
+    }
+  }
+  let nextDefaultModel = settings.defaultModel;
+  let nextDefaultEffort = settings.defaultEffort;
+  if (settings.defaultModel) {
+    const legacy = resolveLegacyAntigravityModel(settings.defaultModel, settings.defaultEffort, catalog);
+    if (legacy) {
+      nextDefaultModel = legacy.model;
+      nextDefaultEffort = legacy.effort;
+    } else {
+      const current = catalog.find((entry) => entry.id === settings.defaultModel);
+      if (current && !current.supportedEfforts?.length && settings.defaultEffort != null) {
+        nextDefaultEffort = null;
+      }
+    }
+  }
+  const enabledChanged = nextEnabled.length !== settings.enabledModels.length
+    || nextEnabled.some((id, index) => id !== settings.enabledModels[index]);
+  if (enabledChanged || nextDefaultModel !== settings.defaultModel || nextDefaultEffort !== settings.defaultEffort) {
+    settings = upsertHarnessSettings({
+      ...settings,
+      enabledModels: nextEnabled,
+      defaultModel: nextDefaultModel,
+      defaultEffort: nextDefaultEffort,
+    });
+  }
+
+  const state = getUserState();
+  if (state?.defaultHarness === 'antigravity' && state.defaultModel) {
+    const legacyHome = resolveLegacyAntigravityModel(state.defaultModel, state.defaultEffort, catalog);
+    if (legacyHome) {
+      setHomeDefaultSelection({
+        harness: 'antigravity',
+        model: legacyHome.model,
+        variant: state.defaultVariant ?? null,
+        effort: legacyHome.effort,
+        serviceTier: state.defaultServiceTier ?? null,
+      });
+    } else {
+      const current = catalog.find((entry) => entry.id === state.defaultModel);
+      if (current && !current.supportedEfforts?.length && state.defaultEffort != null) {
+        setHomeDefaultSelection({
+          harness: 'antigravity',
+          model: state.defaultModel,
+          variant: state.defaultVariant ?? null,
+          effort: null,
+          serviceTier: state.defaultServiceTier ?? null,
+        });
+      }
+    }
+  }
+
+  return settings;
+}
+
 /** Resolve and validate the explicit tuple used when a server creates a chat. */
 export async function resolveHarnessSelection(
   providerId: ProviderId,
@@ -343,7 +421,14 @@ export async function resolveHarnessSelection(
   if (catalog.length === 0) {
     throw new HarnessSelectionError(`No models are available for ${providerId}. Connect the harness and refresh its catalog.`, 'unsupported');
   }
-  const requestedModel = preferred.model?.trim();
+  let requestedModel = preferred.model?.trim();
+  if (providerId === 'antigravity' && requestedModel) {
+    const legacy = resolveLegacyAntigravityModel(requestedModel, preferred.effort, catalog);
+    if (legacy) {
+      preferred = { ...preferred, model: legacy.model, effort: legacy.effort };
+      requestedModel = legacy.model;
+    }
+  }
   if (requestedModel && !catalog.some((model) => model.id === requestedModel)) {
     if (!options.repairInvalidModel) {
       throw new HarnessSelectionError(`Model ${requestedModel} is unavailable for ${providerId}`);

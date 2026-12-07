@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createPublicKey } from 'node:crypto';
 import { assertDesktopPackagingRuntime, DESKTOP_NODE_VERSION, macSigning } from './package-preflight.mjs';
+import { extractPortableNode, fetchPortableNode, portableNodeBinary } from './portable-node.mjs';
+import { MAC_ICON_CATALOG, MAC_ICON_NAME } from '../scripts/compile-mac-icon.mjs';
 
 assertDesktopPackagingRuntime();
 const headless = process.argv.includes('--headless');
@@ -83,23 +84,7 @@ fs.cpSync(path.join(repo, '.next-desktop'), path.join(server, '.next-desktop'), 
 const { transformSync } = createRequire(require.resolve('tsup'))('esbuild');
 fs.writeFileSync(path.join(server, 'next.config.mjs'), transformSync(fs.readFileSync(path.join(repo, 'next.config.ts'), 'utf8'), { loader: 'ts', format: 'esm' }).code);
 
-const version = DESKTOP_NODE_VERSION;
-const archive = `node-v${version}-${process.platform === 'win32' ? 'win' : process.platform}-${process.arch}.${process.platform === 'win32' ? 'zip' : 'tar.gz'}`;
-const base = `https://nodejs.org/dist/v${version}/`;
-const checksums = await fetch(`${base}SHASUMS256.txt`).then((r) => { if (!r.ok) throw new Error('Could not download Node checksums'); return r.text(); });
-const expected = checksums.split('\n').map((line) => line.trim().split(/\s+/)).find(([, name]) => name === archive)?.[0];
-if (!expected) throw new Error('Official Node checksum not found');
-const cache = path.join(artifacts, archive);
-if (!fs.existsSync(cache)) {
-  const response = await fetch(`${base}${archive}`);
-  if (!response.ok) throw new Error('Could not download portable Node');
-  fs.writeFileSync(cache, Buffer.from(await response.arrayBuffer()));
-}
-if (createHash('sha256').update(fs.readFileSync(cache)).digest('hex') !== expected) throw new Error('Node download checksum mismatch');
-fs.mkdirSync(node);
-// Git Bash also puts a tar.exe on PATH. Its remote-archive syntax treats a
-// Windows drive letter as a host, so use Windows' own ZIP-capable tar.
-run(process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/tar.exe') : '/usr/bin/tar', ['-xf', cache, '--strip-components=1', '-C', node]);
+extractPortableNode(await fetchPortableNode({ version: DESKTOP_NODE_VERSION, cache: artifacts }), node);
 
 // Scripts were disabled in deploy, so preserve the already-built native artifacts
 // from this exact Node ABI. Do not rebuild these libraries for Electron.
@@ -117,7 +102,7 @@ console.info(`Removed ${pruneDependencySourceMaps(path.join(server, 'node_module
 // The AppImage never carries .gitkeep, .DS_Store or empty folders. Ship none anywhere,
 // so every installer matches the runtime and its manifest.
 console.info(`Removed ${removeWhatInstallersDrop(server) + removeWhatInstallersDrop(node)} files and empty folders the AppImage would drop.`);
-const portableNode = path.join(node, process.platform === 'win32' ? 'node.exe' : 'bin/node');
+const portableNode = portableNodeBinary(node);
 run(portableNode, ['dist/cli/index.mjs', '--help'], server);
 for (const name of ['.env', '.env.local', '.env.production', '.config', '.work', 'data.db']) {
   if (fs.existsSync(path.join(server, name))) throw new Error(`Private data must not ship: server/${name}`);
@@ -204,10 +189,14 @@ if (!headless) {
     files: [...SHELL_ENTRYPOINTS, 'package.json', '!node_modules/**/*'], asar: true,
     npmRebuild: false, nodeGypRebuild: false, forceCodeSigning: signing.notarize,
     protocols: [{ name: 'Ri OAuth callback', schemes: ['ri'] }],
+    // Macs find the icon in Assets.car by CFBundleIconName (Liquid Glass on macOS 26 and
+    // later, flat images before), with icon.icns as the last fallback. Both come from
+    // assets/brand/Ri.icon (scripts/compile-mac-icon.mjs), committed compiled so packaging needs no Xcode.
     mac: { icon: path.join(repo, 'assets/brand/icons/icon.icns'), identity: signing.identity, signIgnore: MAC_SIGN_IGNORE, minimumSystemVersion: MAC_MINIMUM_SYSTEM_VERSION, hardenedRuntime: true,
       // Notarized in afterSign instead (desktop/notarize.mjs), which rides out network drops.
       notarize: false,
-      extendInfo: { NSMicrophoneUsageDescription: 'Ri uses the microphone when you record a voice message.', NSCameraUsageDescription: 'Ri uses the camera when you scan a pairing code.' } },
+      extraResources: [{ from: path.join(repo, MAC_ICON_CATALOG), to: 'Assets.car' }],
+      extendInfo: { CFBundleIconName: MAC_ICON_NAME, NSMicrophoneUsageDescription: 'Ri uses the microphone when you record a voice message.', NSCameraUsageDescription: 'Ri uses the camera when you scan a pairing code.' } },
     // The mounted disk is named Ri, as the app is. The file keeps its version and
     // architecture, which the release, checksums, feed and updater name it by.
     dmg: { title: '${productName}' },

@@ -2,7 +2,7 @@ import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 
 import { getAppRoot } from '@/lib/config/paths';
 import { ensureHarnessSettings, listRecentHarnessModelIds, upsertHarnessSettings } from '@/lib/db/queries';
-import { getHarnessModels, withBundledFallback } from '@/lib/harness/model-discovery';
+import { getHarnessModels, migrateLegacyAntigravitySettings, withBundledFallback } from '@/lib/harness/model-discovery';
 import { customModelOption, modelsForProvider, type ModelOption } from '@/lib/harness/options';
 import { isHarnessId } from '@/lib/harness/registry';
 import { reply, type OperationContext } from '@/lib/server/operation';
@@ -63,6 +63,9 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
     catalogById.set(id, customModelOption(id));
   }
   const catalog = [...catalogById.values()];
+  if (provider === 'antigravity' && discovery.source === 'provider') {
+    settings = migrateLegacyAntigravitySettings(catalog);
+  }
   const byId = new Map(catalog.map((model) => [model.id, model]));
   const models: ModelOption[] = catalog.map((model) => ({
     ...model,

@@ -12,10 +12,9 @@ import {
 } from '@/components/system/popover';
 import { MessageSquarePlus, Loader2 } from 'lucide-react';
 import {
+  effortForModel,
   effortOptionsForModel,
-  explicitEffortForModel,
   explicitVariantForModel,
-  harnessSupportsEffort,
   findProvider,
   type ModelOption,
   type ProviderId,
@@ -133,9 +132,7 @@ export function ComposerProviderMenu({
   const switchProvider = (harness: ProviderId, modelOption: ModelOption) => {
     // Restore the destination provider's settings on both immediate and
     // confirmed switches, validated against the selected model.
-    const effort = harnessSupportsEffort(harness)
-      ? explicitEffortForModel(harness, modelOption, readProviderEffort(harness, storageScope))
-      : null;
+    const effort = effortForModel(harness, modelOption, readProviderEffort(harness, storageScope));
     const variant = explicitVariantForModel(modelOption, null);
     const serviceTier = serviceTierForModel(modelOption, readProviderSpeed(harness, storageScope));
     onSwitchProvider?.({

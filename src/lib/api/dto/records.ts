@@ -4,4 +4,13 @@ import type { Serialize } from '@trpc/server/unstable-core-do-not-import';
  * large scratchpad and transcript-path fields that detail reads retain. */
 export type ChatSessionRecord = Serialize<Session>;
 export type ChatSessionWithExecution = Omit<Serialize<ExecutionSession>, 'scratchPad' | 'externalTranscriptPath'> & Partial<Pick<Serialize<ExecutionSession>, 'scratchPad' | 'externalTranscriptPath'>>;
-export type ChatEventRecord = Serialize<Event>;
+export type ChatEventRecord = Serialize<Event> & {
+  /** Lifted by `toChatEventDTO`: a provider's usage limit stopped the turn here (docs/send-later.md). */
+  limitFailure?: true;
+  /** Lifted by `toChatEventDTO`: a scheduled message sent when its time came, and that time. */
+  sentLaterAt?: string;
+  /** Lifted by `toChatEventDTO`: that message was the Continue for a usage limit's reset. */
+  sentAfterLimit?: true;
+  /** Lifted by `toChatEventDTO`: a schedule sent it. */
+  fromSchedule?: { name: string; triggerId: string };
+};

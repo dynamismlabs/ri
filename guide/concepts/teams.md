@@ -11,6 +11,16 @@ Someone on the team sends you a link. In **Settings**, open **Teams**, paste it 
 
 **Disconnect** in the same place removes the team's shared work from My Ri. Your private planning for that work is kept.
 
+## Tell your spaces apart
+
+Each space can have a color, so you know where you are at a glance. On a phone the space switcher is a single button filled with the space's color, holding its initial, logo or the house for My Ri.
+
+- A team's owner picks its color in the team's **Settings**, under **General**, beside the logo. Everyone in the team sees it.
+- In My Ri, open **Settings**, then **Teams**, and use **Colors** to pick a color for My Ri and your own color for any team. Yours wins over the team's, and only you see it. Choose **The team's color** to follow the team again.
+- **Colors** in the space switcher opens the same place.
+
+Shared tasks in My Ri carry their team's color on the team label, so you can spot whose work is whose in your lists.
+
 ## Create a team
 
 A team runs on a computer of its own, like a server or a Mac mini, so it's there for everyone.

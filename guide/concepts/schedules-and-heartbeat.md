@@ -23,9 +23,11 @@ Under **Advanced** you can set a time limit, active hours, and what to do if the
 
 Each schedule runs on the harness and model you pick in its form. That choice does not change your default model for new chats. Work that reads your email or uses another connected account needs [Connectors](/docs/concepts/connectors). Choose Claude Code, Codex or OpenCode 2.3 or newer for that work.
 
+To send one message to a chat at a set time, use [Send later](/docs/concepts/chats) in the chat itself. It arrives as your own message, with its files.
+
 ### Schedule a chat to check back
 
-Every chat has a clock at the top. Use it to have that chat come back on a schedule, with a message like "Check on progress and keep going. When the work is done, pause this schedule." Turn on **Start a new chat each time** to get a fresh chat on every run instead. Your agents can set these up themselves too, when you ask them to check back later.
+To have a chat come back on a schedule, write the message in that chat and choose **Send later**, then **Repeat**. A message like "Check on progress and keep going. When the work is done, pause this schedule." works well. The schedule shows in the chat's Up next, where you can pause it or change how often it goes, and here in Schedules with the rest. For a fresh chat on every run instead, create the schedule here. Your agents can set these up themselves too, when you ask them to check back later.
 
 ### When the computer sleeps
 

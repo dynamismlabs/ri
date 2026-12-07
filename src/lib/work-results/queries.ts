@@ -10,7 +10,7 @@ import {
 } from '@/lib/db/schema';
 import type {
   Attachment, WorkResultActor, WorkResultRecord, WorkResultDetail, WorkResultDecisionRecord,
-  WorkResultAiReviewRecord, WorkResultLink, WorkResultCodeRevision, WorkResultReviewSelection,
+  WorkResultAiReviewRecord, WorkResultLink, WorkResultWalkthrough, WorkResultCodeRevision, WorkResultReviewSelection,
   WorkResultReviewScope, WorkResultReviewProvenance,
 } from '@/db/types';
 import { hydrateRow, dehydrateAttachments } from '@/lib/db/hydrate';
@@ -147,6 +147,7 @@ export interface ReportWorkResultInput {
   attention?: string;
   attachments?: Attachment[];
   links?: WorkResultLink[];
+  walkthrough?: WorkResultWalkthrough;
   taskIds?: string[];
   supersedesId?: string;
   independentReview?: Omit<ExistingWorkResultReviewInput, 'scope'> & {
@@ -252,7 +253,9 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
     for (const taskId of taskIds) if (!getDb().select({ id: tasks.id }).from(tasks).where(eq(tasks.id, taskId)).get()) throw new ActionError('not_found', 'A linked task is unavailable in this authority.');
     const sourceAttachments = actor.source === 'human' && origin.sourceEventId && selectedSourceEvent
       ? hydrateRow(selectedSourceEvent).attachments ?? [] : [];
-    const attachments = validateAttachments(input.body, input.attachments ?? sourceAttachments, actor.userId);
+    // Details can name an attached file inline like the body does.
+    const markdown = input.walkthrough?.details ? `${input.body}\n\n${input.walkthrough.details}` : input.body;
+    const attachments = validateAttachments(markdown, input.attachments ?? sourceAttachments, actor.userId);
     if (actor.source === 'human' && origin.sourceEventId && input.attachments !== undefined) {
       const original = validateAttachments(input.body, sourceAttachments, actor.userId);
       const manifest = (files: Attachment[]) => [...files].sort((a, b) => a.fileName.localeCompare(b.fileName));
@@ -262,13 +265,15 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
     }
     const links = input.links ?? [];
     validateLinks(links, actor.userId);
+    validateLinks(input.walkthrough?.tryIt ?? [], actor.userId);
+    const walkthrough = input.walkthrough ?? null;
     const codeIdentity = (revision: WorkResultCodeRevision | null | undefined) => revision?.checkpointRef
       ? ['checkpoint', revision.commitSha, revision.checkpointRef]
       : revision?.workingTreeState === 'clean' && revision.commitSha ? ['commit', revision.commitSha] : null;
     const nextCodeIdentity = codeIdentity(origin.codeRevision);
     const knownCodeChanged = nextCodeIdentity !== null && workResultIntentHash(nextCodeIdentity) !== workResultIntentHash(codeIdentity(prior?.codeRevision));
-    if (prior && !knownCodeChanged && workResultIntentHash({ body: prior.body, title: prior.title, attention: prior.attention, links: prior.links, attachments: prior.attachments, taskIds: priorTaskIds })
-      === workResultIntentHash({ body: input.body, title: input.title ?? null, attention: input.attention ?? null, links, attachments, taskIds })) {
+    if (prior && !knownCodeChanged && workResultIntentHash({ body: prior.body, title: prior.title, attention: prior.attention, links: prior.links, attachments: prior.attachments, walkthrough: prior.walkthrough ?? null, taskIds: priorTaskIds })
+      === workResultIntentHash({ body: input.body, title: input.title ?? null, attention: input.attention ?? null, links, attachments, walkthrough, taskIds })) {
       throw new ActionError('conflict', 'The saved handoff already contains this content. View the existing handoff.');
     }
     const now = featureTimestamp();
@@ -279,14 +284,15 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
       sourceExecutionId: executionId,
       sourceEventId: selectedSourceEvent?.sessionId === sessionId ? selectedSourceEvent.id : null,
       requestHash: hash, title: input.title ?? null, body: input.body, attention: input.attention ?? null,
-      attachments: dehydrateAttachments(attachments) ?? [], links, codeRevision: origin.codeRevision ?? null,
+      attachments: dehydrateAttachments(attachments) ?? [], links, walkthrough, codeRevision: origin.codeRevision ?? null,
       supersedesId: input.supersedesId ?? null,
     }).returning().get());
     for (const taskId of taskIds) getDb().insert(workResultTasks).values({ id: workResultRequestScopedId(`result_task:${taskId}`, actor, input.requestId), createdAt: now, updatedAt: now, resultId: id, taskId }).run();
     if (sessionId) getDb().insert(chatEvents).values({
       id: workResultRequestScopedId('result_event', actor, input.requestId), sessionId,
       createdAt: now, updatedAt: now,
-      role: 'assistant', source: 'work_result', authorMemberId: actor.memberId ?? null, raw: { resultId: id }, attachments: [],
+      // The transcript folds a replaced handoff from its events alone, before any card loads.
+      role: 'assistant', source: 'work_result', authorMemberId: actor.memberId ?? null, raw: { resultId: id, ...(input.supersedesId ? { supersedesId: input.supersedesId } : {}) }, attachments: [],
     }).run();
     if (input.independentReview) recordExistingReview(actor, {
       ...input.independentReview,

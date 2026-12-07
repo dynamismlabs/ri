@@ -101,6 +101,8 @@ export interface LaunchChip {
   sourceKind: LaunchSourceKind;
   label: string;
   detail?: string | null;
+  /** The PR explicitly selected as reading context, also linked in Live mode. */
+  prNumber?: number | null;
   base?: LaunchBase;
   context?: { heading: string; body: string };
   continueFrom?: LaunchContinuation;
@@ -161,6 +163,7 @@ export function chipsForItem(item: LaunchSourceItem): LaunchChip[] {
         chipKind: 'context',
         sourceKind: 'pr',
         label: `#${item.number} ${item.title}`,
+        prNumber: item.number ?? null,
         detail: body ? null : 'no description',
         context: {
           heading: `Pull request #${item.number}: ${item.title}`,
@@ -283,8 +286,15 @@ export function removeChip(chips: LaunchChip[], id: string): LaunchChip[] {
   return chips.filter((c) => c.id !== id);
 }
 
-/** The effective fork point. Empty when nothing is attached (workspace default). */
-export function resolveBase(chips: LaunchChip[]): LaunchBase {
+/**
+ * The selected PR and effective fork point. Live has no fork point, so its
+ * link follows the visible PR context. Multiple PRs have no single target.
+ */
+export function resolveBase(chips: LaunchChip[], mode: LaunchMode = 'worktree'): LaunchBase {
+  if (mode === 'live') {
+    const prs = chips.filter(c => c.chipKind === 'context' && c.sourceKind === 'pr' && c.prNumber != null);
+    return { baseBranch: null, prNumber: prs.length === 1 ? prs[0].prNumber! : null };
+  }
   const base = chips.find((c) => c.chipKind === 'base');
   return base?.base ?? { baseBranch: null, prNumber: null };
 }

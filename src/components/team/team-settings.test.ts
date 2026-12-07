@@ -28,6 +28,7 @@ vi.mock('./team-address-setup', () => ({ TeamAddressSetup: ({ onDone, onSaved }:
 vi.mock('./connect-ai', () => ({ ConnectAiSection: () => createElement('div', null, 'Connect your AI') }));
 vi.mock('./team-ai-settings', () => ({ TeamAiSection: () => createElement('div', null, 'Team AI') }));
 vi.mock('./team-logo', () => ({ TeamLogo: () => createElement('div', null, 'Team logo') }));
+vi.mock('./team-color', () => ({ TeamColor: () => createElement('div', null, 'Team color') }));
 vi.mock('./team-areas', () => ({ NewAreaDialog: () => null }));
 vi.mock('./use-team', () => ({ useTeamMembers: () => ({ active: [] }) }));
 vi.mock('@/hooks/use-areas', () => ({ useAreas: () => ({ data: [] }), useUpdateArea: () => ({}) }));

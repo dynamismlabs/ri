@@ -8,11 +8,13 @@ import { useOptionalHomeContext } from '@/components/home/home-context';
 import { useSettingsLink } from '@/components/settings/settings-destination';
 import { Settings } from 'lucide-react';
 import { ScratchpadButton } from '@/components/scratchpad/scratchpad-host';
+import { RateLimitsPill } from '@/components/dashboard/rate-limits-pill';
 
 /**
- * The phone's top bar: My Ri and its teams, Search, and the scratchpad.
- * Search fits the tab: chats on Agents (by name or message,
- * `ChatSearchModal`), tasks, notes and areas everywhere else.
+ * The phone's top bar: My Ri and its teams (the space's mark), Search, plan
+ * usage, and the scratchpad. Search fits the tab: chats on Agents (by name or
+ * message, `ChatSearchModal`), tasks, notes and areas everywhere else. Every
+ * control is touch height.
  */
 export function MobileTopBar({ onSearch = () => document.dispatchEvent(new CustomEvent('open-search')), searchLabel = 'Search tasks, notes, areas…', onOpenSettings, onOpenAccount }: { onSearch?: () => void; searchLabel?: string; onOpenSettings?: () => void; onOpenAccount?: () => void }) {
   const team = useOptionalHomeContext()?.home.kind === 'team';
@@ -22,7 +24,7 @@ export function MobileTopBar({ onSearch = () => document.dispatchEvent(new Custo
     // floor at 0.75rem so non-PWA browsers — which evaluate env() to 0 —
     // don't render the bar flush against the viewport edge.
     <header
-      className="flex-shrink-0 px-3 pb-2 bg-background flex items-center gap-2"
+      className="flex-shrink-0 touch-none px-3 pb-2 bg-background flex items-center gap-2"
       style={{ paddingTop: 'max(env(safe-area-inset-top), 0.75rem)' }}
     >
       {/* My Ri and its teams, once one is connected (docs/homes-spec.md §3.2). */}
@@ -36,6 +38,8 @@ export function MobileTopBar({ onSearch = () => document.dispatchEvent(new Custo
         <Search size={15} className="flex-shrink-0" />
         <span className="truncate text-sm text-muted-foreground/70">{searchLabel}</span>
       </Button>
+      {/* Plan usage, as in the desktop top bar. A team has none of its own. */}
+      {!team && <RateLimitsPill variant="phone" />}
       {team ? <IconButton
         type="button"
         onClick={onOpenSettings ?? settings ?? undefined}

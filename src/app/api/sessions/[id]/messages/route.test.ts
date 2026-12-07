@@ -347,6 +347,32 @@ describe('POST /api/sessions/[id]/messages — pre-flight behavior', () => {
     expect(failConversationMessage).toHaveBeenCalledWith(CLIENT_ID, reason);
   });
 
+  it('settles a refused message even when the chat cannot record why, without an unhandled rejection', async () => {
+    getChatEventById.mockReturnValue(undefined);
+    insertChatEvent
+      .mockReturnValueOnce({ id: CLIENT_ID, sessionId: SESSION_ID, role: 'user', source: 'user', content: 'hello' })
+      // The refusal's row: the chat is gone from the database by now.
+      .mockImplementationOnce(() => { throw new Error('FOREIGN KEY constraint failed'); });
+    dispatch.mockRejectedValue(new Error('the harness would not start'));
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await POST(makeRequest({ content: 'hello', id: CLIENT_ID }), makeParams());
+      expect(res.status).toBe(201);
+      await vi.waitFor(() => expect(failConversationMessage).toHaveBeenCalledWith(CLIENT_ID, 'the harness would not start'));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).toEqual([]);
+      expect(logged).toHaveBeenCalledWith(
+        `[send message] could not say in the chat why its message was not sent for ${SESSION_ID}:`, 'FOREIGN KEY constraint failed',
+      );
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      logged.mockRestore();
+    }
+  });
+
   it('adds nothing when a turn fails after the message was taken: the turn says why itself', async () => {
     getChatEventById.mockReturnValue(undefined);
     insertChatEvent.mockReturnValue({ id: CLIENT_ID, sessionId: SESSION_ID, role: 'user', source: 'user', content: 'hello' });

@@ -86,7 +86,6 @@ jobs:
       # stay with setup-node, and the install runs below once the tools are in.
       - uses: pnpm/setup@v3
         with:
-          version: 12.14.0
           install: false
           node-version-file: false
       - uses: actions/setup-node@v4
@@ -142,8 +141,14 @@ jobs:
         # The full app type graph exceeds Node's 2 GiB default on macOS runners.
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-      - run: pnpm test
-      - run: pnpm desktop:test
+      # Checks runs this suite on every pull request. Here the runners are two to three times
+      # slower, and each run timed out a different browser test (a 5 s wait, a 30 s test) on a
+      # different platform, which skipped every desktop step after it. A real failure fails all
+      # three tries.
+      - run: pnpm test --retry=2
+      # The desktop suite's browser tests have the same short waits (a 5 s notification test timed
+      # out on the Intel Mac runner).
+      - run: pnpm desktop:test --retry=2
       - name: Save local-page render checks
         if: always()
         uses: actions/upload-artifact@v4

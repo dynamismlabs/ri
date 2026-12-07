@@ -27,6 +27,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuT
 import { cn } from '@/lib/utils';
 import type { WorkspaceWithCounts } from '@/db/types';
 import { SessionRow } from './session-row';
+import { GroupedSessionList } from './started-group';
 import { InactiveFold } from './inactive-fold';
 import { useInactivity } from '@/hooks/use-inactivity';
 import { useOpenChatAgentId } from '@/hooks/use-open-chat-agent';
@@ -197,17 +198,17 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
   const density = agentsOnly || selecting ? 'regular' : 'compact';
   const threads = (
     <div className="space-y-px">
-      {sessions.map((s) => (
+      <GroupedSessionList sessions={sessions} workspaceId={workspace.id} renderRow={(s, groupAddress) => (
         <SessionRow
-          key={s.id}
           session={s}
+          groupAddress={groupAddress}
           density={density}
           workspaceIsGit={workspace.isGit}
           onOpenWorkspaceSettings={onOpenSettings}
           onOpenLauncher={onOpenLauncher}
           inactive={isInactive(s)}
         />
-      ))}
+      )} />
       <InactiveFold
         sectionId={`agent:${workspace.id}`}
         count={inactive.length}
@@ -215,17 +216,17 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
         rowClassName={density === 'regular' ? undefined : THREAD_FOLD_ROW}
         selectIds={inactive.map((s) => s.id)}
       >
-        {inactive.map((s) => (
+        <GroupedSessionList sessions={inactive} workspaceId={workspace.id} renderRow={(s, groupAddress) => (
           <SessionRow
-            key={s.id}
             session={s}
+            groupAddress={groupAddress}
             density={density}
             workspaceIsGit={workspace.isGit}
             onOpenWorkspaceSettings={onOpenSettings}
             onOpenLauncher={onOpenLauncher}
             inactive
           />
-        ))}
+        )} />
       </InactiveFold>
     </div>
   );

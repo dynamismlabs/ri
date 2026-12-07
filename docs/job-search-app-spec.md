@@ -2,7 +2,7 @@
 
 > **Removed from Ri on November 12, 2026.** Ri no longer bundles apps. This app is to be ported later as its own app built with the shared app kit, connected to Ri over MCP (see [personal apps](personal-apps.md)). Its source is in git history at `3c442810` (`apps/job-search`). What it does still stands. The packaging, permissions and host details below describe Ri's former app system, and the linked foundation documents are in git history at the same commit.
 
-October 15, 2026. Proposed implementation scope. Read with the [included apps foundation](included-apps-foundation.md) for packaging, sync, account access, native chat and shared release checks. Job Search works independently of People, Travel and Finances.
+October 15, 2026. Proposed implementation scope. Read with the [included apps foundation](included-apps-foundation.md) for packaging, sync, account access, native chat and shared release checks. Job Search works independently of CRM, Travel and Finances.
 
 Job Search keeps the description, correspondence, submitted materials, interviews and next action for every opportunity together. Its first useful moment is opening an upcoming interview and finding the exact role, application and conversation history ready to work with.
 
@@ -90,7 +90,7 @@ A stage is a summary of known progress, not an employer's authoritative internal
 | Drive and Docs | Import/export chosen materials | Later scoped addition. Local files are sufficient initially. |
 | Greenhouse and Lever | Discover published jobs at selected companies | Later adapters can read public company postings. They do not expose the user's application status across employers. |
 | Outlook | Equivalent mail/calendar loop | Subsequent live provider qualification. |
-| People | Find known contacts and record an introduction request | Optional future app-to-app action with independent permission. Job Search owns its own contact snapshots initially. |
+| CRM | Find known contacts and record an introduction request | Optional future app-to-app action with independent permission. Job Search owns its own contact snapshots initially. |
 | LinkedIn and other job boards | User-saved links, text and exported records | No universal account sync or scraping dependency. |
 
 Greenhouse exposes public read endpoints for its job boards. Lever exposes published postings scoped by company. Treat these as discovery sources with source dates, not as a general applicant portal integration. [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html), [Lever Postings API](https://github.com/lever/postings-api)
@@ -144,4 +144,4 @@ Release requires the shared checks plus:
 - A generated preparation answer identifies its source and does not invent user experience. Unsupported extraction shows a usable manual path.
 - An Ask Ri action preserves the native draft, stages the intended source context and performs no application or email send.
 
-Later work may add selected-company job feeds, approved outbound actions, scoped People references and more document providers. These must preserve a useful, low-maintenance opportunity workspace.
+Later work may add selected-company job feeds, approved outbound actions, scoped CRM references and more document providers. These must preserve a useful, low-maintenance opportunity workspace.

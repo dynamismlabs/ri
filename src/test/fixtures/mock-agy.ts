@@ -23,8 +23,20 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const MOCK_AGY_MODELS = [
-  { id: 'gemini-3.8-flash-medium', name: 'Gemini 3.8 Flash (Medium)' },
-  { id: 'gemini-3.1-pro-high', name: 'Gemini 3.1 Pro (High)' },
+  { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' },
+  { id: 'gemini-4-neon-xhigh', name: 'Gemini 4 Neon (XHigh)' },
+  { id: 'gemini-4-neon-medium', name: 'Gemini 4 Neon (Medium)' },
+  { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon (Low)' },
+  { id: 'gemini-4-hydrogen-high', name: 'Gemini 4 Hydrogen (High)' },
+  { id: 'gemini-4-hydrogen-medium', name: 'Gemini 4 Hydrogen (Medium)' },
+  { id: 'gemini-4-hydrogen-low', name: 'Gemini 4 Hydrogen (Low)' },
+  { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+] as const;
+
+export const MOCK_AGY_GROUPED_MODELS = [
+  { id: 'gemini-4-neon', name: 'Gemini 4 Neon', supportedEfforts: ['low', 'medium', 'high', 'xhigh'] },
+  { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', supportedEfforts: ['low', 'medium', 'high'] },
+  { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
 ] as const;
 
 const SCRIPT = String.raw`#!/usr/bin/env node
@@ -49,7 +61,7 @@ if (args.includes('--help')) {
     'Usage of agy:',
     '  --conversation                  Resume a previous conversation by ID',
     '  --dangerously-skip-permissions  Auto-approve all tool permission requests without prompting',
-    '  --effort                        Reasoning effort for the current CLI session (low|medium|high|max)',
+    '  --effort                        Reasoning effort for the current CLI session (low|medium|high|xhigh|max)',
     '  --input-format                  Input format for print mode (text, stream-json)',
     '  --mode                          Set the agent execution mode for this session (accept-edits, plan)',
     '  --model                         Model for the current CLI session',
@@ -67,7 +79,7 @@ if (args[0] === 'models') {
     process.exit(1);
   }
   const models = JSON.parse(fs.readFileSync(path.join(dir, 'models.json'), 'utf8'));
-  console.log(models.map((m) => m.id.padEnd(28) + m.name).join('\n'));
+  console.log(models.map((m) => m.id + '\t' + m.name).join('\n'));
   process.exit(0);
 }
 if (flag('--input-format') !== 'stream-json' || flag('--output-format') !== 'stream-json') {

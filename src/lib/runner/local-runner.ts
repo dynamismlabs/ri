@@ -62,6 +62,8 @@ import { withFirstTurnPreamble } from './first-turn';
 import { resolveSelectedSkills } from './selected-skills';
 import { runnerState, isRunning, hasBackgroundTasks, sessionSelectionKey, unconfirmedCloseRefusal } from './live-state';
 import { parseStreamEvent } from './parse';
+import { isRateLimitFailure } from '@/lib/harness/rate-limit-failure';
+import { blockingRateLimitReset, rateLimitResetFromEvent } from '@/lib/harness/rate-limit-reset';
 import {
   answerRefusal,
   getPending,
@@ -166,12 +168,29 @@ function trackTurnBoundary(chatSessionId: string, event: StreamEvent): void {
       commandUuid,
       resume: trigger === 'resume',
       ...(commandUuid && sends?.has(commandUuid) ? { runId: sends.get(commandUuid) ?? null } : {}),
+      startedAt: Date.now(),
     });
   } else if (type === 'turn_end') {
+    const opener = state.openTurnOpeners.get(chatSessionId);
     state.openStreamTurns.delete(chatSessionId);
     state.openTurnOpeners.delete(chatSessionId);
+    // A turn the harness started on its own has no send, so no run and no
+    // `turn_result`. The home still needs its end: that turn may be the one
+    // that needs the person (docs/chat-sessions.md, "Pings at the end of a turn").
+    const { turnId, reason } = event as { turnId?: unknown; reason?: unknown };
+    reportOwnTurnEnded(chatSessionId, opener, typeof turnId === 'string' ? turnId : '', typeof reason === 'string' ? reason : 'result');
   } else return;
   refreshRunning(chatSessionId);
+}
+
+function reportOwnTurnEnded(
+  chatSessionId: string,
+  opener: { resume: boolean; startedAt: number } | undefined,
+  turnId: string,
+  reason: string,
+): void {
+  if (!opener?.resume) return;
+  report(chatSessionId, { type: 'own_turn_ended', turnId, startedAt: new Date(opener.startedAt).toISOString(), reason });
 }
 
 /**
@@ -261,8 +280,10 @@ function clearBackgroundTasks(chatSessionId: string): void {
 
 /** Forget a torn-down session's turn state so it cannot read working forever. */
 function clearStreamTurn(chatSessionId: string): void {
+  const opener = state.openTurnOpeners.get(chatSessionId);
   state.openTurnOpeners.delete(chatSessionId);
   if (!state.openStreamTurns.delete(chatSessionId)) return;
+  reportOwnTurnEnded(chatSessionId, opener, '', 'session_closed');
   refreshRunning(chatSessionId);
 }
 
@@ -541,6 +562,18 @@ function liveHandle(chatSessionId: string): AgentSession | null {
 }
 
 /**
+ * The latest usage reading this live chat's harness reported, without
+ * opening a session or asking for one (docs/send-later.md). Codex's limit
+ * text sometimes says only "Try again later.", and its windows' resets are
+ * then the best answer.
+ */
+export function chatRateLimitSnapshot(chatSessionId: string) {
+  if (state.unconfirmedCloses.has(chatSessionId) || closingSessions.has(chatSessionId)) return null;
+  const handle = isHarnessSessionAlive(chatSessionId) ? state.harnessSessions.get(chatSessionId) : undefined;
+  return handle?.rateLimits?.getSnapshot().value ?? null;
+}
+
+/**
  * Send a message into the chat's harness, starting it from the spec when
  * there's no live session. Resolves once the harness accepted the message.
  * The turn's end is reported as `turn_result`, after the running flag for
@@ -631,8 +664,8 @@ async function sendPrepared(req: SendRequest): Promise<SendResult> {
     throw err;
   }
   void result.then(
-    (value) => {
-      const turn = value as { status?: string; summary?: string | null; errorMessage?: string } | null;
+    async (value) => {
+      const turn = value as { status?: string; summary?: string | null; errorCode?: string; errorMessage?: string } | null;
       // A turn the person stopped ends normally: its run completes and the
       // dispatch resolves. Every other unfinished status is a failure, and a
       // result operation must complete to count.
@@ -640,6 +673,24 @@ async function sendPrepared(req: SendRequest): Promise<SendResult> {
       const error = turn?.status && turn.status !== 'completed' && !stopped
         ? turn.errorMessage ?? `The ${req.stopIsFailure ? 'result operation' : 'turn'} ended with runtime status ${turn.status}.`
         : null;
+      // Antigravity reports its quota stop only on the turn's result, so the
+      // limit gets its transcript row here, before the turn ends
+      // (docs/send-later.md).
+      if (harness === 'antigravity' && error && (turn?.errorCode === 'rate_limited'
+        || (turn?.errorCode === 'process_exited' && isRateLimitFailure(error)))) {
+        try {
+          await runnerSink().writer.write(redactHarnessRuntimeValue({
+            sessionId: chatSessionId,
+            role: 'system',
+            source: 'rate_limit',
+            toolIsError: true,
+            content: error,
+            raw: { providerType: harness, errorCode: turn.errorCode },
+          }));
+        } catch (writeError) {
+          console.warn('[runner] could not record the Antigravity usage limit:', writeError);
+        }
+      }
       finishTurn(req, ref, error, commandUuid, turn?.summary ?? null, stopped);
     },
     (err: unknown) => finishTurn(req, ref, err instanceof Error ? err.message : String(err), commandUuid),
@@ -1041,6 +1092,13 @@ async function persist(
   trackTurnBoundary(chatSessionId, safeEvent);
   const row: CreateChatEventInput | null = parseStreamEvent(chatSessionId, safeEvent);
   if (!row) return;
+  // A limit stop whose words give no reset ("Try again later."): the live
+  // session's own usage reading does (docs/send-later.md).
+  if (row.source === 'rate_limit' && row.toolIsError && options.trackBackgroundTaskRuntime
+    && !rateLimitResetFromEvent({ ...row, createdAt: row.createdAt ?? new Date().toISOString() })) {
+    const resetAt = blockingRateLimitReset(chatRateLimitSnapshot(chatSessionId));
+    if (resetAt) row.raw = { ...(row.raw as Record<string, unknown> | null ?? {}), resetAt };
+  }
   const cumulativeOpenCodePart = safeEvent.providerType === 'opencode'
     && Boolean(safeEvent.eventId)
     && (safeEvent.type === 'assistant' || safeEvent.type === 'thinking');

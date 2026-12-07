@@ -13,6 +13,10 @@ Click **New chat** on an agent, or on its row in the rail. Describe the work, at
 - **Worktree or Live.** In a git repo, **Worktree** gives the chat its own copy of the project on its own branch, so chats never step on each other. **Live** works in the agent's own folder. In a folder that isn't a git repo, chats work in the folder.
 - **Run on.** If you run agents on more than one computer, pick where this chat runs. See [Your phone and other devices](/docs/getting-started/devices).
 
+Pick a PR when starting a chat to keep it one click away in the top bar. In **Worktree**, the chat starts from the PR's code. In **Live**, one attached PR links to the chat while it works in the folder as it stands. Attaching several PRs in Live leaves the choice to you. You can link or unlink a PR in the chat's three-dot menu under **Link PR**. Use a PR number or its GitHub URL.
+
+If a chat mentions `#123`, `PR 123`, `pr #123` or a GitHub PR link, Ri checks whether it names a PR in the agent's repository. A small **Link PR #123** button appears near the top bar. Open it to see the title and repository, then choose **Link PR** or **Dismiss**. It never changes an existing link. Dismissed suggestions stay hidden for that chat's work on this browser. Suggestions use recent messages, so you do not have to search through old history.
+
 ## Work in parallel
 
 Ask a chat to start another conversation on the same work. They share the folder, branch and device, and can run at the same time. Your current conversation stays open. Give the new conversation a brief of its own. Its result comes back to the chat that started it.
@@ -22,8 +26,8 @@ Ask a chat to start another conversation on the same work. They share the folder
 Your main chat and your chats can hand work to another agent. Each hand-off starts a new chat there, and its answer comes back to the chat that asked. Ri shows you where each one came from and keeps you from reading the same result twice.
 
 - **The mark.** A chat another chat started has a small corner arrow before its title. Point at it to see which chat started it. In the chat itself, **from** and that chat's name sit beside the title. Click it to go back.
-- **In Recent.** Started chats sit under the chat that started them, folded into one line that says how many there are and what they're doing. Click the line to open them, and again to fold them. A main chat that started chats shows as their group, even though Recent doesn't list main chats otherwise.
-- **In the top bar and on the Board.** Each chat stays in the list for its own state. When two or more from the same chat land in one list, they stack into one row you can open. **Needs approval** never stacks, since each one needs your decision.
+- **In Recent and the rail.** Started chats sit under the chat that started them. Click the parent's name to open it. The small chevron beside the count shows or folds its started chats. Each child opens its own chat. An agent's messages button opens this grouped list too. On your phone, expand an agent to see it. Your browser remembers which groups you opened. A group reveals the chat on screen, and you can still fold it with its chevron. A parent outside the current list leaves its children as separate rows with the corner arrow.
+- **In the top bar and on the Board.** Each chat stays in the list for its own state. When two or more from the same chat land in one list, they stack under their parent's name. Click the name to open the parent, or the separate chevron to show or fold its children. The phone's Unread and Working lists work the same way. **Needs approval** never stacks, since each one needs your decision.
 - **Not unread twice.** Once a started chat's answer goes back, it leaves **Unread** and **Waiting response**, because the chat that asked already has it. It comes back the moment it needs your approval, works again, or you write in it. After you write in one, it reads like any other chat. **Mark as unread** still brings one back.
 
 A chat that started others gets **Started chats** in its Tools, and an agent's main chat gets a **Started chats** tab. It lists every chat it started: the ones waiting on you first, then the ones working, then the rest, each with where it stands. **Archive finished** archives the ones that returned or stopped and that you never wrote in.
@@ -52,6 +56,38 @@ When a chat ends a turn, it writes one line under its title: what it did and wha
 
 The rail and the top bar sort your chats so you can see at a glance what needs you: **Needs approval**, **Unread**, **Waiting response** and **Working**. A chat counts as read once you engage with it or leave it.
 
+A chat is **Working** while its agent is in a turn, and also while subagents it started are still going and it hasn't said it needs you. Its agent picks up when they report back, and you hear from it then. A chat that asked you something shows it needs you, even with work still going, so a question never hides behind Working.
+
+A chat is unread when it has something new for you: a reply, or a subagent it left running reporting back. Commands it leaves running, like a test run or a dev server, don't mark it unread or keep it Working, and neither does anything its subagents start. Its reply once that work is done does. [Notifications](/docs/guides/notifications) says when a chat pings you.
+
+## Work still going
+
+You should be able to tell at a glance whether a chat needs you or is still working. So the chat itself shows what its agent says and does, and the work it hands off shows elsewhere:
+
+- **The strip on top of the message box** says what is still going, like **2 subagents working** or **Start the dev server · running**. While a subagent works and the agent hasn't asked you anything, it ends with **you'll hear back**: the agent picks up when the subagent reports, and you get a ping then. So you can leave and come back. A command can run for hours, like a dev server for a preview, so the strip says it's running without the chat waiting on it. When the strip is gone, nothing the chat started is still going.
+- **Subagents** keep their steps under the row that started them. Open the row to read them.
+- **Commands it left running** say how they ended on the row that started them: **in background**, **finished**, **failed** or **stopped**.
+- **The background list** opens from the strip. **Running** shows how long each task has run. **Finished** folds away and counts any that failed. Click a subagent to read its steps and its report. In Claude Code chats you can stop a task from there.
+
+A handoff stays the last thing in the chat, so a finished command never sits between you and it.
+
+## When a chat finishes work
+
+A chat that finishes something you'll check, use or decide on hands it off to you. That way checking it takes a minute, and you don't have to read back through the chat. The handoff sits under the chat's last message:
+
+- **Try it.** Links to the work itself: the app running on your computer, a Beamd address that opens on any device, or the staging or live site. Point at a link that opens only on the computer running the app, and it says so.
+- **Screenshots** of anything you'd see, and any files the chat made.
+- **How to check.** Two to four steps, each with what you should see. If a step doesn't match, click **Didn't work** to start a reply that names it.
+- **Checked.** What the agent verified itself, and what it couldn't, so you know where to look.
+- **The next step.** One button for what the agent does once you say go, like **Merge PR #81**. It sends that reply for you, and goes away once you write something else.
+- **Details.** The technical record, like the branch, commits and test results, folded away.
+
+Findings and research come the same way: the verdict first, then how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
+
+If a chat finishes work without a handoff, ask it for one in the chat. A handoff's menu opens it on a page of its own, and **Review with AI** has another agent check the work. A handoff never merges, ships or completes anything by itself.
+
+Handoffs and AI review are on by default. Turn them off in **Settings**, under **General**.
+
 ## Questions and permissions
 
 New chats start in **Auto**, the preferred mode unless you ask for another. Chats an agent starts inherit its mode, and agents are instructed to choose a different mode only when you request it. A read-only request belongs in the chat's instructions and does not require Ask mode. The mode control beside the message box lets you choose Auto, Ask or another mode your harness supports. Ask, Edits and Plan keep their labels visible on narrow screens.
@@ -70,13 +106,51 @@ Each queued message has three controls:
 - **Edit** moves it back into the message box.
 - **Delete** removes it.
 
-To send a message now instead of queuing it, press ⌘Enter. Hover the send button to see both choices and their keys.
+To send a message now instead of queuing it, press ⌘Enter. The arrow beside the send button shows both choices and their keys.
 
 If you stop a turn, or a turn fails, the queue waits for you rather than carrying on. Send one of its messages now, and the rest follow.
+
+## Send a message later
+
+Sometimes a message is ready before it should go: check CI in an hour, write the weekly update on Monday morning. Write it now and pick the time, and your Home sends it then, as your own message, with any files you attached. Nothing needs to stay open.
+
+Open the arrow beside the send button and choose **Send later**. On a phone, press and hold the send button instead, or open **+** and choose **Send later**. If you haven't written the message yet, the time waits for it: a strip on top of the message box says when it will go, and Enter sends it then. **Send later** in the **+** menu works the same way.
+
+Pick a time from the list, or type one, like "4pm", "tomorrow 8am" or "in 2 hours". The message waits above the message box with its time. Click the time to move it, or use **Send now**, **Edit** or **Delete** as with any queued message.
+
+When its time comes, it goes as soon as the chat is free. It doesn't cut into a turn that's under way, and it doesn't wait on a stopped turn, since you chose its time. If your computer was asleep, it goes when the computer wakes, and says it was late.
+
+### Repeat a message
+
+To send the same message on a schedule, choose **Repeat** at the bottom of Send later. Pick **Every hour**, **Weekday mornings** or **Every Monday**, or open **Custom** to choose how often, between which hours and on which days. You can type a repeat too, like "every 2 hours" or "weekdays at 9". It's how a chat checks back on its own work: "Check on progress and keep going. When the work is done, pause this schedule."
+
+Each time it goes, the message arrives marked with the schedule that sent it. For anything Repeat doesn't cover, like a fresh chat on every run, choose **More options in Schedules**. A repeating message can't carry files yet.
+
+### Up next
+
+Everything a chat is going to receive shows above the message box, in the order it goes. That's queued messages, messages you sent later, the Continue after a usage limit, and schedules that send into this chat, including the ones your agents set up to check back. The next two show, and the rest fold into one line that says how many more there are and when the next one goes.
+
+On a repeat's row you can change how often it goes, pause it, open it in Schedules or delete it. A paused repeat leaves Up next, since it won't send anything. Resume it in Schedules.
+
+### History
+
+To see what already went by time, choose **History** at the bottom of Send later. It lists messages sent later, after a usage limit or by a schedule, newest first. Pick one to jump to it in the chat.
+
+## When a usage limit stops a chat
+
+Your engine's plan has limits, like Claude's 5-hour and weekly limits. When one stops a chat, the chat says which limit and when it resets, and by default it carries on by itself: Ri queues "Continue where you left off." for a minute after the reset. You see it waiting in the queue with its time.
+
+- **Continue when it resets** turns that off or back on for this chat, say when you're done with it. To stop every chat from carrying on by itself, turn off **Continue chats after usage limits** in Settings, under Models.
+- Until the reset, the chat waits like a working chat. Enter queues your message for the reset, in place of the Continue. ⌘Enter tries now, which may hit the limit again.
+- If it does hit the limit again, Ri moves the Continue to the new reset. After its third try meets the limit, Ri stops and leaves it to you. Your own tries don't count toward the three.
+- If the engine didn't say when it resets, choose **Pick a time**.
+- When the wait is long, the chat offers to switch to another engine you're signed in to. That starts a new chat in the same folder, with a first message that points it at this chat.
 
 Messages from your main chat or another agent arrive labeled with who sent them.
 
 ## Files and mentions
+
+File links in replies have an underlined label and a file icon. Click one to open its preview. Point at the link or focus it with the keyboard to see its path.
 
 Drop or paste any file into a message, up to 50 MiB. Put it between your words when its place matters, like "these too?" right after a second screenshot. Once you send, its name stays where you put it, and pictures and PDFs show as thumbnails along the bottom of the message, so a screenshot never breaks up a sentence. Click either one to open it. The agent opens the file with its own tools.
 
@@ -92,4 +166,4 @@ Archiving a chat in a git repo removes its worktree. Work that's committed stays
 
 Archived chats stay searchable with **Search chats** in the rail. Open one again and it picks up where it left off, with its worktree back on its branch where possible.
 
-To have a chat check back on its own work later, use the clock at the top of the chat. See [Schedules and heartbeat](/docs/concepts/schedules-and-heartbeat).
+To have a chat check back on its own work later, use [Repeat](/docs/concepts/chats#repeat-a-message) in Send later. See [Schedules and heartbeat](/docs/concepts/schedules-and-heartbeat).

@@ -35,7 +35,7 @@ export function MobileMoreView() {
     const labels: Record<MoreSubView, string> = { menu: '', tasks: 'Tasks', notes: 'Notes', stream: 'Stream', calendar: 'Calendar' };
     return (
       <div className="flex flex-col h-full">
-        <div className="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0">
+        <div className="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0 touch-none">
           <IconButton
             onClick={() => setSubView('menu')}
             label="Back"
@@ -68,7 +68,7 @@ export function MobileMoreView() {
   ];
 
   return (
-    <div className="flex flex-col h-full overflow-y-auto">
+    <div className="flex flex-col h-full overflow-y-auto overscroll-y-contain">
       <div className="px-4 pt-4 pb-2">
         <h2 className="text-sm font-bold text-foreground">More</h2>
       </div>

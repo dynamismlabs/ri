@@ -318,12 +318,14 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     () => new Set(),
   );
   const [backgroundSessionIds, setBackgroundSessionIds] = useState<Set<string>>(() => new Set());
-  // "Working" means an agent is running a turn right now, and nothing else.
-  // A chat whose turn is over but that left something running (a dev server,
-  // a long test) is in `backgroundSessionIds` and is NOT working: those mean
-  // very different things to the person reading the rail, so they are drawn
-  // differently (see components/workspaces/activity-style.ts) and sorted by
-  // their real state (unread, or waiting on you).
+  // "Working" means an agent is running a turn right now, or will report back
+  // by itself: a subagent it started is still running and it didn't say it
+  // needs you (lib/sessions/continuing.ts). A chat whose turn is over but that
+  // left a command running (a dev server, a long test) is in
+  // `backgroundSessionIds` and is NOT working: those mean very different
+  // things to the person reading the rail, so they are drawn differently (see
+  // components/workspaces/activity-style.ts) and sorted by their real state
+  // (unread, or waiting on you).
   const streamingSessionIds = useMemo(() => {
     if (directStreamingSessionIds.size === 0) return railStreamingSessionIds;
     return new Set([...railStreamingSessionIds, ...directStreamingSessionIds]);
@@ -615,7 +617,19 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     [setActiveView],
   );
   const goHome = useCallback(() => setActiveView(HOME_VIEW), [setActiveView]);
-  const workNavigation = useMemo(() => ({ openExecution, openLinkedChat: (id: string, eventId?: string) => setActiveView(executionView(id, eventId, true)), openAgent, openTask, openNote, goHome, ...(team ? { openCurrentChat: (id: string | null) => id ? openAgent(id) : goHome() } : {}) }), [openExecution, setActiveView, openAgent, openTask, openNote, goHome, team]);
+  const workNavigation = useMemo(() => ({
+    openExecution,
+    openLinkedChat: (id: string, eventId?: string) => setActiveView(executionView(id, eventId, true)),
+    openAgent, openTask, openNote, goHome,
+    openCurrentChat: (id: string | null) => {
+      if (id) openAgent(id);
+      else {
+        goHome();
+        showPanelTab('chat');
+        setMobileTab('chat');
+      }
+    },
+  }), [openExecution, setActiveView, openAgent, openTask, openNote, goHome, showPanelTab]);
   const workActivity = useMemo(() => ({ activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds, setActiveExecutionId, setSessionStreaming }), [activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds, setActiveExecutionId, setSessionStreaming]);
 
   return (

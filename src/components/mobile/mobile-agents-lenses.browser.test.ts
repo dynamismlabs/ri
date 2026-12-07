@@ -64,8 +64,10 @@ beforeAll(async () => {
       import {TooltipProvider} from '@/components/ui/tooltip';
       import {ConfirmProvider} from '@/components/ui/confirm-dialog';
       import {WorkContext} from '@/contexts/work-context';
+      import {HomeShell} from '@/components/home/home-shell';
       import {MobileAgentsView} from '@/components/mobile/mobile-agents-view';
       import {MobileTabBar} from '@/components/mobile/mobile-tab-bar';
+      import {MobileTopBar} from '@/components/mobile/mobile-top-bar';
       import {AgentOverview} from '@/components/agents/agent-overview';
       window.actions=[];
       const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity},mutations:{retry:false}}});
@@ -125,10 +127,18 @@ beforeAll(async () => {
           <WorkContext navigation={navigation} activity={activity}>
             {panel==='chats'
               ? <div data-chats-tab className="flex h-screen flex-col bg-background"><AgentOverview workspace={workspaces.find(w=>w.id==='fin')} onSelectTab={noop}/></div>
-              : <div className="flex h-screen flex-col bg-background">
-                  <div className="flex flex-1 min-h-0 flex-col overflow-hidden"><MobileAgentsView/></div>
-                  <MobileTabBar/>
-                </div>}
+              : panel==='shell'
+                ? <HomeShell>
+                    <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+                      <MobileTopBar onSearch={()=>window.actions.push({kind:'search',value:'chats'})} searchLabel="Search chats…" />
+                      <div className="flex flex-1 min-h-0 flex-col overflow-hidden"><MobileAgentsView/></div>
+                      <MobileTabBar/>
+                    </div>
+                  </HomeShell>
+                : <div className="flex h-screen flex-col bg-background">
+                    <div className="flex flex-1 min-h-0 flex-col overflow-hidden"><MobileAgentsView/></div>
+                    <MobileTabBar/>
+                  </div>}
           </WorkContext>
         </ConfirmProvider></TooltipProvider></QueryClientProvider>);
     ` },
@@ -328,6 +338,66 @@ it("opens an agent's Chats tab on All, with Unread and Working a tap away", asyn
     await page.reload();
     await page.getByRole('group', {name:'Show chats'}).waitFor();
     expect(await selected(page)).toBe('Working1');
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+it('locks viewport scroll on the mobile chrome while keeping the inner list scrollable', async () => {
+  const { page, errors } = await phone('&panel=shell');
+  try {
+    const state = await page.evaluate(() => {
+      const list = document.querySelector('[data-chat-lens-results]') as HTMLElement;
+      const spacer = document.createElement('div');
+      spacer.style.height = '2000px';
+      list.firstElementChild?.appendChild(spacer);
+      list.scrollTop = 240;
+
+      const html = getComputedStyle(document.documentElement);
+      const body = getComputedStyle(document.body);
+      const header = getComputedStyle(document.querySelector('header')!);
+      const nav = getComputedStyle(document.querySelector('nav[aria-label="Home"]')!);
+      const lensWrap = getComputedStyle(document.querySelector('[aria-label="Show chats"]')!.closest('.flex-shrink-0')!);
+      const listStyle = getComputedStyle(list);
+      return {
+        htmlOverflowY: html.overflowY,
+        htmlOverscroll: html.overscrollBehavior,
+        bodyOverflowY: body.overflowY,
+        bodyOverscroll: body.overscrollBehavior,
+        documentOverflow: document.documentElement.scrollHeight - window.innerHeight,
+        windowScrollY: window.scrollY,
+        headerTouch: header.touchAction,
+        navTouch: nav.touchAction,
+        lensWrapTouch: lensWrap.touchAction,
+        listOverflowY: listStyle.overflowY,
+        listOverscrollY: listStyle.overscrollBehaviorY,
+        listScrollable: list.scrollHeight > list.clientHeight,
+        listScrollTop: list.scrollTop,
+      };
+    });
+
+    expect(state.htmlOverflowY).toBe('hidden');
+    expect(state.htmlOverscroll).toBe('none');
+    expect(state.bodyOverflowY).toBe('hidden');
+    expect(state.bodyOverscroll).toBe('none');
+    expect(state.documentOverflow).toBe(0);
+    expect(state.windowScrollY).toBe(0);
+    expect(state.headerTouch).toBe('none');
+    expect(state.navTouch).toBe('none');
+    expect(state.lensWrapTouch).toBe('pan-x');
+    expect(state.listOverflowY).toBe('auto');
+    expect(state.listOverscrollY).toBe('contain');
+    expect(state.listScrollable).toBe(true);
+    expect(state.listScrollTop).toBe(240);
+
+    // Controls in the locked bars still respond to touch taps.
+    await page.getByRole('button', { name: 'Search chats' }).tap();
+    expect(await actions(page)).toContainEqual({ kind: 'search', value: 'chats' });
+    await page.getByRole('group', { name: 'Show chats' }).getByRole('button', { name: /^Working/ }).tap();
+    expect(await selected(page)).toBe('Working2');
+    await page.getByRole('navigation', { name: 'Home' }).getByRole('button', { name: 'Deck' }).tap();
+    expect(await actions(page)).toContainEqual({ kind: 'tab', value: 'deck' });
     expect(errors).toEqual([]);
   } finally {
     await page.close();

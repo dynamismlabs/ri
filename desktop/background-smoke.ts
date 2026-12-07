@@ -13,6 +13,7 @@ import { serviceStatus } from '../src/lib/service/client';
 import { acceptance, api, assertNoAlertsWithoutSignature, bounded, eventually, needsSignedBuild } from './acceptance-fixture';
 import { clickClosingPage, localPage, nativeWindowSnapshot } from './acceptance-surfaces';
 import { noteTitleField } from './renderer-locators';
+import { viewerExit } from './viewer-exit';
 
 interface PresentationState {
   shown: { notification: Notification; hidden: boolean }[];
@@ -185,18 +186,18 @@ void acceptance('background-smoke', async fixture => {
     const capture = page.getByRole('dialog', { name: 'Quick Capture', exact: true }); await capture.waitFor();
     await capture.getByPlaceholder("What's on your mind?").fill('Temporary unsent voice fixture');
     await capture.getByRole('button', { name: 'Voice capture', exact: true }).click();
-    await capture.getByPlaceholder('Listening…', { exact: true }).waitFor();
+    await capture.getByRole('status').filter({ hasText: 'Listening…' }).waitFor();
     await closeWindow();
     await eventually(async () => (await app.evaluate(() => (globalThis as NativeFixture).riBackgroundAcceptance.dialogs.length)) === 1, 'active-input close warning');
     const closeWarning = await app.evaluate(() => (globalThis as NativeFixture).riBackgroundAcceptance.dialogs[0]);
     assert.equal(closeWarning.message, 'Keep Ri visible while voice input is active');
     assert.deepEqual(closeWarning.buttons, ['Keep open']);
-    await foreground(); await capture.getByPlaceholder('Listening…', { exact: true }).waitFor();
+    await foreground(); await capture.getByRole('status').filter({ hasText: 'Listening…' }).waitFor();
     await menu('ri-quit');
     await eventually(async () => (await app.evaluate(() => (globalThis as NativeFixture).riBackgroundAcceptance.dialogs.length)) === 2, 'active-input quit warning');
     const dialogs = await app.evaluate(() => (globalThis as NativeFixture).riBackgroundAcceptance.dialogs);
     assert.deepEqual(dialogs[1], { message: 'Some changes have not finished saving', buttons: ['Keep open', 'Quit anyway'] });
-    await foreground(); await capture.getByPlaceholder('Listening…', { exact: true }).waitFor();
+    await foreground(); await capture.getByRole('status').filter({ hasText: 'Listening…' }).waitFor();
     await capture.getByRole('button', { name: 'Close', exact: true }).click();
     await capture.waitFor({ state: 'hidden' });
     await api(page, '/api/user-state', 'PATCH', { voiceModel: priorVoice.voiceModel });
@@ -221,7 +222,7 @@ void acceptance('background-smoke', async fixture => {
 
     await page.screenshot({ path: path.join(fixture.base, 'background-before-quit.png') });
     const finalTitle = 'Explicit Quit saved this final note'; await title.fill(finalTitle);
-    await bounded(Promise.all([app.waitForEvent('close', { timeout: 30_000 }), menu('ri-quit')]), 'explicit menu Quit', 35_000);
+    await viewerExit(app, () => menu('ri-quit'), { label: 'explicit menu Quit', report: fixture.report });
     fixture.app = undefined; fixture.page = undefined;
     assert.equal(readNote().title, finalTitle);
     const afterQuit = await serviceStatus(); assert.equal(afterQuit?.phase, 'running'); assert.equal(afterQuit?.runId, initialService!.runId);

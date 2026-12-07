@@ -550,7 +550,7 @@ describe('MCP server protocol facts', () => {
 
   it('keeps a server\'s instructions, and says when they change, so chats told the old ones can be restarted', async () => {
     const store = freshStore();
-    const entry = await store.create({ slug: 'people', displayName: 'People', url: 'http://127.0.0.1:4311/mcp', auth: { kind: 'none' } });
+    const entry = await store.create({ slug: 'crm', displayName: 'CRM', url: 'http://127.0.0.1:4311/mcp', auth: { kind: 'none' } });
     const facts = (instructions?: string) => mcpServerProtocol({ protocolVersion: '2026-07-28', era: 'modern', negotiation: 'probe', ...(instructions !== undefined ? { instructions } : {}) }, '2026-11-18T00:00:00.000Z');
     expect(await store.recordProtocol(entry.id, facts('  Start with search_people.\r\n'))).toBe(true);
     expect(store.get(entry.id)!.protocol?.instructions).toBe('Start with search_people.');

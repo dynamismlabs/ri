@@ -15,11 +15,12 @@ import type { RunStatus, RunTrigger } from '@/db/types';
 const TRIGGERS_KEY = ['triggers'] as const;
 const RUNS_KEY = ['runs'] as const;
 
-export function useTriggers(filter?: Parameters<typeof triggersApi.list>[0]) {
+export function useTriggers(filter?: Parameters<typeof triggersApi.list>[0], enabled = true) {
   return useQuery({
     queryKey: [...TRIGGERS_KEY, filter],
     queryFn: () => triggersApi.list(filter),
     refetchInterval: 30_000,
+    enabled,
   });
 }
 

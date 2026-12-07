@@ -1,0 +1,1 @@
+ALTER TABLE `work_results` ADD `walkthrough` text;

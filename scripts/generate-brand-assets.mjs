@@ -1,9 +1,7 @@
 /** Export the checked-in vector master. Run with `pnpm exec node scripts/generate-brand-assets.mjs`. */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -82,22 +80,8 @@ await fs.writeFile(path.join(icons, 'tray-template.svg'), tray);
 await render(tray, 22, path.join(icons, 'trayTemplate.png'));
 await render(tray, 44, path.join(icons, 'trayTemplate@2x.png'));
 
-if (process.platform === 'darwin') {
-  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'ri-icon-'));
-  try {
-    const iconset = path.join(temp, 'Ri.iconset');
-    await fs.mkdir(iconset);
-    for (const size of [16, 32, 128, 256, 512]) {
-      await render(desktop, size, path.join(iconset, `icon_${size}x${size}.png`));
-      await render(desktop, size * 2, path.join(iconset, `icon_${size}x${size}@2x.png`));
-    }
-    execFileSync('/usr/bin/iconutil', ['-c', 'icns', iconset, '-o', path.join(icons, 'icon.icns')]);
-  } finally {
-    await fs.rm(temp, { recursive: true, force: true });
-  }
-} else {
-  console.info('ICNS export needs macOS iconutil. The checked-in ICNS is unchanged.');
-}
+// The Mac icon (icon.icns and Assets.car) comes from the Icon Composer file
+// assets/brand/Ri.icon. Compile it with `pnpm icon:mac` (scripts/compile-mac-icon.mjs).
 
 const preview = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760">
 <rect width="1200" height="760" fill="${paper}"/>
@@ -125,4 +109,4 @@ ${mark(560, 487, 44, paper)}
 </g></svg>`;
 await fs.writeFile(path.join(root, 'assets/brand/preview.svg'), preview);
 await sharp(Buffer.from(preview)).png().toFile(path.join(root, 'assets/brand/preview.png'));
-console.info('Exported brand assets, desktop icons, favicon, touch icon, and preview.');
+console.info('Exported brand assets, Windows and Linux icons, favicon, touch icon, and preview.');
