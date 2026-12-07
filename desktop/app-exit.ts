@@ -92,7 +92,10 @@ setTimeout(() => {
 `;
 
 /** Ends this process after `ms` from a worker thread, which keeps its own event loop and runs
- * while the main thread is held by a native dialog. It goes with the process when Ri exits. */
+ * while the main thread is held by a native dialog. Chromium's shutdown stops it with the rest of
+ * Node. Start it only once app.exit has returned (`finishQuit`): before Electron's main loop runs,
+ * as in a second instance that quits at launch, app.exit ends the process on the spot, and a
+ * worker still running then crashes it with SIGSEGV. */
 export function startExitBackstop(ms: number, line: string) {
   const worker = new Worker(BACKSTOP_SOURCE, { eval: true, workerData: { ms, line, pid: process.pid } });
   worker.on('error', error => writeLine(`[desktop] The exit backstop stopped: ${error.message}`));
@@ -133,7 +136,11 @@ export function exitWatchdog(deps: ExitWatchdog) {
 }
 
 /** The end of Quit, once the backend has stopped: each stage in order, a stage that throws named
- * and passed over, then app.exit with the watchdog armed first. */
+ * and passed over, then app.exit and the watchdog. app.exit returns only when it leaves the exit
+ * to Chromium's shutdown, which can be held up, so the watchdog starts after it. When Electron's
+ * main loop has not started, app.exit ends the process at once and the watchdog never starts,
+ * which is what a worker thread needs (`startExitBackstop`). Nothing runs on this thread between
+ * the two, so nothing can hold it before the watchdog is armed. */
 export function finishQuit(steps: {
   code: number;
   stages: [description: string, run: () => void][];
@@ -146,7 +153,7 @@ export function finishQuit(steps: {
     catch (error) { steps.log(`[desktop] Could not ${description} while quitting: ${oneLine(describeError(error))}`); }
   }
   steps.log(`[desktop] Exiting (code ${steps.code})`);
+  steps.exit(steps.code);
   try { steps.watchdog(); }
   catch (error) { steps.log(`[desktop] Could not watch the exit: ${oneLine(describeError(error))}`); }
-  steps.exit(steps.code);
 }

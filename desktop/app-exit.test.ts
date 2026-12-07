@@ -117,12 +117,21 @@ describe('exitWatchdog', () => {
 });
 
 describe('finishQuit', () => {
-  it('runs each stage, logs the exit and arms the watchdog before app.exit', () => {
+  it('runs each stage, logs the exit, and arms the watchdog once app.exit returns', () => {
     const order: string[] = [];
     finishQuit({ code: 1,
       stages: [['release the viewer session', () => order.push('release')], ['close the window', () => order.push('destroy')]],
       log: line => order.push(line), watchdog: () => order.push('watchdog'), exit: code => order.push(`exit ${code}`) });
-    expect(order).toEqual(['release', 'destroy', '[desktop] Exiting (code 1)', 'watchdog', 'exit 1']);
+    expect(order).toEqual(['release', 'destroy', '[desktop] Exiting (code 1)', 'exit 1', 'watchdog']);
+  });
+
+  // Before Electron's main loop runs, app.exit ends the process on the spot, and a backstop
+  // worker still running then would crash it. A throw stands in for a call that never returns.
+  it('starts no watchdog when app.exit does not return', () => {
+    const watchdog = vi.fn();
+    const ended = new Error('the process ended');
+    expect(() => finishQuit({ code: 0, stages: [], log: () => {}, watchdog, exit: () => { throw ended; } })).toThrow(ended);
+    expect(watchdog).not.toHaveBeenCalled();
   });
 
   it('names a stage that throws and still exits', () => {
