@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectValue } from '@/components/sys
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/system/dialog';
 import { trpc, trpcClient } from '@/lib/trpc/client';
 import { cn } from '@/lib/utils';
+import { OperationPreview } from '@/components/mcp-apps/operation-preview';
 import type { SettingField, SettingValue, SettingsItem, SettingsView } from '@/lib/mcp-apps/settings-model';
 import { GroupHeading } from './parts';
 
@@ -305,7 +306,7 @@ function SettingsAppDialog({ serverId, tool, title, onClose }: { serverId: strin
   else if (state.kind === 'opening') body = <p role="status" className="flex items-center gap-2 p-6 text-xs text-muted-foreground"><Loader2 size={14} className="animate-spin" />Opening {title}…</p>;
   else if (state.kind === 'approval') body = <div role="group" aria-label={`Allow ${title} to open`} className="m-4 space-y-3 rounded-xl bg-amber-500/10 p-4 text-sm">
     <p>Allow {title} to open?</p>
-    {state.preview != null && <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(state.preview, null, 2)}</pre>}
+    <OperationPreview preview={state.preview} />
     <div className="flex gap-2"><Button
       disabled={busy}
       onClick={() => void decide(true)}
@@ -315,7 +316,7 @@ function SettingsAppDialog({ serverId, tool, title, onClose }: { serverId: strin
       disabled={busy}
       onClick={() => void decide(false)}
       variant="ghost"
-      size="sm"
+      size="md"
     >Decline</Button></div>
   </div>;
   else body = <div role="alert" className="space-y-3 p-6 text-sm">
