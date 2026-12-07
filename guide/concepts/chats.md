@@ -60,6 +60,8 @@ A chat is **Working** while its agent is in a turn, and also while subagents it 
 
 A chat is unread when it has something new for you: a reply, or a subagent it left running reporting back. Commands it leaves running, like a test run or a dev server, don't mark it unread or keep it Working, and neither does anything its subagents start. Its reply once that work is done does. [Notifications](/docs/guides/notifications) says when a chat pings you.
 
+Open an unread chat and a **New** line marks where you left off, so in a long chat you can start reading there. Your own last message sits above it. The line stays put while you're in the chat, even after you reply, and it's gone the next time you open the chat.
+
 ## Work still going
 
 You should be able to tell at a glance whether a chat needs you or is still working. So the chat itself shows what its agent says and does, and the work it hands off shows elsewhere:

@@ -26,7 +26,7 @@ import { BackgroundTasksByCallContext, tasksByCall } from '@/components/chat-ui/
 import { isPlumbingTool } from '@/lib/executions/tool-display';
 import { cn } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { ActivityGroup } from '@/components/chat-ui/activity/activity-group';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
@@ -34,6 +34,8 @@ import { LimitLine } from '@/components/chat-ui/activity/limit-line';
 import { TurnFilesFooter } from '@/components/chat-ui/artifacts/file-chip';
 import { ThinkingState } from '@/components/executions/thinking-state';
 import { buildTranscriptNodes, handoffPlacements } from '@/components/chat-ui/activity/transcript-grouping';
+import { newMessagesAnchor } from '@/components/chat-ui/activity/new-messages';
+import { NewMessagesDivider } from '@/components/chat-ui/activity/new-messages-divider';
 
 // Layout effect that no-ops to a passive effect during SSR — the
 // transcript is a client component but still renders once on the server,
@@ -60,10 +62,16 @@ export interface ChatTranscriptProps {
   before?: ReactNode;
   eventHeader?: (event: Pick<ChatEventDTO, 'id' | 'source'>) => ReactNode;
   eventFooter?: (event: Pick<ChatEventDTO, 'id' | 'source'>) => ReactNode;
+  /**
+   * When the person last read the chat, if it was unread when they came in
+   * (`useNewMessagesSince`): a New line goes above what came after. Null or
+   * absent, no line.
+   */
+  newSince?: string | null;
 }
 
 /** The same event grouping, paging, scroll anchoring and renderer for every execution audience. */
-export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, eventHeader, eventFooter }: ChatTranscriptProps) {
+export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, eventHeader, eventFooter, newSince = null }: ChatTranscriptProps) {
   hot('render ChatTranscript');
   const { density } = useTranscriptDensity();
 
@@ -147,6 +155,9 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
   // Each handoff card's fold, summary and next step depend on what came after it.
   const placements = useMemo(() => handoffPlacements(renderEvents, isRunning), [renderEvents, isRunning]);
 
+  // The row the New line goes above, if anything came since the last read.
+  const newAnchor = useMemo(() => newMessagesAnchor(nodes, newSince), [nodes, newSince]);
+
   // Index lookups for per-event flags (auth banner actionability, last row).
   const eventIndex = useMemo(() => {
     const m = new Map<string, number>();
@@ -213,13 +224,15 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
         {nodes.map((node) => {
           if (node.kind === 'group') {
             return (
+              <Fragment key={node.id}>
+              {newAnchor === node.id && <NewMessagesDivider />}
               <ActivityGroup
-                key={node.id}
                 node={node}
                 sessionId={session.id}
                 resultByCallId={resultByCallId}
                 subagentEventsByCallId={subagentEventsByCallId}
               />
+              </Fragment>
             );
           }
           if (node.kind === 'files') {
@@ -228,7 +241,9 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
           const event = node.event;
           const idx = eventIndex.get(event.id) ?? -1;
           return (
-            <div key={event.id} data-event-id={event.id}>
+            <Fragment key={event.id}>
+            {newAnchor === event.id && <NewMessagesDivider />}
+            <div data-event-id={event.id}>
               {eventHeader?.(event)}
               {event.limitFailure ? <LimitLine event={event} /> : <ExecutionEvent
               event={event}
@@ -255,6 +270,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
             />}
               {eventFooter?.(event)}
             </div>
+            </Fragment>
           );
         })}
 

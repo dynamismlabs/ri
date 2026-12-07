@@ -242,6 +242,26 @@ function SentFiles() {
   return <div className="flex h-[560px] flex-col rounded-xl border border-border"><ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={false} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} /></div>;
 }
 
+/**
+ * Coming back to a chat: the New line sits above what came after the last
+ * read. The person's own message stays above it, and the folded steps that
+ * started the new part sit under it.
+ */
+function NewMessagesExample() {
+  const at = (minutes: number) => new Date(Date.parse(NOW) - (60 - minutes) * 60_000).toISOString();
+  const events = [
+    event('user', { id: 'new-ask', role: 'user', createdAt: at(0), content: 'Move the Friday review to the afternoon and tell the team.' }),
+    event('agent', { id: 'new-first', createdAt: at(1), content: 'Moved it to 2 pm. Drafting a note to the team next.' }),
+    event('user', { id: 'new-follow', role: 'user', createdAt: at(5), content: 'Check everyone can make 2 pm before it goes out.' }),
+    event('tool_call', { id: 'new-call', createdAt: at(6), toolName: 'Bash', toolInput: { command: 'ri calendar free --day friday' }, externalToolCallId: 'new-tool' }),
+    event('tool_result', { id: 'new-result', createdAt: at(7), content: 'Two of five are busy at 2 pm. Everyone is free at 3 pm.', externalToolCallId: 'new-tool' }),
+    event('agent', { id: 'new-reply', createdAt: at(8), content: 'Two people are busy at 2 pm, so I moved the review to 3 pm, when everyone is free. The note to the team says 3 pm and is ready to send.' }),
+  ].map(toChatEventDTO);
+  // Read right after the first reply. Sending the follow-up didn't read it again, since it was already read.
+  const since = config.state === 'read' ? null : at(2);
+  return <div className="flex h-[560px] flex-col rounded-xl border border-border"><ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={false} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} newSince={since} /></div>;
+}
+
 /** A chat with a panel beside it, as Home's second panel or an execution's tools: its files open there as a tab. */
 function FilesBeside({ children }: { children?: ReactNode } = {}) {
   const host = 'gallery';
@@ -680,6 +700,7 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'files' && (config.state === 'beside' ? <FilesBeside /> : config.state === 'sent' ? <SentFiles /> : <FileChips />)}
     {__GALLERY_EXAMPLE__ === 'html' && <HtmlPreviewLink sessionId={CHAT_ID} path="review-plan.html">An interactive plan for the Friday review</HtmlPreviewLink>}
     {__GALLERY_EXAMPLE__ === 'handoffs' && <Handoffs />}
+    {__GALLERY_EXAMPLE__ === 'new-messages' && <NewMessagesExample />}
     {__GALLERY_EXAMPLE__ === 'activity' && config.state === 'background' && <BackgroundActivityExample />}
     {__GALLERY_EXAMPLE__ === 'activity' && config.state !== 'background' && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} /></div>}
     {__GALLERY_EXAMPLE__ === 'connected-app' && <div className="h-[580px]"><ConnectedCompanion chatId={CHAT_ID}>{() => <div className="p-2"><p className="text-sm text-muted-foreground">The estimate is $960 for eight hours. Try changing the hours in the app.</p><ConnectedView captureId={DRAFT_ID} chatId={CHAT_ID} /></div>}</ConnectedCompanion></div>}

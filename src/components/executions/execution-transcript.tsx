@@ -4,6 +4,7 @@ import type { WorkspaceRecord } from '@/db/types';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
 import { useClientEventStatus, useLoadOlderEvents, useSessionEvents } from '@/hooks/use-execution';
 import { useSubagentLaunches } from '@/hooks/use-subagent-launches';
+import { useNewMessagesSince } from '@/hooks/use-workspaces';
 import { ChatTranscript } from '@/components/chat-ui/chat-transcript';
 import { SetupCard } from './setup-card';
 import { ChatAudience, useMemberMessageHeader } from '@/components/chat-ui/member-attribution';
@@ -30,5 +31,6 @@ export function ExecutionTranscript({ session, workspace, isRunning, voiceSentId
   const clientStatus = useClientEventStatus(session.id);
   const { loadOlder, isLoadingOlder, hasOlder } = useLoadOlderEvents(session.id, events);
   const launchEvents = useSubagentLaunches(session.id, events);
-  return <><ChatAudience createdByMemberId={session.createdByMemberId}/><ChatTranscript session={session} events={events} launchEvents={launchEvents} isLoading={isLoading} clientStatus={clientStatus} loadOlder={loadOlder} isLoadingOlder={isLoadingOlder} hasOlder={hasOlder} isRunning={isRunning} voiceSentIds={voiceSentIds} scrollClassName={scrollClassName} eventHeader={eventHeader} before={<SetupCard session={session} workspace={workspace} />} /></>;
+  const newSince = useNewMessagesSince(session);
+  return <><ChatAudience createdByMemberId={session.createdByMemberId}/><ChatTranscript session={session} events={events} launchEvents={launchEvents} isLoading={isLoading} clientStatus={clientStatus} loadOlder={loadOlder} isLoadingOlder={isLoadingOlder} hasOlder={hasOlder} isRunning={isRunning} voiceSentIds={voiceSentIds} scrollClassName={scrollClassName} eventHeader={eventHeader} newSince={newSince} before={<SetupCard session={session} workspace={workspace} />} /></>;
 }
