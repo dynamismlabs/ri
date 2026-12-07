@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { OperationPreview } from '../operation-preview';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/system/button';
@@ -90,7 +91,7 @@ function AppPreview({formId, chatId, name, args, title}: {formId: string; chatId
   if (step.kind === 'error') return <p role="alert" className="text-xs text-destructive">{step.message}</p>;
   return <div role="group" aria-label="Allow this preview to open" className="space-y-3 rounded-xl bg-amber-500/10 p-4 text-sm">
     <p>Allow this app to open the preview?</p>
-    {step.preview != null && <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(step.preview, null, 2)}</pre>}
+    <OperationPreview preview={step.preview} />
     <div className="flex gap-2"><Button
       onClick={() => void decide(true)}
       variant="primary"
@@ -98,7 +99,7 @@ function AppPreview({formId, chatId, name, args, title}: {formId: string; chatId
     >Allow once</Button><Button
       onClick={() => void decide(false)}
       variant="ghost"
-      size="sm"
+      size="md"
     >Decline</Button></div>
   </div>;
 }

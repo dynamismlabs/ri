@@ -18,6 +18,7 @@ import { mainChatKey } from '@/hooks/use-main-chat';
 import { offerSourceToChat } from '@/lib/client/source-handoff';
 import { ageLabel } from '@/lib/harness/rate-limit-display';
 import { cn } from '@/lib/utils';
+import { OperationPreview } from './operation-preview';
 import { connectedAppsQuery } from './catalog';
 import { ConnectedView } from './view';
 import { EntrypointIcon } from './entrypoint-icon';
@@ -454,7 +455,7 @@ function ScreenStatus({app, screen, onBack}: {app: App; screen: ScreenLaunch; on
       {(state.kind === 'opening' || state.kind === 'pending') && <Opening name={app.toolkitName} onBack={onBack}/>}
       {state.kind === 'approval' && <div role="group" aria-label={`Allow ${app.toolkitName} to open`} className="space-y-3 rounded-xl bg-amber-500/10 p-4 text-left">
         <p>Allow {app.toolkitName} to open {state.entry.title}?</p>
-        {state.preview != null && <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(state.preview, null, 2)}</pre>}
+        <OperationPreview preview={state.preview} />
         <div className="flex gap-2"><Button
           disabled={busy}
           onClick={() => void screen.decide(true)}
@@ -464,7 +465,7 @@ function ScreenStatus({app, screen, onBack}: {app: App; screen: ScreenLaunch; on
           disabled={busy}
           onClick={() => void screen.decide(false)}
           variant="ghost"
-          size="sm"
+          size="md"
         >Decline</Button></div>
       </div>}
       {state.kind === 'error' && <div role="alert" className="space-y-3">

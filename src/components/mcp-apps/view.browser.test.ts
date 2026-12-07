@@ -43,11 +43,11 @@ rpc('ui/initialize',{protocolVersion:'2026-01-26',appInfo:{name:'Independent cal
       let body='';for await(const chunk of req)body+=chunk;
       const input=JSON.parse(body||url.searchParams.get('input')||'{}'), method=url.pathname.slice('/api/trpc/'.length);
       let data:unknown;
-      if(method==='connectedApps.open'){opens++;data={id:viewId,captureId,chatId,serverId:'fixture',sourceRef:'fixture',title:'Total Finance · Portfolio calculator',resource,input:{},result:{content:[{type:'text',text:'A fictional portfolio'}],structuredContent:{value:'$70,000'},_meta:{privateUi:'Private fixture data'}},revision,legacy:false};}
+      if(method==='connectedApps.open'){opens++;data={id:viewId,captureId,chatId,serverId:'fixture',app:'Total Finance',sourceRef:'fixture',title:'Total Finance · Portfolio calculator',resource,input:{},result:{content:[{type:'text',text:'A fictional portfolio'}],structuredContent:{value:'$70,000'},_meta:{privateUi:'Private fixture data'}},revision,legacy:false};}
       if(method==='connectedApps.status')data={revision};
       if(method==='connectedApps.invoke'){
         if(input.name==='probe'){probes.push(input.args);data={kind:'result',result:{content:[]}};}
-        else{invocationIds.push(input.invocationId);if(!approved)data={kind:'approval',ids:['01900444-4444-7444-8444-444444444444'],preview:{operation:'Recalculate portfolio',amount:9}};else{effects++;data={kind:'result',result:{content:[{type:'text',text:'Updated portfolio'}],structuredContent:{value:'$90,000'}}};}}
+        else{invocationIds.push(input.invocationId);if(!approved)data={kind:'approval',ids:['01900444-4444-7444-8444-444444444444'],preview:{operation:'Recalculate portfolio',amount:9},title:'Recalculate'};else{effects++;data={kind:'result',result:{content:[{type:'text',text:'Updated portfolio'}],structuredContent:{value:'$90,000'}}};}}
       }
       if(method==='connectedApps.approval'){approved=input.approve;data=null;}
       if(method==='connectedApps.context'){contextRequests++;await contextAcknowledgement;revision++;data={revision,updateId:'update-'+revision};}
@@ -67,13 +67,19 @@ rpc('ui/initialize',{protocolVersion:'2026-01-26',appInfo:{name:'Independent cal
     // The initial app RPC can beat nested iframe hit testing. A native button
     // locator waits for the guest to be actionable before the physical click.
     await page.frameLocator('iframe').frameLocator('iframe').getByRole('button',{name:'Recalculate',exact:true}).click();
-    await page.getByText('Allow this app operation?',{exact:true}).waitFor();expect(effects).toBe(0);
+    const question='Allow Total Finance to run “Recalculate”?';
+    await page.getByText(question,{exact:true}).waitFor();expect(effects).toBe(0);
+    // It reads as the app's own words and the input's fields, not raw JSON, on a card the app never shows through.
+    const card=page.getByRole('alertdialog',{name:'App operation approval'});
+    expect(await card.locator('dt').allTextContents()).toEqual(['operation','amount']);
+    expect(await card.locator('dd').allTextContents()).toEqual(['Recalculate portfolio','9']);
+    expect(await card.evaluate(element=>getComputedStyle(element).backgroundColor)).not.toMatch(/transparent|\/|rgba/);
     // The approval lies over the view without moving it, so the app cannot slide Allow once under the
     // pointer, and a click that lands on it at once (one meant for the app) does nothing.
     expect(await page.locator('iframe').boundingBox()).toEqual(frame);
     const allow=(await page.getByRole('button',{name:'Allow once',exact:true}).boundingBox())!;
     await page.mouse.click(allow.x+allow.width/2,allow.y+allow.height/2);
-    await page.waitForTimeout(150);expect(approved).toBe(false);await page.getByText('Allow this app operation?',{exact:true}).waitFor();
+    await page.waitForTimeout(150);expect(approved).toBe(false);await page.getByText(question,{exact:true}).waitFor();
     await page.getByRole('button',{name:'Allow once',exact:true}).click();
     await expect.poll(()=>contextRequests).toBe(1);
     // The very first context update has not acknowledged. Send must await this
