@@ -48,6 +48,44 @@ describe('newMessagesAnchor', () => {
     expect(newMessagesAnchor(nodes, at(3))).toBe('e3');
   });
 
+  it('counts a call by its result when the compact view folds results onto calls', () => {
+    seq = 0;
+    // Read at 3, while the command called at 3 was still running. Its result
+    // (4) is new. The compact view drops results whose call is shown, as the
+    // transcript does, so the result is only reachable through its call.
+    const events = [ev('user'), ev('agent'), ev('tool_call', { externalToolCallId: 'run' }), ev('tool_result', { externalToolCallId: 'run' }), ev('agent')];
+    const shown = events.filter((e) => e.source !== 'tool_result');
+    const results = new Map(events.filter((e) => e.source === 'tool_result').map((e) => [e.externalToolCallId!, e]));
+    const nodes = condensed(shown);
+    expect(nodes.map((n) => n.kind)).toEqual(['event', 'event', 'group', 'event']);
+    expect(newMessagesAnchor(nodes, at(3), { resultOf: (id) => results.get(id) })).toBe('e3');
+    // Without the result, the line would fall below the group holding it.
+    expect(newMessagesAnchor(nodes, at(3))).toBe('e5');
+    // The same while the turn is live and the call is a row of its own.
+    const live = buildTranscriptNodes(shown, { isRunning: true, density: 'condensed' });
+    expect(newMessagesAnchor(live, at(3), { resultOf: (id) => results.get(id) })).toBe('e3');
+  });
+
+  it('counts a teammate’s message as new and skips only the reader’s own', () => {
+    seq = 0;
+    const events = [
+      ev('user', { authorMemberId: 'me' }),
+      ev('agent'),
+      ev('user', { authorMemberId: 'teammate' }),
+      ev('agent'),
+    ];
+    expect(newMessagesAnchor(full(events), at(2), { readerMemberId: 'me' })).toBe('e3');
+    // Read as the teammate, their own message stays above the line.
+    expect(newMessagesAnchor(full(events), at(2), { readerMemberId: 'teammate' })).toBe('e4');
+  });
+
+  it('treats an authorless message as the reader’s own in a personal Home only', () => {
+    seq = 0;
+    const events = [ev('user'), ev('agent'), ev('user'), ev('agent')];
+    expect(newMessagesAnchor(full(events), at(2))).toBe('e4');
+    expect(newMessagesAnchor(full(events), at(2), { readerMemberId: 'me' })).toBe('e3');
+  });
+
   it('skips a files footer, which has no time of its own', () => {
     seq = 0;
     const events = [ev('user'), ev('tool_call', { toolName: 'Write', toolInput: { file_path: '/a.ts', content: 'x' } }), ev('agent'), ev('user'), ev('agent')];

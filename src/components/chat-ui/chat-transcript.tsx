@@ -68,10 +68,12 @@ export interface ChatTranscriptProps {
    * absent, no line.
    */
   newSince?: string | null;
+  /** The member reading a team chat, whose own messages aren't news. Null in a personal Home. */
+  readerMemberId?: string | null;
 }
 
 /** The same event grouping, paging, scroll anchoring and renderer for every execution audience. */
-export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, eventHeader, eventFooter, newSince = null }: ChatTranscriptProps) {
+export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, eventHeader, eventFooter, newSince = null, readerMemberId = null }: ChatTranscriptProps) {
   hot('render ChatTranscript');
   const { density } = useTranscriptDensity();
 
@@ -156,7 +158,12 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
   const placements = useMemo(() => handoffPlacements(renderEvents, isRunning), [renderEvents, isRunning]);
 
   // The row the New line goes above, if anything came since the last read.
-  const newAnchor = useMemo(() => newMessagesAnchor(nodes, newSince), [nodes, newSince]);
+  // The compact view folds results onto their calls, so a call still running
+  // at the last read counts by its result.
+  const newAnchor = useMemo(() => newMessagesAnchor(nodes, newSince, {
+    readerMemberId,
+    resultOf: density === 'condensed' ? (callId) => resultByCallId.get(callId) : undefined,
+  }), [nodes, newSince, readerMemberId, density, resultByCallId]);
 
   // Index lookups for per-event flags (auth banner actionability, last row).
   const eventIndex = useMemo(() => {

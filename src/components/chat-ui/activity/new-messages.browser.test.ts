@@ -1,7 +1,9 @@
 /**
  * The New line in the real transcript, in Chromium with the app's CSS: it
  * sits between the person's last message and the steps that started what's
- * new, in the Unread mark's color, and a chat read on arrival has none.
+ * new, in the Unread mark's color, and a chat read on arrival has none. A
+ * command still running at the last read counts by its folded result, and a
+ * teammate's message is news.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Plugin } from 'esbuild';
@@ -39,7 +41,7 @@ beforeAll(async () => {
     const events = [
       ev('ask', 'user', 0, { content: 'Move the Friday review to the afternoon.' }),
       ev('first', 'agent', 1, { content: 'Moved it to 2 pm.' }),
-      ev('follow', 'user', 5, { content: 'Check everyone can make it.' }),
+      ev('follow', 'user', 5, { content: 'Check everyone can make it.', authorMemberId: params.get('author') }),
       ev('call', 'tool_call', 6, { toolName: 'Bash', toolInput: { command: 'ri calendar free' }, externalToolCallId: 'tool' }),
       ev('result', 'tool_result', 7, { content: 'Everyone is free at 3 pm.', externalToolCallId: 'tool' }),
       ev('reply', 'agent', 8, { content: 'Moved it to 3 pm, when everyone is free.' }),
@@ -47,7 +49,7 @@ beforeAll(async () => {
     createRoot(document.getElementById('root')).render(
       <QueryClientProvider client={client}><TipProvider>
         <div className="flex h-[700px] flex-col bg-background text-foreground">
-          <ChatTranscript session={{ id: 'chat', startedAt: at(0) }} events={events} isLoading={false} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} newSince={params.get('since')} />
+          <ChatTranscript session={{ id: 'chat', startedAt: at(0) }} events={events} isLoading={false} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} newSince={params.get('since')} readerMemberId={params.get('reader')} />
         </div>
         <span data-probe className="text-attention">probe</span>
       </TipProvider></QueryClientProvider>,
@@ -83,6 +85,39 @@ for (const theme of ['light', 'dark']) {
     }
   });
 }
+
+it('counts a command still running at the last read by its folded result', async () => {
+  const page = await fixture.browser.newPage({ viewport: { width: 900, height: 800 } });
+  try {
+    // Read at 13:06:30: the command called at 13:06 was running, and its result came at 13:07.
+    await page.goto(`${fixture.url}/?since=${encodeURIComponent('2026-10-19T13:06:30.000Z')}`);
+    const line = page.getByRole('separator', { name: 'New since you last read this chat' });
+    await line.waitFor();
+    const steps = (await page.getByText('1 tool call', { exact: true }).boundingBox())!;
+    const lineBox = (await line.boundingBox())!;
+    expect(lineBox.y + lineBox.height).toBeLessThan(steps.y);
+  } finally {
+    await page.close();
+  }
+});
+
+it('puts a teammate’s message under the line in a team chat', async () => {
+  const page = await fixture.browser.newPage({ viewport: { width: 900, height: 800 } });
+  try {
+    await page.goto(`${fixture.url}/?since=${encodeURIComponent(READ_AFTER_FIRST_REPLY)}&author=teammate&reader=me`);
+    const line = page.getByRole('separator', { name: 'New since you last read this chat' });
+    await line.waitFor();
+    const message = (await page.getByText('Check everyone can make it.', { exact: true }).boundingBox())!;
+    expect((await line.boundingBox())!.y).toBeLessThan(message.y);
+    // Read by the one who wrote it, it stays above the line.
+    await page.goto(`${fixture.url}/?since=${encodeURIComponent(READ_AFTER_FIRST_REPLY)}&author=me&reader=me`);
+    await line.waitFor();
+    const own = (await page.getByText('Check everyone can make it.', { exact: true }).boundingBox())!;
+    expect((await line.boundingBox())!.y).toBeGreaterThan(own.y + own.height);
+  } finally {
+    await page.close();
+  }
+});
 
 it('draws no line in a chat read on arrival', async () => {
   const page = await fixture.browser.newPage({ viewport: { width: 900, height: 800 } });
