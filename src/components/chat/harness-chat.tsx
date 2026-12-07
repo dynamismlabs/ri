@@ -214,14 +214,18 @@ function ChatSession({
   // each running→idle edge (a reply landed while the user was watching).
   // Keeps lastViewedAt truthful — the needs-review query excludes this chat
   // anyway, but future surfaces (a Chat-tab unread badge) read this field.
+  // The read on arrival waits for the chat to load: the transcript notes
+  // where you left off as it first draws (its New line), and a read sent
+  // before that would leave it nothing to note.
   const markRead = useMarkSessionRead();
   const markReadRef = useRef(markRead);
   useEffect(() => {
     markReadRef.current = markRead;
   }, [markRead]);
+  const loaded = !!session;
   useEffect(() => {
-    markReadRef.current.mutate(sessionId);
-  }, [sessionId]);
+    if (loaded) markReadRef.current.mutate(sessionId);
+  }, [sessionId, loaded]);
   const prevRunningRef = useRef(isRunning);
   useEffect(() => {
     if (prevRunningRef.current && !isRunning) {

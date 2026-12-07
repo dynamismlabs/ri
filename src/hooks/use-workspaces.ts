@@ -9,7 +9,7 @@ import { sessionsApi, type HistoryResponse, type RailResponse } from '@/lib/api/
 import { workspacesApi, type StackSuggestion } from '@/lib/api/workspaces';
 import type { DirtyWorktreeBody, UncommittedFile } from '@/lib/workspaces/uncommitted-files';
 import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AgentMentionItem } from '@/components/chat/editor/mention-menu/types';
 import { resolveAgentPicture } from '@/components/agents/agent-icon';
 import { useAreas } from '@/hooks/use-areas';
@@ -454,6 +454,7 @@ export function useMarkSessionRead() {
         mainChats: prev.mainChats?.map((c) =>
           c.id === id ? { ...c, lastViewedAt: now, unreadMarkerAt: null } : c,
         ),
+        homeChat: prev.homeChat?.id === id ? { ...prev.homeChat, lastViewedAt: now, unreadMarkerAt: null } : prev.homeChat,
       });
       qc.setQueryData<ChatSessionRecord[]>(NEEDS_REVIEW_KEY, (prev) =>
         prev ? prev.filter((s) => s.id !== id) : prev,
@@ -491,11 +492,45 @@ export function useMarkSessionRead() {
 
 /**
  * A chat's read state as this client knows it. The rail holds one chat per
- * execution, so a sibling chat comes from its own record.
+ * execution, so a sibling chat comes from its own record. An agent's main
+ * chat and the app's own are the rail's too, where its unread mark comes from.
  */
 function cachedReadState(qc: QueryClient, chatId: string) {
   const rail = qc.getQueryData<RailResponse>(RAIL_KEY);
-  return rail?.sessions.find((s) => s.id === chatId) ?? qc.getQueryData<ChatSessionWithExecution>(['session', chatId]);
+  return rail?.sessions.find((s) => s.id === chatId)
+    ?? rail?.mainChats?.find((c) => c.id === chatId)
+    ?? (rail?.homeChat?.id === chatId ? rail.homeChat : undefined)
+    ?? qc.getQueryData<ChatSessionWithExecution>(['session', chatId]);
+}
+
+/** Never read: everything in the chat is new. */
+const NEVER_READ = '1970-01-01T00:00:00.000Z';
+
+/** When the chat was last read, if it's unread now. */
+function unreadSince(state: Parameters<typeof isSessionUnread>[0]): string | null {
+  return isSessionUnread(state) ? state.lastViewedAt ?? NEVER_READ : null;
+}
+
+/**
+ * Where the transcript's New line starts: when the person last read the
+ * chat, as it stood when they came in, or null when it was read by then.
+ * Taken from the same state the chat's Unread mark comes from, so the line
+ * shows exactly what that mark counted. Held for the visit: reading the chat
+ * (typing, sending, a main chat reading as it opens) leaves the line where it
+ * is, and output landing while you watch never adds one. A new chat in the
+ * same view takes a fresh look.
+ *
+ * Taken while rendering, so a read the view sends from an effect as it
+ * opens comes after it.
+ */
+export function useNewMessagesSince(chat: Parameters<typeof isSessionUnread>[0] & { id: string }): string | null {
+  const qc = useQueryClient();
+  const look = () => ({ id: chat.id, since: unreadSince(cachedReadState(qc, chat.id) ?? chat) });
+  const [entry, setEntry] = useState(look);
+  if (entry.id === chat.id) return entry.since;
+  const next = look();
+  setEntry(next);
+  return next.since;
 }
 
 /**
@@ -548,6 +583,7 @@ export function useMarkSessionUnread() {
           s.id === id ? { ...s, unreadMarkerAt: now } : s,
         ),
         mainChats: prev.mainChats?.map((c) => (c.id === id ? { ...c, unreadMarkerAt: now } : c)),
+        homeChat: prev.homeChat?.id === id ? { ...prev.homeChat, unreadMarkerAt: now } : prev.homeChat,
       });
       qc.setQueriesData<ChatSessionRecord[]>(
         { predicate: (q) =>
