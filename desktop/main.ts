@@ -1,6 +1,6 @@
 import { historyMenuItems } from './history-menu';
 import { helpMenu } from './help-menu';
-import { app, BrowserWindow, dialog, type BaseWindow, ipcMain, Menu, nativeImage, nativeTheme, Notification, session, shell, screen, clipboard, globalShortcut } from 'electron';
+import { app, BrowserWindow, dialog, type BaseWindow, ipcMain, Menu, nativeImage, nativeTheme, Notification, session, shell, screen, clipboard, globalShortcut, webContents } from 'electron';
 import { fork, execFile, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -61,6 +61,7 @@ import { DesktopConnection } from './connection-state';
 import { teamsFile } from './teams';
 import { teamFlow } from './team-flow';
 import { teamWindows } from './team-window';
+import { describeOpen, exitWatchdog, finishQuit, liveContents, startExitBackstop, uncaughtErrors, writeLine } from './app-exit';
 
 const repo = app.isPackaged ? path.join(process.resourcesPath, 'server') : process.env.RI_DESKTOP_REPO || path.resolve(__dirname, '../..');
 // An explicit state directory isolates saved installation choices as well as
@@ -145,6 +146,21 @@ function clearStartupLimit() {
 let appOrigin: string | undefined;
 let appToken: string | undefined;
 let localViewer = false;
+// In place of Electron's handler, whose error box holds the main thread until someone
+// answers it and keeps app.exit from finishing (desktop/app-exit.ts). Ri writes the error
+// to its output, and shows the box only to a person, never while quitting.
+process.on('uncaughtException', uncaughtErrors({
+  quitting: () => quitting || finished,
+  automated: !!process.env.RI_DESKTOP_SMOKE,
+  redact: text => redactServiceLine(text, [appToken ?? '']).replace(new RegExp(`#${PAIRING_TOKEN_FRAGMENT_KEY}=[^\\s]+`, 'g'), '#[pairing token redacted]'),
+  log: line => console.error(line),
+  show: (title, content) => dialog.showErrorBox(title, content),
+}));
+/** The viewer's page while its window is open. A destroyed window throws from every property,
+ * and the hooks on the viewer's session still run after it is gone. */
+function viewerContents() { return liveContents(window); }
+/** Lets the page carry on after a close or navigation it prepared for did not happen. */
+function resumeViewer() { viewerContents()?.send('desktop:resume'); }
 // A relaunch into a chosen installation carries this across (switchInstallation).
 let keepNewHomeRunning = process.argv.includes('--ri-keep-running');
 const viewerTransitions = new ViewerTransitions<BackendReady>();
@@ -429,7 +445,7 @@ async function switchInstallation(value?: unknown, keepRunning = false) {
     const args = process.argv.slice(1).filter(arg => !['--ri-use-saved-installation', '--ri-default-installation', '--ri-keep-running'].includes(arg));
     app.relaunch({ args: [...args, inspected ? '--ri-use-saved-installation' : '--ri-default-installation', ...(keepRunning ? ['--ri-keep-running'] : [])] });
     await quit(true);
-  } catch (error) { if (!quitting) window?.webContents.send('desktop:resume'); throw error; }
+  } catch (error) { if (!quitting) resumeViewer(); throw error; }
   return {};
 }
 
@@ -733,7 +749,7 @@ async function companionAction(action: CompanionAction, value?: unknown): Promis
     const guarded = action === 'update-apply' && localViewer;
     if (guarded && !(await prepareClose())) return {};
     try { return await serviceRequest('/update', 'POST', 30_000, { action: action === 'update-apply' ? 'when-idle' : action.slice(7) }); }
-    finally { if (guarded && !quitting && window && !window.isDestroyed()) window.webContents.send('desktop:resume'); }
+    finally { if (guarded && !quitting) resumeViewer(); }
   }
   throw new Error('Unknown companion action.');
 }
@@ -819,7 +835,7 @@ async function serviceCommand(action: 'start' | 'stop' | 'status') {
     const output = await runServiceCli(action);
     await dialog.showMessageBox(dialogWindow(), { message: action === 'start' ? 'Service started' : 'Service stopped', detail: output.trim() });
   } catch (error) { dialog.showErrorBox('Ri service', error instanceof Error ? error.message : String(error)); }
-  finally { window?.webContents.send('desktop:resume'); }
+  finally { resumeViewer(); }
 }
 
 function stopTree(child: ChildProcess) {
@@ -851,7 +867,7 @@ async function prepareCloseOnce(intent: 'quit' | 'continue'): Promise<boolean> {
     detail: closeDialogDetail(hold),
     buttons: ['Keep open', intent === 'quit' ? 'Quit anyway' : 'Continue without saving'], defaultId: 0, cancelId: 0,
   });
-  if (result.response !== 1) window?.webContents.send('desktop:resume');
+  if (result.response !== 1) resumeViewer();
   return result.response === 1;
 }
 
@@ -886,11 +902,29 @@ async function quit(skipGuard = false) {
     console.info(stopped ? `[desktop] The backend stopped in ${Date.now() - stopping} ms` : '[desktop] No exit event from the killed backend. Quitting anyway.');
   }
   finished = true;
-  localSurface.close();
-  // Keep the native window alive until the helper exits. On macOS, destroying
-  // the last window during app.quit can suspend delivery of child exit events.
-  window?.destroy();
-  app.exit(exitCode);
+  finishQuit({
+    code: exitCode,
+    stages: [
+      // The page's last requests reach the session's hooks after the window is gone.
+      // Chromium's defaults handle them from here.
+      ['release the viewer session', () => configureViewerSession(undefined)],
+      ['close the local page', () => localSurface.close()],
+      // Keep the native window alive until the helper exits. On macOS, destroying
+      // the last window during app.quit can suspend delivery of child exit events.
+      ['close the window', () => window?.destroy()],
+    ],
+    exit: code => app.exit(code),
+    log: line => console.info(line),
+    // The backend has stopped and the window is gone, so nothing is left that saves
+    // Ri's data. A process still running seconds later is stuck, and ending it loses
+    // nothing a hang would have kept.
+    watchdog: () => exitWatchdog({
+      describe: () => describeOpen({ windows: BrowserWindow.getAllWindows().length, pages: webContents.getAllWebContents().length, resources: process.getActiveResourcesInfo() }),
+      log: writeLine,
+      kill: () => process.kill(process.pid, 'SIGKILL'),
+      backstop: startExitBackstop,
+    }),
+  });
 }
 
 function fail(error: unknown, issue = connectionFailure(error)) {
@@ -912,7 +946,7 @@ async function navigateSafely(url: string) {
   navigating = true;
   try {
     if (await prepareClose() && !quitting && !preparingClose) await loadPreparedPage(url);
-  } catch { window?.webContents.send('desktop:resume'); }
+  } catch { resumeViewer(); }
   finally { navigating = false; }
 }
 
@@ -941,11 +975,15 @@ function configureViewerSession(ready: BackendReady | undefined) {
     return;
   }
   const ses = window!.webContents.session;
+  // These hooks run for the page's last requests after its window is destroyed, so they
+  // read the window only through viewerContents. Reading a destroyed one throws, and an
+  // error box over a Quit kept Ri from exiting (desktop/app-exit.ts).
   ses.webRequest.onBeforeSendHeaders((details, callback) => {
+    const viewer = viewerContents();
     const headers = desktopRequestHeaders({ headers: details.requestHeaders, url: details.url,
       origin: ready.origin, capability: ready.desktopClient,
       nativeRequest: !details.webContentsId || details.webContentsId === -1,
-      trustedMainFrame: details.webContentsId === window?.webContents.id && details.frame === window?.webContents.mainFrame && details.initiatorOrigin === ready.origin,
+      trustedMainFrame: !!viewer && details.webContentsId === viewer.id && details.frame === viewer.mainFrame && details.initiatorOrigin === ready.origin,
     });
     callback({ requestHeaders: headers });
   });
@@ -954,12 +992,13 @@ function configureViewerSession(ready: BackendReady | undefined) {
   });
   // Both hooks enforce actual main-frame ownership. OS notifications only
   // use the separate native pipeline and its trusted local permission.
+  const contentsId = (contents: Electron.WebContents | null) => contents && !contents.isDestroyed() ? contents.id : undefined;
   ses.setPermissionCheckHandler((contents, permission, _origin, details) => viewerPermission({
-    permission, senderId: contents?.id, windowId: window?.webContents.id,
+    permission, senderId: contentsId(contents), windowId: viewerContents()?.id,
     isMainFrame: details.isMainFrame, requestingUrl: details.requestingUrl, origin: ready.origin,
   }));
   ses.setPermissionRequestHandler((contents, permission, callback, details) => {
-    callback(viewerPermission({ permission, senderId: contents.id, windowId: window?.webContents.id,
+    callback(viewerPermission({ permission, senderId: contentsId(contents), windowId: viewerContents()?.id,
       isMainFrame: details.isMainFrame, requestingUrl: details.requestingUrl, origin: ready.origin }));
   });
   const openExternal = (url: string) => {
@@ -1044,7 +1083,7 @@ async function openApp(ready: BackendReady) {
     rollback: previous => {
       publishViewerIdentity(previous);
       configureViewerSession(previous);
-      if (window && !window.isDestroyed()) window.webContents.send('desktop:resume');
+      resumeViewer();
     },
     commit: () => {
       selectionError = undefined;

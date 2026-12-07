@@ -4,9 +4,11 @@
  * waits for 'close' then reports a Quit that never finished. These helpers wait for Ri's own exit,
  * fail if Ri itself is still running, and name and end any helper that is still holding on.
  *
- * Ri itself sometimes stops partway through exiting: its main process stays up with its helpers
- * and an unreaped child, so its event loop no longer runs. When that happens the failure prints
- * what each of its threads was doing, which is where the cause will show. */
+ * Ri itself used to stop partway through exiting: its main process stayed up with its helpers
+ * and an unreaped child, its event loop no longer running. Its main thread was in Electron's box
+ * for an uncaught error, which Ri no longer shows while quitting (desktop/app-exit.ts). If a Quit
+ * hangs again, the failure prints what each of its threads was doing, which is where the cause
+ * will show. */
 import { execFileSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import type { ElectronApplication } from 'playwright-core';
