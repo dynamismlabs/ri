@@ -2,9 +2,10 @@
  * A cached catalog is not proof a model is gone. OpenCode answered every new
  * server's first request with no models, and Ri kept that answer for 15
  * minutes, so every OpenCode chat and schedule in that window was refused
- * (or quietly moved off its default model). These pin the two rules that keep
- * one bad read from doing that: a stand-in answer is kept briefly, and a miss
- * is checked against the harness once before anything is refused or replaced.
+ * (or quietly moved off its default model). These pin the rules that keep one
+ * bad read from doing that without slowing anything else: a stand-in answer is
+ * kept briefly and checked against the harness once before anything is refused
+ * or replaced, while a live answer is trusted as it is.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListModelsOptions, ProviderModel } from '@agentex/agent';
@@ -41,8 +42,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-describe('a missing model is checked again before it is refused', () => {
-  it('starts on a model the cached catalog missed once a fresh read offers it', async () => {
+describe('a stand-in catalog is checked again before a model is refused', () => {
+  it('starts on a model once a fresh read offers it', async () => {
     listModels.mockResolvedValueOnce([]).mockResolvedValue([model(OPUS)]);
     const selection = await resolveHarnessSelection('opencode', { model: OPUS });
     expect(selection.model).toBe(OPUS);
@@ -50,18 +51,10 @@ describe('a missing model is checked again before it is refused', () => {
     expect(listModels.mock.calls[1]![0].cacheTtlMs).toBe(0);
   });
 
-  it('keeps a default model a partial catalog left out instead of replacing it', async () => {
-    listModels.mockResolvedValueOnce([model(SONNET)]).mockResolvedValue([model(SONNET), model(OPUS)]);
+  it('keeps a default model instead of replacing it when a fresh read offers it', async () => {
+    listModels.mockResolvedValueOnce([]).mockResolvedValue([model(SONNET), model(OPUS)]);
     const selection = await resolveHarnessSelection('opencode', { model: OPUS }, { repairInvalidModel: true });
     expect(selection.model).toBe(OPUS);
-  });
-
-  it('still refuses a model the fresh catalog does not offer, after one check', async () => {
-    listModels.mockResolvedValue([model(SONNET)]);
-    await expect(resolveHarnessSelection('opencode', { model: OPUS })).rejects.toThrow(HarnessSelectionError);
-    await expect(resolveHarnessSelection('opencode', { model: OPUS })).rejects.toThrow(`Model ${OPUS} is unavailable for opencode`);
-    // The first read fills the cache, and each refused start checks once more.
-    expect(listModels).toHaveBeenCalledTimes(3);
   });
 
   it('says no models are available only when a fresh read has none either', async () => {
@@ -69,8 +62,26 @@ describe('a missing model is checked again before it is refused', () => {
     await expect(resolveHarnessSelection('opencode', { model: OPUS })).rejects.toThrow('No models are available for opencode');
     expect(listModels).toHaveBeenCalledTimes(2);
   });
+});
 
-  it('asks nothing more when the cached catalog offers the model', async () => {
+describe('a live catalog is trusted as it is', () => {
+  it('refuses a model it does not list without asking again', async () => {
+    listModels.mockResolvedValue([model(SONNET)]);
+    await expect(resolveHarnessSelection('opencode', { model: OPUS })).rejects.toThrow(HarnessSelectionError);
+    await expect(resolveHarnessSelection('opencode', { model: OPUS })).rejects.toThrow(`Model ${OPUS} is unavailable for opencode`);
+    expect(listModels).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces a retired default at once, so a stale default never costs a read per start', async () => {
+    listModels.mockResolvedValue([model(SONNET)]);
+    for (let start = 0; start < 3; start += 1) {
+      const selection = await resolveHarnessSelection('opencode', { model: OPUS }, { repairInvalidModel: true });
+      expect(selection.model).toBe(SONNET);
+    }
+    expect(listModels).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks nothing more when it offers the model', async () => {
     listModels.mockResolvedValue([model(OPUS)]);
     await resolveHarnessSelection('opencode', { model: OPUS });
     await resolveHarnessSelection('opencode', { model: OPUS });

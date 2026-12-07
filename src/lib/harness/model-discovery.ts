@@ -308,13 +308,22 @@ export async function getHarnessModelCatalog(
   providerId: ProviderId,
   options: { cwd?: string; refresh?: boolean } = {},
 ): Promise<ModelOption[]> {
-  const runnable = withBundledFallback(providerId, await getHarnessModels(providerId, options))
+  return (await validationCatalog(providerId, options)).models;
+}
+
+/** The validation catalog, and whether it came from the harness itself rather than the bundled stand-in. */
+async function validationCatalog(
+  providerId: ProviderId,
+  options: { cwd?: string; refresh?: boolean },
+): Promise<{ models: ModelOption[]; live: boolean }> {
+  const discovered = await getHarnessModels(providerId, options);
+  const runnable = withBundledFallback(providerId, discovered)
     .filter((model) => model.availability !== 'unavailable');
   const byId = new Map<string, ModelOption>();
   for (const model of [...runnable, ...customModelCatalog(providerId)]) {
     if (!byId.has(model.id)) byId.set(model.id, model);
   }
-  return [...byId.values()];
+  return { models: [...byId.values()], live: discovered.source === 'provider' };
 }
 
 /**
@@ -429,15 +438,14 @@ export async function resolveHarnessSelection(
   options: { cwd?: string; refresh?: boolean; repairInvalidModel?: boolean } = {},
 ): Promise<ExplicitHarnessSelection> {
   assertHarnessEnabled(providerId);
-  let catalog = await getHarnessModelCatalog(providerId, {
-    cwd: options.cwd,
-    refresh: options.refresh,
-  });
-  // A cached catalog can predate the model, or have been read while the
-  // harness was still loading. Ask the harness itself once before refusing or
-  // replacing what was asked for.
-  if (!options.refresh && !catalogOffers(providerId, catalog, preferred)) {
-    catalog = await getHarnessModelCatalog(providerId, { cwd: options.cwd, refresh: true });
+  const first = await validationCatalog(providerId, { cwd: options.cwd, refresh: options.refresh });
+  let catalog = first.models;
+  // A live catalog is the harness's own answer, so a model it leaves out is
+  // refused (or replaced) at once. A stand-in only means discovery had nothing
+  // yet (a new OpenCode server answers its first request with no models), so
+  // ask the harness once more before refusing or replacing what was asked for.
+  if (!options.refresh && !first.live && !catalogOffers(providerId, catalog, preferred)) {
+    catalog = (await validationCatalog(providerId, { cwd: options.cwd, refresh: true })).models;
   }
   if (catalog.length === 0) {
     throw new HarnessSelectionError(`No models are available for ${providerId}. Connect the harness and refresh its catalog.`, 'unsupported');

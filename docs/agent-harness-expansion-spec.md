@@ -882,7 +882,7 @@ Defaults:
 - Success TTL: 15 minutes
 - Failure TTL: 30 seconds, also for an empty discovery answered from the bundled list (OpenCode answers a new server's first request with no models)
 - Manual refresh bypasses cache
-- A start whose model is missing from the cached catalog, or whose catalog is empty, refreshes once before it is refused or its default model is replaced (`resolveHarnessSelection`)
+- When the catalog is that bundled stand-in and lacks the start's model (or is empty), the start refreshes once before it is refused or its default model is replaced (`resolveHarnessSelection`). A live catalog is trusted as it is, so a retired default never costs a discovery per start
 - Provider credential changes invalidate OpenCode cache
 - Binary version changes invalidate that harness cache
 
