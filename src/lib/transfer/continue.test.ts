@@ -346,6 +346,25 @@ describe('when a move stops', () => {
     expect(await owner(session.executionId!)).toBe(laptopId);
   }, 120_000);
 
+  it("won't move here while this computer's worktrees folder is missing, and nothing stops", async () => {
+    const q = await import('@/lib/db/queries');
+    const { writeAuthConfig } = await import('@/lib/auth/config-file');
+    const { dispatchExecutionSession } = await import('@/lib/sessions/dispatch');
+    const { startTransferWhenReady } = await import('./continue');
+    const session = await dispatchExecutionSession({ workspaceId, deviceId: laptopId, label: 'Unplugged' });
+    await until(() => !!q.getOpenPlacement(session.executionId!)?.worktreePath, 'the worktree on the laptop');
+    // The agent follows the worktrees folder, chosen on a drive that isn't connected now.
+    q.updateWorkspace(workspaceId, { worktreeRoot: null });
+    const unplugged = path.join(home.root, 'Volumes', 'Dev', 'worktrees');
+    writeAuthConfig({ worktreesDir: unplugged });
+    await expect(startTransferWhenReady({ chatSessionId: session.id, toDeviceId: hostId, includeUntracked: [], requestedByApiKeyId: null })).rejects.toThrow(
+      `The worktrees folder, ${unplugged}, isn't there`,
+    );
+    expect(q.latestTransfer(session.executionId!)).toBeNull();
+    expect(await owner(session.executionId!)).toBe(laptopId);
+    expect(fs.existsSync(unplugged)).toBe(false);
+  }, 120_000);
+
   it("won't move to a device whose setup is missing a reference", async () => {
     const q = await import('@/lib/db/queries');
     const { startTransfer } = await import('./continue');

@@ -68,6 +68,7 @@ import { CheckpointError, saveCheckpoint, worktreeAtCheckpoint, type SavedCheckp
 import { composeHandoff, deterministicHandoff, summaryPrompt, type HandoffInput } from './handoff';
 import { transferView, type TransferView } from './view';
 import { busyWith, drainSends } from './moving';
+import { WorktreesFolderError, worktreeRootForAgent } from '@/lib/workspaces/worktrees-folder';
 import type { PreparePayload, GitPayload, QuiescePayload, SetupScriptPayload, PrepareResult } from '@/lib/worker/handlers';
 
 export class TransferError extends Error {
@@ -193,6 +194,39 @@ export function startTransfer(input: StartTransferInput): ExecutionTransferRecor
   announce(transfer);
   void runTransfer(transfer.id, input).catch((err) => console.error(`[transfer] ${transfer.id} failed unexpectedly:`, err));
   return transfer;
+}
+
+/**
+ * startTransfer, after the one check that waits on a disk. Work that comes to
+ * this computer needs its worktrees folder, which may be on a drive that isn't
+ * connected or isn't answering. It's checked before anything stops, so a
+ * missing drive leaves the work running where it is. startTransfer's own
+ * checks and its lock still run together, with nothing awaited between them.
+ */
+export async function startTransferWhenReady(input: StartTransferInput): Promise<ExecutionTransferRecord> {
+  const problem = await worktreesFolderProblemHere(input);
+  if (problem) throw new TransferError('destination_not_ready', problem);
+  return startTransfer(input);
+}
+
+/** Why this computer's worktrees folder can't take the work, or null when it can or isn't needed. */
+async function worktreesFolderProblemHere(input: StartTransferInput): Promise<string | null> {
+  const host = getHome()?.hostDeviceId ?? null;
+  if (!host || input.toDeviceId !== host) return null;
+  const session = getChatSessionWithExecution(input.chatSessionId);
+  const workspace = session?.workspaceId ? getWorkspace(session.workspaceId) : null;
+  // startTransfer says what's wrong with these.
+  if (!session?.executionId || !workspace?.isGit) return null;
+  // Back to the worktree it had here, as prepareDestination does.
+  const before = previousWorktreeOn(session.executionId, host);
+  if (before && before !== homeAgentFolder(workspace.id)) return null;
+  try {
+    await worktreeRootForAgent(workspace);
+    return null;
+  } catch (err) {
+    if (err instanceof WorktreesFolderError) return err.message;
+    throw err;
+  }
 }
 
 class StepFailed extends Error {}
@@ -345,8 +379,8 @@ async function prepareDestination(
   if (!repo || !fs.existsSync(/* turbopackIgnore: true */ repo)) throw new StepFailed(`${workspace.name}'s folder isn't on ${to}.`);
   const before = previousWorktreeOn(execution.id, transfer.toDeviceId);
   const earlier = before && before !== repo ? before : null;
-  const { buildWorktreeLeaf, defaultWorktreeRoot, runWorktreeScript } = await import('@/lib/workspaces/index');
-  const target = earlier ?? path.join(workspace.worktreeRoot ?? defaultWorktreeRoot(workspace.slug), buildWorktreeLeaf(workspace.slug, chatSessionId));
+  const { buildWorktreeLeaf, runWorktreeScript } = await import('@/lib/workspaces/index');
+  const target = earlier ?? path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(workspace), buildWorktreeLeaf(workspace.slug, chatSessionId));
   const made = await worktreeAtCheckpoint({ repo, path: target, checkpoint });
   updateTransfer(transfer.id, { targetWorktreePath: made.path });
   const { copyFilesToWorktree } = await import('@/lib/workspaces/files-to-copy');

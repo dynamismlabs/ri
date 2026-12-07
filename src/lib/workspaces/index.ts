@@ -16,7 +16,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import slugify from '@sindresorhus/slugify';
-import { getWorkDir } from '@/lib/config/paths';
+import { worktreeRootForAgent } from './worktrees-folder';
 import { sanitizeChildEnv } from '@/lib/utils/sanitize-child-env';
 import type { WorkspaceRecord } from '@/db/types';
 
@@ -148,16 +148,13 @@ function joinWarnings(...warnings: Array<string | null>): string | null {
 }
 
 /**
- * Default worktree-root layout: `<work-dir>/worktrees/<slug>/`. Worktrees are
- * machine-local git working copies (disposable scratch), so they live in
- * `.work` alongside their sibling `clones`. Stored on the workspace row so the
- * user can override per workspace, but every workspace defaults here so the
- * tree is predictable. Existing worktrees at the legacy `<app-root>/worktrees`
- * stay put (DB references them by absolute path); only new ones land here.
+ * Where a new worktree goes: the agent's own Worktree root, or
+ * `<worktrees folder>/<slug>/`. The worktrees folder is this computer's choice
+ * in Settings, under This computer, and `<work-dir>/worktrees` until one is
+ * chosen (`worktrees-folder.ts`). Existing worktrees elsewhere stay put (the
+ * DB references them by absolute path), so only new ones land there.
  */
-export function defaultWorktreeRoot(slug: string): string {
-  return path.join(getWorkDir(), 'worktrees', slug);
-}
+export { worktreeRootForAgent };
 
 export async function detectIsGit(absolutePath: string): Promise<boolean> {
   try {
@@ -411,6 +408,9 @@ export async function createWorktreeForSession(args: {
   if (!requestedBase) {
     throw new Error(`Workspace ${ws.slug} has no baseBranch`);
   }
+  // Where it goes first: a worktrees folder on a drive that isn't connected
+  // fails now, not after waiting on the remote.
+  const root = await worktreeRootForAgent(ws);
   // Refresh from the remote before rooting the worktree, so a new execution
   // starts at the latest upstream commit however stale the local clone is.
   //
@@ -436,7 +436,6 @@ export async function createWorktreeForSession(args: {
     }
   }
   const lib = await loadLib();
-  const root = ws.worktreeRoot ?? defaultWorktreeRoot(ws.slug);
   // Worktree leaf is `<workspace-slug>-<6hex>` so the dirname carries
   // context in IDE tabs / Finder where you only see the leaf. The 6 hex
   // chars come from the UUIDv7's random portion (not the timestamp
@@ -449,7 +448,7 @@ export async function createWorktreeForSession(args: {
   for (let attempt = 1; attempt <= 5; attempt++) {
     const branch = attempt === 1 ? baseBranchName : `${baseBranchName}-${attempt}`;
     const worktreeLeaf = attempt === 1 ? worktreeLeafBase : `${worktreeLeafBase}-${attempt}`;
-    const worktreePath = path.join(root, worktreeLeaf);
+    const worktreePath = path.join(/* turbopackIgnore: true */ root, worktreeLeaf);
     if (existsSync(worktreePath)) continue;
     try {
       const handle = await lib.workspace.create({

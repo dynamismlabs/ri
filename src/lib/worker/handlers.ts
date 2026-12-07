@@ -19,7 +19,8 @@ import { promisify } from 'node:util';
 import type { UserInputResponse } from '@agentex/agent';
 import type { WorkspaceRecord } from '@/db/types';
 import { copyFilesToWorktree } from '@/lib/workspaces/files-to-copy';
-import { archiveSessionWorktree, buildWorktreeLeaf, createWorktreeForSession, defaultWorktreeRoot, fetchPrHead, openWorktreeHandle, resumeWorktreeForSession, runWorktreeScript } from '@/lib/workspaces/index';
+import { WorktreesFolderError } from '@/lib/workspaces/worktrees-folder';
+import { archiveSessionWorktree, buildWorktreeLeaf, createWorktreeForSession, fetchPrHead, openWorktreeHandle, resumeWorktreeForSession, runWorktreeScript, worktreeRootForAgent } from '@/lib/workspaces/index';
 import { getClaudeTranscriptPath } from '@agentex/agent';
 import { harnessDefinition } from '@/lib/harness/registry';
 import { ExecutorError } from '@/lib/runner/errors';
@@ -555,12 +556,12 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           const earlier = command.target.executionId ? journal.preparedWorktree(command.target.executionId) : null;
           const target =
             noted?.worktreePath ??
-            (earlier && earlier !== source ? earlier : path.join(ws.worktreeRoot ?? defaultWorktreeRoot(ws.slug), buildWorktreeLeaf(ws.slug, payload.chatSessionId)));
+            (earlier && earlier !== source ? earlier : path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId)));
           const made = await worktreeAtCheckpoint({ repo: source, path: target, checkpoint: payload.transfer.checkpoint });
           result = { worktreePath: made.path, branchName: made.branch, baseSha: made.sha, warning: null, isolated: true };
         } else if (payload.resume && !noted?.worktreePath) {
           const earlier = command.target.executionId ? journal.preparedWorktree(command.target.executionId) : null;
-          const target = earlier && earlier !== source ? earlier : path.join(ws.worktreeRoot ?? defaultWorktreeRoot(ws.slug), buildWorktreeLeaf(ws.slug, payload.chatSessionId));
+          const target = earlier && earlier !== source ? earlier : path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId));
           const resumed = fs.existsSync(target)
             ? { path: target, branch: payload.resume.branch, baseSha: payload.resume.baseSha ?? '', warning: null }
             : await resumeWorktreeForSession({ ws, worktreePath: target, branch: payload.resume.branch, baseSha: payload.resume.baseSha ?? '', sessionId: payload.chatSessionId });
@@ -604,6 +605,8 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
         return { state: 'delivered', result };
       } catch (err) {
         if (err instanceof CheckpointError) return { state: 'failed', error: err.message, result: { code: err.code } };
+        // A worktrees folder's message is written for the person, so it shows as it is.
+        if (err instanceof WorktreesFolderError) return { state: 'failed', error: err.message };
         return { state: 'failed', error: `${err instanceof Error ? err.name : 'Error'}: ${err instanceof Error ? err.message : String(err)}` };
       }
     },
