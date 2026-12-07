@@ -277,13 +277,25 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
       // the message sitting there with no answer and no reason.
       let taken = false;
       // Final: orphan recovery never sends a refused message again (`SEND_REFUSED_SUBTYPE`).
+      // It runs in the dispatch's own error handler, where a throw would be a rejection
+      // nobody handles. So each step stands alone: one that fails (a chat gone from the
+      // database by now) is logged, and the others still settle the message.
+      const settle = (what: string, run: () => void) => {
+        try { run(); }
+        catch (err) {
+          console.error(`[send message] could not ${what} for ${id}:`, err instanceof Error ? err.message : String(err));
+        }
+      };
       const refused = (reason: string) => {
         if (taken) return;
-        recordSendRefused(id, row.id, reason);
-        failConversationMessage(row.id, reason);
-        if (failAgentRequestForMessage(row.id, reason)) {
-          void import('@/lib/coordination/service').then(({ drainAgentCoordination }) => drainAgentCoordination());
-        }
+        settle('say in the chat why its message was not sent', () => recordSendRefused(id, row.id, reason));
+        settle('fail its conversation message', () => failConversationMessage(row.id, reason));
+        settle('fail the agent request it carried', () => {
+          if (!failAgentRequestForMessage(row.id, reason)) return;
+          void import('@/lib/coordination/service')
+            .then(({ drainAgentCoordination }) => drainAgentCoordination())
+            .catch((err) => console.error('[send message] agent coordination did not drain:', err instanceof Error ? err.message : String(err)));
+        });
       };
       void (async () => {
         try {
