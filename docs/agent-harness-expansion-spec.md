@@ -880,8 +880,9 @@ harness binary version
 Defaults:
 
 - Success TTL: 15 minutes
-- Failure TTL: 30 seconds
+- Failure TTL: 30 seconds, also for an empty discovery answered from the bundled list (OpenCode answers a new server's first request with no models)
 - Manual refresh bypasses cache
+- A start whose model is missing from the cached catalog, or whose catalog is empty, refreshes once before it is refused or its default model is replaced (`resolveHarnessSelection`)
 - Provider credential changes invalidate OpenCode cache
 - Binary version changes invalidate that harness cache
 

@@ -229,7 +229,10 @@ export async function getHarnessModels(
 
   try {
     const value = await discoverModels(providerId, context, options);
-    cache.set(context.key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+    // Only a live answer is kept for the full window. The bundled list stands
+    // in when discovery had nothing to say yet, so that is asked again soon.
+    const ttl = value.source === 'provider' ? CACHE_TTL_MS : FAILURE_TTL_MS;
+    cache.set(context.key, { value, expiresAt: Date.now() + ttl });
     return value;
   } catch (error) {
     console.warn(`[agent-models] ${providerId} discovery failed, using config fallback`, error);
@@ -402,6 +405,18 @@ export function migrateLegacyAntigravitySettings(catalog: readonly ModelOption[]
   return settings;
 }
 
+/** Whether a catalog has models, and the requested one among them, before any repair. */
+function catalogOffers(
+  providerId: ProviderId,
+  catalog: readonly ModelOption[],
+  preferred: { model?: string | null; effort?: EffortLevel | null },
+): boolean {
+  if (catalog.length === 0) return false;
+  const requested = preferred.model?.trim();
+  if (!requested || catalog.some((model) => model.id === requested)) return true;
+  return providerId === 'antigravity' && resolveLegacyAntigravityModel(requested, preferred.effort, catalog) !== null;
+}
+
 /** Resolve and validate the explicit tuple used when a server creates a chat. */
 export async function resolveHarnessSelection(
   providerId: ProviderId,
@@ -414,10 +429,16 @@ export async function resolveHarnessSelection(
   options: { cwd?: string; refresh?: boolean; repairInvalidModel?: boolean } = {},
 ): Promise<ExplicitHarnessSelection> {
   assertHarnessEnabled(providerId);
-  const catalog = await getHarnessModelCatalog(providerId, {
+  let catalog = await getHarnessModelCatalog(providerId, {
     cwd: options.cwd,
     refresh: options.refresh,
   });
+  // A cached catalog can predate the model, or have been read while the
+  // harness was still loading. Ask the harness itself once before refusing or
+  // replacing what was asked for.
+  if (!options.refresh && !catalogOffers(providerId, catalog, preferred)) {
+    catalog = await getHarnessModelCatalog(providerId, { cwd: options.cwd, refresh: true });
+  }
   if (catalog.length === 0) {
     throw new HarnessSelectionError(`No models are available for ${providerId}. Connect the harness and refresh its catalog.`, 'unsupported');
   }
