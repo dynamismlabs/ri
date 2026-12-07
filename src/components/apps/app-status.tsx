@@ -20,6 +20,8 @@ import { ageLabel } from '@/lib/harness/rate-limit-display';
 import { versionLabel } from '@/lib/apps/version-label';
 import { trpc, trpcClient } from '@/lib/trpc/client';
 import { AppMark } from './app-mark';
+import { catalogUpdateOffer } from './update-offer';
+import { askCatalogUpdate } from './app-catalog';
 
 type Status = Awaited<ReturnType<typeof trpcClient.appBuilds.status.query>>;
 type Source = Awaited<ReturnType<typeof trpcClient.appBuilds.list.query>>[number];
@@ -214,7 +216,12 @@ export function AppLogsDialog({ sourceId, name, open, onOpenChange }: { sourceId
  * card's menu. One Ri can't use yet goes to its page, where the person allows Ri in it.
  */
 export function YourAppsList({ only, onOpen, onDetails }: { only?: string[]; onOpen: (serverId: string) => void; onDetails: (sourceId: string) => void }) {
-  const sources = useQuery(trpc.appBuilds.list.queryOptions(undefined, { staleTime: 10_000 }));
+  // Read again every few seconds while an install or update runs, so its card shows the new version
+  // when it switches over, even when the person left its page while it ran.
+  const sources = useQuery(trpc.appBuilds.list.queryOptions(undefined, {
+    staleTime: 10_000,
+    refetchInterval: (query) => query.state.data?.some((source) => source.job?.state === 'running') ? 2000 : false,
+  }));
   const apps = useQuery(trpc.personalApps.list.queryOptions(undefined, { staleTime: 10_000 }));
   const catalog = useQuery(trpc.appBuilds.catalog.queryOptions(undefined, { staleTime: 60_000 }));
   const installed = installedApps(sources.data ?? []).filter((source) => !only || only.includes(source.id));
@@ -223,9 +230,9 @@ export function YourAppsList({ only, onOpen, onDetails }: { only?: string[]; onO
     <ul aria-label="Apps Ri installed" className="space-y-2">
       {installed.map((source) => {
         const ri = apps.data?.find((app) => app.id === source.personalAppId)?.ri ?? null;
-        const entry = catalog.data?.apps.find((app) => app.sourceId === source.id);
+        const offer = catalogUpdateOffer(catalog.data?.apps.find((app) => app.sourceId === source.id), source.catalogVersion);
         return <YourAppCard key={source.id} source={source} serverId={ri?.status === 'connected' ? ri.serverId : null}
-          update={entry?.updateAvailable ? { version: entry.version, name: entry.renamedFrom ? entry.name : null } : null} onOpen={onOpen} onDetails={onDetails} />;
+          update={offer ? { label: offer.label, running: source.job?.kind === 'change' && source.job.state === 'running' } : null} onOpen={onOpen} onDetails={onDetails} />;
       })}
     </ul>
   );
@@ -236,7 +243,7 @@ export function installedApps<T extends Pick<Source, 'createdByRi' | 'url' | 'fo
   return sources.filter((source) => source.createdByRi && source.url && source.folder);
 }
 
-function YourAppCard({ source, serverId, update, onOpen, onDetails }: { source: Source; serverId: string | null; update: { version: string; name: string | null } | null; onOpen: (serverId: string) => void; onDetails: (sourceId: string) => void }) {
+function YourAppCard({ source, serverId, update, onOpen, onDetails }: { source: Source; serverId: string | null; update: { label: string; running: boolean } | null; onOpen: (serverId: string) => void; onDetails: (sourceId: string) => void }) {
   const controls = useAppControls(source.id);
   const { data, restarting, restart } = controls;
   const open = () => serverId ? onOpen(serverId) : onDetails(source.id);
@@ -273,13 +280,14 @@ function YourAppCard({ source, serverId, update, onOpen, onDetails }: { source: 
       <div className="pb-3 pl-15 pr-3 pt-0.5 text-muted-foreground">
         <StatusText data={data} restarting={restarting} name={source.name} version={source.catalogVersion} since={false} wrap />
       </div>
+      {/* Starts the update on its page, which says what it brings and shows its steps. */}
       {update && (
         <div className="pb-3 pl-15 pr-3">
           <Button
-            onClick={() => onDetails(source.id)}
+            onClick={() => { if (!update.running) askCatalogUpdate(source.id); onDetails(source.id); }}
             variant="secondary"
             size="xs"
-          ><ArrowUpCircle size={12} aria-hidden />Update to {update.name ? `${update.name} ` : ''}{versionLabel(update.version)}</Button>
+          >{update.running ? <><Loader2 size={12} className="animate-spin" aria-hidden />Updating to {update.label}</> : <><ArrowUpCircle size={12} aria-hidden />Update to {update.label}</>}</Button>
         </div>
       )}
       {(data?.lastError || controls.failure || controls.restarted || data?.problem === 'kit_too_old') && <div className="space-y-1 pb-3 pl-15 pr-3"><StatusNotes controls={controls} compact /></div>}

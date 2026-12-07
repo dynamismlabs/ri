@@ -30,6 +30,10 @@ An app is an ordinary MCP server in its own git repository, so you can read, cha
 
 If an app is already running, on this computer or online, use **Add app** and paste the MCP address it shows, like `http://127.0.0.1:4310/mcp`.
 
+## Update an app
+
+When a recommended app has a new version, its card in your library shows **Update to** with the version. Click it and the app's page shows each step as Ri downloads the new version, checks it and switches over. The version you have keeps running until the new one passes its checks, so a failed check changes nothing. If you changed the app yourself, the builder brings your change and the update together first.
+
 ## Where apps show up
 
 - Apps with their own screens are listed under **Apps** in the rail.

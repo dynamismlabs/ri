@@ -1,7 +1,7 @@
 'use client';
 import { Callout } from '@/components/system/callout';
 
-import { AlertCircle, CheckCircle2, Circle, CircleDashed, Hand, Loader2, MinusCircle, XCircle } from 'lucide-react';
+import { AlertCircle, ArrowUpCircle, CheckCircle2, Circle, CircleDashed, Hand, Loader2, MinusCircle, XCircle } from 'lucide-react';
 import { APP_NAME } from '@/constants/app';
 import { cn } from '@/lib/utils';
 import { progressRows, type ProgressJob, type ProgressRow } from './app-steps';
@@ -20,13 +20,22 @@ function RowIcon({ status }: { status: ProgressRow['status'] }) {
   return <CircleDashed size={16} className="text-muted-foreground/60" aria-label="To come" />;
 }
 
-/** What the page's heading says about the job. */
-export function progressTitle(job: ProgressOutcomeJob | null, name: string, version: string | null, connected: boolean, installed = true): string {
+/** An update the catalog offers, while none is running or just failed. */
+export interface ProgressUpdate {
+  /** The version it runs now, when Ri knows it. */
+  from: string | null;
+  /** What it updates to, as Update to says it. */
+  to: string;
+}
+
+/** What the page's heading says about the job, or about the update on offer when there's no job to show. */
+export function progressTitle(job: ProgressOutcomeJob | null, name: string, version: string | null, connected: boolean, installed = true, update: ProgressUpdate | null = null): string {
   const at = version ? ` ${version}` : '';
-  if (!job) return !installed ? name : connected ? `${name} is ready` : `${name} is installed`;
+  if (!job) return !installed ? name : update ? `${name} has an update` : connected ? `${name} is ready` : `${name} is installed`;
   if (job.kind === 'change') {
     if (job.state === 'running') return `Updating ${name}${version ? ` to ${version}` : ''}`;
-    return job.state === 'done' ? `${name} is up to date` : `${name} wasn’t updated`;
+    if (job.state === 'failed') return `${name} wasn’t updated`;
+    return job.result?.outcome === 'unchanged' ? `${name} is up to date` : `${name} is updated`;
   }
   if (job.state === 'running') return `Installing ${name}${at}`;
   if (job.state === 'failed') return `${name} didn’t install`;
@@ -40,9 +49,10 @@ export function progressTitle(job: ProgressOutcomeJob | null, name: string, vers
  * isn't the main view here.
  */
 export function AppProgress({
-  name, version, description, job, installed, connected, computer, actions,
+  name, version, description, job, installed, connected, computer, actions, update = null,
 }: {
   name: string;
+  /** The version it runs, or the one it's installing or updating to while that runs. */
   version: string | null;
   description?: string | null;
   job: ProgressOutcomeJob | null;
@@ -50,28 +60,41 @@ export function AppProgress({
   installed: boolean;
   connected: boolean;
   computer: string | null;
-  /** What to do next, under the outcome: Allow, Open app, Ask the builder. */
+  /** What to do next, under the outcome: Update, Allow, Open app, Ask the builder. */
   actions?: React.ReactNode;
+  /** The update the catalog offers. The page leads with it when there's no job to show. */
+  update?: ProgressUpdate | null;
 }) {
   const rows = job ? progressRows(job, name, connected) : [];
   const where = computer ? ` on ${computer}` : '';
   const ready = { tone: 'done', text: `${name}${version ? ` ${version}` : ''} is running${where}, and ${APP_NAME} can use it.` };
   const waiting = { tone: 'waiting', text: `${name} is running${where}. Allow ${APP_NAME} in it to finish connecting.` };
+  // What runs now and what the update brings, so the page never reads as already on the new version.
+  const offer = update && {
+    tone: 'update',
+    text: `${update.to} is available. You have ${update.from ?? 'an earlier version'}${where ? `, running${where}` : ''}. ${APP_NAME} checks the update before it switches over, and if a check fails, ${update.from ?? 'the version you have'} keeps running.`,
+  };
   // No install or update to show (the server restarted since): where it stands now.
-  const outcome = !job ? (!installed ? { tone: 'muted', text: `${name} isn’t installed yet.` } : connected ? ready : waiting)
-    : job.state === 'running' ? { tone: 'muted', text: 'This takes a few minutes. It keeps going if you leave this page.' }
+  const outcome = !job ? (!installed ? { tone: 'muted', text: `${name} isn’t installed yet.` } : offer ?? (connected ? ready : waiting))
+    : job.state === 'running' ? {
+      tone: 'muted',
+      text: `This takes a few minutes. It keeps going if you leave this page${job.kind === 'change' ? `, and the ${name} you have keeps running until the new version passes its checks` : ''}.`,
+    }
     : job.state === 'failed' ? {
       tone: 'error',
       text: `${job.kind === 'change' ? `Nothing changed: the ${name} you had is still running. ` : ''}${job.result?.message || job.error || 'It stopped before it finished.'}`,
     }
-    : job.kind === 'change' ? { tone: 'done', text: job.result?.outcome === 'unchanged' ? `${name} already had this version.` : `${name} is now on ${version ?? 'the new version'}.` }
+    : job.kind === 'change' ? {
+      tone: 'done',
+      text: job.result?.outcome === 'unchanged' ? `${name} already had this version.` : `Done. ${name}${version ? ` ${version}` : ''} is running${where}${connected ? `, and ${APP_NAME} can use it` : ''}.`,
+    }
     : connected ? ready : waiting;
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-5 py-8 sm:px-8">
       <div className="mx-auto max-w-xl space-y-6">
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold leading-tight">{progressTitle(job, name, version, connected, installed)}</h2>
+          <h2 className="text-lg font-semibold leading-tight">{progressTitle(job, name, version, connected, installed, update)}</h2>
           {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
         {rows.length > 0 && (
@@ -95,6 +118,7 @@ export function AppProgress({
               {outcome.tone === 'error' ? <AlertCircle size={15} className="mt-0.5 shrink-0 text-destructive" />
                 : outcome.tone === 'done' ? <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 : outcome.tone === 'waiting' ? <Hand size={15} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                : outcome.tone === 'update' ? <ArrowUpCircle size={15} className="mt-0.5 shrink-0 text-foreground" />
                 : <Circle size={15} className="mt-0.5 shrink-0 text-muted-foreground" />}
               <span className={outcome.tone === 'muted' ? 'text-muted-foreground' : undefined}>{outcome.text}</span>
             </p>
