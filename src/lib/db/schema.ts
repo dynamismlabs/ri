@@ -3548,6 +3548,8 @@ export const notificationDeliveries = sqliteTable(
     uniqueIndex('uniq_notification_deliveries_dedupe_channel').on(table.dedupeKey, table.channelId), // idempotency
     index('idx_notification_deliveries_user_status').on(table.userId, table.status),
     index('idx_notification_deliveries_next_attempt').on(table.status, table.nextAttemptAt), // future worker
+    index('idx_notification_deliveries_channel_pending').on(table.channelId, table.status, table.createdAt, table.id),
+    index('idx_notification_deliveries_channel_history').on(table.channelId, table.createdAt),
   ],
 );
 

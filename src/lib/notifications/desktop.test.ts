@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { desktopNotificationPath } from './desktop-contract';
+import { DESKTOP_NOTIFICATION_AGE_MS, desktopNotificationPath } from './desktop-contract';
 import type { NotificationEvent } from './types';
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-desktop-notifications-test-'));
@@ -73,6 +73,33 @@ describe('durable native delivery', () => {
     queries.updateNotificationChannel(id, { enabled: false });
     expect(queries.claimDesktopNotificationDelivery(id, 'local', since())).toBeUndefined();
     expect(() => queries.enableDesktopNotificationChannel(id, 'other', [])).toThrow('another channel');
+  });
+  it('claims only the newest five recent alerts after reconnecting and keeps older OS history', async () => {
+    queries.enableDesktopNotificationChannel(id, 'local', ['execution.finished']);
+    const { getRawDb } = await import('@/lib/db');
+    const raw = getRawDb();
+    raw.transaction(() => {
+      for (let i = 0; i < 200; i++) queries.upsertDelivery({ channelId: id, userId: 'local', dedupeKey: `burst-${i}`,
+        eventType: 'execution.finished', event: event(`burst-${i}`), createdAt: new Date(Date.now() - 60_000 - (200 - i) * 1000).toISOString() });
+      queries.upsertDelivery({ channelId: id, userId: 'local', dedupeKey: 'expired', eventType: 'execution.finished', event: event('expired'),
+        createdAt: new Date(Date.now() - DESKTOP_NOTIFICATION_AGE_MS - 60_000).toISOString() });
+      queries.upsertDelivery({ channelId: id, userId: 'local', dedupeKey: 'shown-earlier', eventType: 'execution.finished', event: event('shown-earlier'),
+        createdAt: new Date(Date.now() - 3_600_000).toISOString() });
+      const previous = queries.getDelivery('shown-earlier', id)!;
+      queries.markDeliverySent(previous.id, { providerMessageId: 'ack:earlier', rendered: { title: 'Earlier', body: '', url: '/?session=earlier' } });
+    })();
+    const claimed: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const { claim } = await (await route.POST(request({ action: 'claim' }))).json();
+      if (!claim) break;
+      claimed.push(claim.id);
+      expect(await (await route.POST(request({ action: 'ack', id: claim.id, receipt: claim.receipt, status: 'sent' }))).json()).toEqual({ acknowledged: true });
+    }
+    expect(claimed).toHaveLength(5);
+    expect(claimed.map(claimId => (raw.prepare('SELECT dedupe_key FROM notification_deliveries WHERE id = ?').get(claimId) as { dedupe_key: string }).dedupe_key))
+      .toEqual(['burst-195', 'burst-196', 'burst-197', 'burst-198', 'burst-199']);
+    expect(queries.getDelivery('expired', id)).toMatchObject({ status: 'skipped', attempts: 0 });
+    expect((await (await route.GET(request()).json()).history).some((row: { url: string }) => row.url === '/?session=earlier')).toBe(true);
   });
 });
 

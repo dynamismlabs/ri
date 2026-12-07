@@ -5,7 +5,8 @@
  * once, and a channel turned off afterwards stays off.
  */
 import type { NotificationEventType } from './events';
-import { listNotificationChannels, updateNotificationChannel } from '@/lib/db/queries';
+import { getDevice, listNotificationChannels, updateNotificationChannel } from '@/lib/db/queries';
+import { deviceDesktopNotificationChannelId, isDesktopNotificationChannel } from './desktop-contract';
 
 const ADDED_AT: Array<[NotificationEventType, string]> = [
   ['agent.message', '2026-11-03T23:00:00.000Z'],
@@ -18,5 +19,17 @@ export function backfillNewEvents(): void {
     // One pass per channel: adding the first would update it past the second.
     const missing = ADDED_AT.filter(([event, addedAt]) => channel.updatedAt < addedAt && !events.includes(event));
     if (missing.length > 0) updateNotificationChannel(channel.id, { events: [...events, ...missing.map(([event]) => event)] });
+  }
+}
+
+/** Repair destinations left enabled by older device removal. Only the small
+ * channel list and indexed device lookups are read. Once disabled, a channel
+ * needs no further repair and its delivery history stays intact. */
+export function disableRemovedDeviceChannels(): void {
+  const prefix = deviceDesktopNotificationChannelId('');
+  for (const channel of listNotificationChannels({ enabled: true })) {
+    if (!isDesktopNotificationChannel(channel) || !channel.id.startsWith(prefix)) continue;
+    const device = getDevice(channel.id.slice(prefix.length));
+    if (!device || device.status === 'revoked') updateNotificationChannel(channel.id, { enabled: false });
   }
 }
