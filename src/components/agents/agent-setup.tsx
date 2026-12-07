@@ -464,7 +464,7 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
                   label="Worktree root"
                   description={
                     personalTools
-                      ? `Where ${homeName} puts this agent's worktrees. Empty uses ${homeName}'s worktrees folder, set in Settings under This computer. Other devices always use their own.`
+                      ? `Where ${homeName} puts this agent's worktrees. Empty uses the worktrees folder in Settings, under This computer, on the computer that runs ${homeName}. Other devices always use their own.`
                       : "Where this team's server puts this agent's worktrees. Empty uses its Ri folder."
                   }
                 />

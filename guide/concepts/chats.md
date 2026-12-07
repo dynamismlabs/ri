@@ -21,10 +21,12 @@ If a chat mentions `#123`, `PR 123`, `pr #123` or a GitHub PR link, Ri checks wh
 
 A worktree is a full copy of the project, and installing and building in it adds more, so worktrees can take a lot of space. Ri keeps them in its own folder unless you choose another.
 
-- **For every agent on this computer:** set **Worktrees folder** in **Settings**, under **This computer**. A fast external drive works well. Each agent gets its own folder inside it.
+- **For every agent:** on the computer that runs your Ri, set **Worktrees folder** in **Settings**, under **This computer**. A fast external drive works well. Each agent gets its own folder inside it.
 - **For one agent:** set **Worktree root** in the agent's **Setup**, under **Git**. It comes before the folder in Settings.
 
-Chats that already have a worktree keep it where it is. If the folder is on a drive that isn't connected, new chats won't start and say why. Connect the drive or choose another folder.
+Chats that already have a worktree keep it where it is. Your other devices keep their chats' worktrees in Ri's own folder on that device.
+
+If the worktrees folder is on a drive that isn't connected, new chats won't start, and they say why. Connect the drive or choose another folder. If the folder was removed, press **Save** in Settings and Ri makes it again.
 
 ## Work in parallel
 

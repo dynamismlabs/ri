@@ -408,6 +408,9 @@ export async function createWorktreeForSession(args: {
   if (!requestedBase) {
     throw new Error(`Workspace ${ws.slug} has no baseBranch`);
   }
+  // Where it goes first: a worktrees folder on a drive that isn't connected
+  // fails now, not after waiting on the remote.
+  const root = await worktreeRootForAgent(ws);
   // Refresh from the remote before rooting the worktree, so a new execution
   // starts at the latest upstream commit however stale the local clone is.
   //
@@ -433,7 +436,6 @@ export async function createWorktreeForSession(args: {
     }
   }
   const lib = await loadLib();
-  const root = worktreeRootForAgent(ws);
   // Worktree leaf is `<workspace-slug>-<6hex>` so the dirname carries
   // context in IDE tabs / Finder where you only see the leaf. The 6 hex
   // chars come from the UUIDv7's random portion (not the timestamp
@@ -446,7 +448,7 @@ export async function createWorktreeForSession(args: {
   for (let attempt = 1; attempt <= 5; attempt++) {
     const branch = attempt === 1 ? baseBranchName : `${baseBranchName}-${attempt}`;
     const worktreeLeaf = attempt === 1 ? worktreeLeafBase : `${worktreeLeafBase}-${attempt}`;
-    const worktreePath = path.join(root, worktreeLeaf);
+    const worktreePath = path.join(/* turbopackIgnore: true */ root, worktreeLeaf);
     if (existsSync(worktreePath)) continue;
     try {
       const handle = await lib.workspace.create({

@@ -75,6 +75,7 @@ import { executionStartPolicy, executionLifecyclePolicy, verifyLaunchReplay } fr
 import { closeExecutionAdmission } from './lifecycle-admission';
 import { admitChange } from '@/lib/transfer/moving';
 import { assertSupportedPermissionMode } from '@/lib/executor/permission-map';
+import { WorktreesFolderError } from '@/lib/workspaces/worktrees-folder';
 
 const execFileAsync = promisify(execFile);
 
@@ -544,7 +545,8 @@ async function provisionOnce(args: ProvisionArgs): Promise<void> {
       void runBackgroundProvisioning(executionId, ws, worktree.path, worktree.branch);
     }
   } catch (err) {
-    const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    // A worktrees folder's message is written for the person, so it shows as it is.
+    const msg = err instanceof WorktreesFolderError ? err.message : err instanceof Error ? `${err.name}: ${err.message}` : String(err);
     console.error(`[dispatch] worktree provisioning failed for execution ${executionId}:`, msg);
     recordExecutionSetupError(executionId, msg);
   }

@@ -19,7 +19,7 @@ Your tasks, notes, chats and files live in one folder on the computer that runs 
 | `.config` | This computer's keys and private settings. Never share it or copy it to another computer. |
 | `.work` | Scratch space and logs. Safe to lose. |
 
-Agents' own folders, like your code repos, live wherever you put them, not in your Home. Chats' worktrees go in `.work` unless you choose another folder in **Settings**, under **This computer**. See [Where worktrees live](/docs/concepts/chats).
+Agents' own folders, like your code repos, live wherever you put them, not in your Home. Chats' worktrees go in `.work` unless you choose another folder in **Settings**, under **This computer**. See [Where worktrees live](/docs/concepts/chats#where-worktrees-live).
 
 ## What leaves your computer
 

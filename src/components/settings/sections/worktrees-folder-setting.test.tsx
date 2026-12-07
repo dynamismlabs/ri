@@ -49,7 +49,7 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  fixtures.settings = { folder: OWN, defaultFolder: OWN, chosen: false, available: true };
+  fixtures.settings = { folder: OWN, defaultFolder: OWN, chosen: false, available: true, problem: null };
   fixtures.set.mockReset();
   fixtures.success.mockReset();
   fixtures.field = null;
@@ -93,7 +93,7 @@ describe('Worktrees folder setting', () => {
   });
 
   it('saves a folder that was typed', async () => {
-    fixtures.set.mockResolvedValue({ folder: DRIVE, defaultFolder: OWN, chosen: true, available: true });
+    fixtures.set.mockResolvedValue({ folder: DRIVE, defaultFolder: OWN, chosen: true, available: true, problem: null });
     await mount();
     await type(DRIVE);
     expect(button('Save')?.disabled).toBe(false);
@@ -111,18 +111,43 @@ describe('Worktrees folder setting', () => {
     await submit();
     expect(container.querySelector('output')?.getAttribute('data-error')).toContain('connect the drive');
     expect(fixtures.success).not.toHaveBeenCalled();
+    // Typing again clears it.
+    await type('/Volumes/Other/worktrees');
+    expect(container.querySelector('output')?.getAttribute('data-error')).toBe('');
   });
 
-  it('warns when the chosen folder is not there', async () => {
-    fixtures.settings = { folder: DRIVE, defaultFolder: OWN, chosen: true, available: false };
+  it('warns when the chosen folder is not there, and Save makes it again', async () => {
+    fixtures.settings = { folder: DRIVE, defaultFolder: OWN, chosen: true, available: false, problem: 'missing' };
+    fixtures.set.mockResolvedValue({ folder: DRIVE, defaultFolder: OWN, chosen: true, available: true, problem: null });
     await mount();
     expect(fixtures.field?.value).toBe(DRIVE);
-    expect(container.querySelector('output')?.getAttribute('data-error')).toContain("New chats won't start until you connect its drive");
+    expect(container.querySelector('output')?.getAttribute('data-error')).toContain('Connect its drive, or press Save to make it again');
+    // The same folder can be saved again, since that makes it.
+    expect(button('Save')?.disabled).toBe(false);
+    await submit();
+    expect(fixtures.set).toHaveBeenCalledWith({ folder: DRIVE });
+    expect(container.querySelector('output')?.getAttribute('data-error')).toBe('');
+    expect(button('Save')?.disabled).toBe(true);
+  });
+
+  it("says when the folder's drive isn't responding", async () => {
+    fixtures.settings = { folder: DRIVE, defaultFolder: OWN, chosen: true, available: false, problem: 'unresponsive' };
+    await mount();
+    expect(container.querySelector('output')?.getAttribute('data-error')).toContain("drive isn't responding");
+  });
+
+  it('keeps what is being typed when the settings refresh with the same folder', async () => {
+    fixtures.settings = { folder: DRIVE, defaultFolder: OWN, chosen: true, available: true, problem: null };
+    await mount();
+    await type('/Volumes/Fast/wt');
+    await act(async () => client.setQueryData(['worktrees-folder'], { ...fixtures.settings, available: false, problem: 'missing' }));
+    await flush();
+    expect(fixtures.field?.value).toBe('/Volumes/Fast/wt');
   });
 
   it("goes back to Ri's own folder", async () => {
-    fixtures.settings = { folder: DRIVE, defaultFolder: OWN, chosen: true, available: true };
-    fixtures.set.mockResolvedValue({ folder: OWN, defaultFolder: OWN, chosen: false, available: true });
+    fixtures.settings = { folder: DRIVE, defaultFolder: OWN, chosen: true, available: true, problem: null };
+    fixtures.set.mockResolvedValue({ folder: OWN, defaultFolder: OWN, chosen: false, available: true, problem: null });
     await mount();
     await act(async () => button("Use Ri's own folder")!.click());
     await flush();

@@ -4,14 +4,14 @@ import { z as rpcZ } from 'zod/v4';
  * Moving work between devices (docs/homes-spec.md §8.2, P4.2): the
  * execution's latest move, and starting one. The destination is any of the
  * person's devices that can take it, named from any screen: "Move to
- * MacBook" (docs/homes-model.md). Whether it can is `startTransfer`'s to say:
+ * MacBook" (docs/homes-model.md). Whether it can is `startTransferWhenReady`'s to say:
  * set up there, connected, and able to run the agent's harness.
  */
 
 import { actorFromRequest } from '@/lib/auth/actor';
 import { getRequestKey } from '@/lib/auth/request-key';
 import { getChatSessionWithExecution, latestTransfer } from '@/lib/db/queries';
-import { startTransfer, TransferError, viewOf } from '@/lib/transfer/continue';
+import { startTransferWhenReady, TransferError, viewOf } from '@/lib/transfer/continue';
 
 export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, _request: OperationContext) {
   const { id } = rpcInput.params;
@@ -30,7 +30,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
   const includeUntracked = Array.isArray(body.includeUntracked) ? body.includeUntracked.filter((f): f is string => typeof f === 'string') : [];
   const key = getRequestKey(request.headers);
   try {
-    const transfer = startTransfer({
+    const transfer = await startTransferWhenReady({
       chatSessionId: id,
       toDeviceId: body.toDeviceId,
       includeUntracked,
