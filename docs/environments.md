@@ -46,7 +46,12 @@ deleted after a route moves.
 
 ### Backups
 
-`~/ri` is backed up every night at 03:30 into `~/ri-backups/daily`, keeping the newest 7.
+Every Home now backs itself up each night at 03:30 (docs/backups.md, `ri backup status`). With no
+place chosen, `~/ri`'s go to `~/ri-backups`, beside the launchd job's `daily` folder below. Once a
+release with built-in backups runs `~/ri`, choose a place off the Mini (`ri backup place`) and stop
+the launchd job (`pnpm backup uninstall`), or the Mini makes two backups a night.
+
+Before that, `~/ri` was backed up every night at 03:30 into `~/ri-backups/daily`, keeping the newest 7.
 
 ```sh
 pnpm backup              # back up now

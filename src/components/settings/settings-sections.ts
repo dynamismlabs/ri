@@ -12,10 +12,12 @@ import {
   Laptop,
   Globe,
   Chrome,
+  ListChecks,
   Download,
   FileInput,
   HeartPulse,
   Users,
+  DatabaseBackup,
   type LucideIcon,
 } from 'lucide-react';
 import { APP_NAME } from '@/constants/app';
@@ -29,6 +31,7 @@ import { APP_NAME } from '@/constants/app';
  * old "every sheet titled something slightly different" drift from coming back.
  */
 export type SectionId =
+  | 'get-started'
   | 'profile'
   | 'general'
   | 'heartbeat'
@@ -43,6 +46,7 @@ export type SectionId =
   | 'teams'
   | 'imports'
   | 'remote-preview'
+  | 'backups'
   | 'updates'
   | 'this-computer';
 
@@ -162,18 +166,41 @@ export const SECTIONS: readonly SettingsSectionDef[] = [
     title: 'Remote Preview',
     description: 'How execution previews open on your phone and other devices.',
   },
+  {
+    // Nightly backups and where they go (docs/backups.md).
+    id: 'backups',
+    label: 'Backups',
+    icon: DatabaseBackup,
+    title: 'Backups',
+    description: `${APP_NAME} saves a copy of everything every night. Send it somewhere other than this computer so a dead disk doesn't take your Home with it.`,
+  },
   { id: 'updates', label: 'Updates', icon: Download, title: 'Updates', description: 'How Ri keeps itself up to date.' },
   { id: 'this-computer', label: 'This computer', icon: Laptop, title: 'This computer', description: 'Local agents, desktop preferences, startup, and updates for this computer.' },
 ];
 
 export const DEFAULT_SECTION: SectionId = 'profile';
 
+/**
+ * The "Get started" section is conditional (only shown while setup is
+ * incomplete) and rendered specially in the nav, so it lives outside SECTIONS.
+ * It still needs a def for the modal header + deep-link validation.
+ */
+export const GET_STARTED_SECTION: SettingsSectionDef = {
+  id: 'get-started',
+  label: 'Get started',
+  icon: ListChecks,
+  title: 'Get started',
+  description: `A few quick steps to get the most out of ${APP_NAME}.`,
+};
+
+const ALL_SECTIONS: readonly SettingsSectionDef[] = [GET_STARTED_SECTION, ...SECTIONS];
+
 export function getSection(id: SectionId): SettingsSectionDef {
-  return SECTIONS.find((s) => s.id === id) ?? SECTIONS[0];
+  return ALL_SECTIONS.find((s) => s.id === id) ?? SECTIONS[0];
 }
 
 export function isSectionId(value: string | null | undefined): value is SectionId {
-  return !!value && SECTIONS.some((s) => s.id === value);
+  return !!value && ALL_SECTIONS.some((s) => s.id === value);
 }
 
 /**
@@ -181,12 +208,7 @@ export function isSectionId(value: string | null | undefined): value is SectionI
  * Keys are values from saved links, so they keep their old spelling through
  * any rename (docs/integrations-naming.md).
  */
-const SECTION_ALIASES: Readonly<Record<string, SectionId>> = {
-  connectors: 'plugins',
-  // Settings had a Get started checklist until 2026-11-18. First run is the
-  // main chat's conversation, and Rye offers the extras when they'd help.
-  'get-started': 'profile',
-};
+const SECTION_ALIASES: Readonly<Record<string, SectionId>> = { connectors: 'plugins' };
 
 /** The section a `?settings=` value names, following renamed ids. */
 export function sectionFromParam(value: string | null | undefined): SectionId | null {

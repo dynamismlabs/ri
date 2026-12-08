@@ -89,6 +89,26 @@ Changes data.
 ri agent attach_execution_to_task <execution_id> <task_id>
 ```
 
+## backup_now
+
+Start a backup of this Home now, in the background. Returns at once: read backup_status for how it went. Safe to repeat, since a backup already running is left to finish.
+
+Changes data.
+
+```sh
+ri agent backup_now
+```
+
+## backup_status
+
+How this Home's nightly backups are going: where they go (and whether that's only this computer), the last attempt and any error, the last success, when the next one runs, and the backups kept there with their checks. Use it before answering whether backups work. The person changes where they go in Settings, Backups.
+
+Reads only.
+
+```sh
+ri agent backup_status
+```
+
 ## begin_stream_sweep
 
 Open a triage sweep: returns your full instructions, the pending captures with combine/merge candidates, the user’s recent corrections, and the autonomy config. Call this FIRST when triaging the stream. Conflict means another sweep is already running (stop quietly). Finish with finish_stream_sweep.

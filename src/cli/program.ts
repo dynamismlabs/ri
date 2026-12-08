@@ -23,6 +23,7 @@ import { onboardCommand } from './commands/onboard';
 import { registerVoiceCommand } from './commands/voice';
 import { registerSnapshotCommand } from './commands/snapshot';
 import { registerCommitCommand } from './commands/commit';
+import { registerBackupCommand } from './commands/backup';
 import { registerExportCommand } from './commands/export';
 import { registerAgentCommand } from './commands/agent';
 import { registerSkillsCommand } from './commands/skills';
@@ -168,6 +169,7 @@ export function buildProgram(): Command {
   registerAcpCommand(program);
   registerSnapshotCommand(program);
   registerCommitCommand(program);
+  registerBackupCommand(program);
   registerExportCommand(program);
   registerAgentCommand(program);
   registerSkillsCommand(program);

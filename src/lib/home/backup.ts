@@ -28,10 +28,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import { codecFor, decompressFile, parseRecoveryKey, recoveryKeyId, unlockSecrets } from '@/lib/backups/pack';
 import { copySourceDatabase } from './source-db';
 
 export const BACKUP_MANIFEST = 'manifest.json';
+/** A backup as `createHomeBackup` writes it: every file as it was. */
 export const BACKUP_FORMAT_VERSION = 1;
+/** A backup packed for its place (`src/lib/backups/run.ts`): the database compressed, the secrets locked. */
+export const PACKED_BACKUP_FORMAT_VERSION = 2;
 
 /** Top-level content copied as-is when present. */
 const CONTENT_DIRS = ['attachments', '.archive', 'skills', 'skill-drafts'] as const;
@@ -51,9 +55,11 @@ const CONTENT_FILES = [
  * which must never travel, or a restored copy would take itself for the
  * original host), a worker's key for its home (`worker.json`), the agent
  * browser's profiles (logins), local TLS material, CLI editor preference,
- * and integration lock files.
+ * integration lock files, and where this computer sends backups with the
+ * recovery key that locks them (`backups`), which must never be inside what
+ * it locks.
  */
-const CONFIG_MACHINE_LOCAL = new Set(['browser', 'tls', 'cli-config.json', 'machine.json', 'worker.json']);
+const CONFIG_MACHINE_LOCAL = new Set(['backups', 'browser', 'tls', 'cli-config.json', 'machine.json', 'worker.json']);
 const CONFIG_SKIPPED_NAMES = new Set(['locks']);
 
 /** Why a known top-level entry is not in the backup. */
@@ -96,8 +102,37 @@ export interface BackupManifest {
     rowCounts: Record<string, number>;
     quickCheck: string;
   };
+  /**
+   * Every file as it was in the Home. In a packed backup, the database and
+   * the secrets are stored as `packed` says, and these entries are what
+   * unpacking them must give back.
+   */
   files: BackupFileEntry[];
   skipped: { entry: string; reason: string }[];
+  /** Format 2 only. */
+  packed?: {
+    database: { file: string; size: number; sha256: string };
+    /** Absent when the Home had no secrets to lock. */
+    secrets?: { file: string; size: number; sha256: string; keyId: string };
+  };
+}
+
+export const SECRETS_PREFIX = '.config/';
+
+/** True for a file the manifest lists that a packed backup stores inside one of its packed files. */
+export function isPackedEntry(manifest: BackupManifest, rel: string): boolean {
+  if (!manifest.packed) return false;
+  if (rel === 'data.db') return true;
+  return !!manifest.packed.secrets && rel.startsWith(SECRETS_PREFIX);
+}
+
+/** A database the nightly script compressed beside a format-1 manifest (`daily-backup.ts`). */
+function compressedDatabase(dir: string): string | null {
+  for (const ext of ['.zst', '.gz']) {
+    const file = path.join(dir, `data.db${ext}`);
+    if (fs.existsSync(file)) return file;
+  }
+  return null;
 }
 
 function sha256File(file: string): string {
@@ -200,7 +235,9 @@ export async function createHomeBackup(opts: CreateBackupOptions): Promise<Backu
   const outDir = path.resolve(opts.outDir);
   const dbPath = path.join(root, 'data.db');
   if (!fs.existsSync(dbPath)) throw new Error(`No database at ${dbPath}. Is ${root} a Ri home?`);
-  if (outDir === root || outDir.startsWith(root + path.sep)) {
+  // The work folder is never backed up, so staging a backup there is safe.
+  const work = path.join(root, '.work');
+  if ((outDir === root || outDir.startsWith(root + path.sep)) && !outDir.startsWith(work + path.sep)) {
     throw new Error('Write the backup outside the root being backed up.');
   }
   if (fs.existsSync(outDir) && fs.readdirSync(outDir).length > 0) {
@@ -277,8 +314,11 @@ export function readBackupManifest(dir: string): BackupManifest {
   const file = path.join(dir, BACKUP_MANIFEST);
   if (!fs.existsSync(file)) throw new Error(`No ${BACKUP_MANIFEST} in ${dir}.`);
   const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as BackupManifest;
-  if (manifest.format !== BACKUP_FORMAT_VERSION) {
-    throw new Error(`Unsupported backup format ${manifest.format} (expected ${BACKUP_FORMAT_VERSION}).`);
+  if (manifest.format !== BACKUP_FORMAT_VERSION && manifest.format !== PACKED_BACKUP_FORMAT_VERSION) {
+    throw new Error(`Unsupported backup format ${manifest.format} (expected ${BACKUP_FORMAT_VERSION} or ${PACKED_BACKUP_FORMAT_VERSION}). Update Ri, then try again.`);
+  }
+  if (manifest.format === PACKED_BACKUP_FORMAT_VERSION && !manifest.packed) {
+    throw new Error(`${dir} says it is packed but doesn't say how.`);
   }
   return manifest;
 }
@@ -295,7 +335,14 @@ export interface VerifyResult {
  */
 export function verifyFilesAgainstManifest(dir: string, manifest: BackupManifest): VerifyResult {
   const problems: string[] = [];
-  for (const f of manifest.files) {
+  const legacyCompressed = !manifest.packed && !fs.existsSync(path.join(dir, 'data.db')) ? compressedDatabase(dir) : null;
+  const packedFiles = manifest.packed
+    ? [manifest.packed.database, ...(manifest.packed.secrets ? [manifest.packed.secrets] : [])].map((p) => ({ path: p.file, size: p.size, sha256: p.sha256 }))
+    : [];
+  const listed = [...manifest.files.filter((f) => !isPackedEntry(manifest, f.path)), ...packedFiles];
+  for (const f of listed) {
+    // The nightly script's compressed database is checked as it's unpacked.
+    if (legacyCompressed && f.path === 'data.db') continue;
     const p = path.join(dir, ...f.path.split('/'));
     if (!fs.existsSync(p)) {
       problems.push(`missing ${f.path}`);
@@ -329,14 +376,26 @@ export interface RestoreOptions {
   backupDir: string;
   /** Target root. It must not contain a database yet. */
   root: string;
+  /** Opens a packed backup's secrets. Without it they're left out, and everything else restores. */
+  recoveryKey?: string;
 }
+
+export interface RestoreResult {
+  manifest: BackupManifest;
+  /** True when the backup had locked secrets and no key opened them. */
+  secretsLeftOut: boolean;
+}
+
+export class RecoveryKeyError extends Error {}
 
 /**
  * Restore a verified backup into `root`, then verify the restored files the
  * same way. Refuses a root that already has a database, so a restore never
- * overwrites a home.
+ * overwrites a home. A packed backup's database is decompressed and checked
+ * against the checksum taken before it was packed, and its secrets are
+ * unlocked with the recovery key, or left out when there's no key.
  */
-export function restoreHomeBackup(opts: RestoreOptions): BackupManifest {
+export async function restoreHomeBackup(opts: RestoreOptions): Promise<RestoreResult> {
   const backupDir = path.resolve(opts.backupDir);
   const root = path.resolve(opts.root);
   const manifest = readBackupManifest(backupDir);
@@ -347,17 +406,44 @@ export function restoreHomeBackup(opts: RestoreOptions): BackupManifest {
   if (fs.existsSync(path.join(root, 'data.db'))) {
     throw new Error(`${root} already has a database. Restore only into a new root.`);
   }
-  mkdirPrivate(root);
-  for (const f of manifest.files) {
-    const src = path.join(backupDir, ...f.path.split('/'));
-    const dest = path.join(root, ...f.path.split('/'));
-    mkdirPrivate(path.dirname(dest));
-    fs.copyFileSync(src, dest);
-    fs.chmodSync(dest, 0o600);
+
+  // Unlock first, so a wrong key stops the restore before it writes anything.
+  const lockedSecrets = manifest.packed?.secrets;
+  let secrets: Map<string, Buffer> | null = null;
+  if (lockedSecrets && opts.recoveryKey) {
+    const key = parseRecoveryKey(opts.recoveryKey);
+    if (!key) throw new RecoveryKeyError("That isn't a recovery key. It's 13 groups of 4 letters and numbers.");
+    if (recoveryKeyId(key) !== lockedSecrets.keyId) {
+      throw new RecoveryKeyError("That recovery key belongs to different backups. Find the key that was showing in Settings, Backups when this backup was made.");
+    }
+    const files = unlockSecrets(fs.readFileSync(path.join(backupDir, lockedSecrets.file)), key);
+    secrets = new Map(files.map((f) => [f.path, f.data]));
   }
-  const after = verifyFilesAgainstManifest(root, manifest);
+  const secretsLeftOut = !!lockedSecrets && !secrets;
+
+  mkdirPrivate(root);
+  const restored: BackupFileEntry[] = [];
+  for (const f of manifest.files) {
+    const dest = path.join(root, ...f.path.split('/'));
+    if (f.path === 'data.db' && (manifest.packed || compressedDatabase(backupDir))) {
+      const file = manifest.packed ? path.join(backupDir, manifest.packed.database.file) : compressedDatabase(backupDir)!;
+      await decompressFile(file, codecFor(path.extname(file)), dest);
+      fs.chmodSync(dest, 0o600);
+    } else if (isPackedEntry(manifest, f.path)) {
+      const data = secrets?.get(f.path);
+      if (!data) continue;
+      mkdirPrivate(path.dirname(dest));
+      fs.writeFileSync(dest, data, { mode: 0o600 });
+    } else {
+      mkdirPrivate(path.dirname(dest));
+      fs.copyFileSync(path.join(backupDir, ...f.path.split('/')), dest);
+      fs.chmodSync(dest, 0o600);
+    }
+    restored.push(f);
+  }
+  const after = verifyFilesAgainstManifest(root, { ...manifest, packed: undefined, files: restored });
   if (!after.ok) {
     throw new Error(`The restored root does not match the backup:\n  ${after.problems.join('\n  ')}`);
   }
-  return manifest;
+  return { manifest, secretsLeftOut };
 }

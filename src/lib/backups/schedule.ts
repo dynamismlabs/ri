@@ -1,0 +1,188 @@
+/**
+ * When backups run, and what the server does about them (docs/backups.md).
+ *
+ * Every Home backs itself up once a night, at the first 03:30 after its last
+ * attempt. A computer asleep or off at 03:30 backs up when it's next running,
+ * the way launchd and cron's anacron do. A failed attempt tries again six
+ * hours later, or at 03:30 if that comes first, so a drive plugged back in
+ * the morning is backed up the same day.
+ *
+ * The server never runs a backup itself. Its timer starts `ri backup run` as
+ * a separate process (the same launcher Ri's chats use, which pins this
+ * Home), and reads the result from the status file when it next looks. That
+ * keeps the work out of the server's one thread, and a backup running when
+ * the server restarts for an update carries on.
+ */
+
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { getAppRoot, getDbPath, getTestAppRoot, getWorkDir } from '@/lib/config/paths';
+import { ensureSessionCli } from '@/lib/executor/session-cli';
+import { notify, type NotifyDeps } from '@/lib/notifications/notify';
+import { getNotifierUserId } from '@/lib/notifications/user';
+import { untraced } from '@/lib/utils/untraced';
+import { listBackups, type ListedBackup } from './list';
+import {
+  defaultPlace,
+  readBackupSettings,
+  readBackupStatus,
+  readRunning,
+  recordListing,
+  resolvedPlace,
+  updateBackupStatus,
+  type BackupCheckRecord,
+  type BackupRunRecord,
+  type BackupStatus,
+  type RunningMark,
+} from './state';
+
+export const NIGHTLY_HOUR = 3;
+export const NIGHTLY_MINUTE = 30;
+export const RETRY_AFTER_MS = 6 * 3600_000;
+
+/** The first 03:30, local time, after `after`. */
+export function nextNightlySlot(after: Date): Date {
+  const slot = new Date(after);
+  slot.setHours(NIGHTLY_HOUR, NIGHTLY_MINUTE, 0, 0);
+  if (slot.getTime() <= after.getTime()) slot.setDate(slot.getDate() + 1);
+  return slot;
+}
+
+/** When the next backup is due. */
+export function nextBackupAt(status: BackupStatus): Date {
+  const last = status.lastAttempt;
+  if (!last) return nextNightlySlot(new Date(status.firstSeenAt));
+  const slot = nextNightlySlot(new Date(last.startedAt));
+  if (last.ok) return slot;
+  const retry = new Date(new Date(last.finishedAt).getTime() + RETRY_AFTER_MS);
+  return retry < slot ? retry : slot;
+}
+
+/** Off for test homes and when `RI_BACKUPS=off`, so smoke runs and throwaway Homes don't write backups. */
+export function scheduledBackupsEnabled(): boolean {
+  if (process.env.RI_BACKUPS === 'off') return false;
+  return path.resolve(/* turbopackIgnore: true */ getAppRoot()) !== path.resolve(/* turbopackIgnore: true */ getTestAppRoot());
+}
+
+/** Start `ri backup <args>` on its own. False when this server has no CLI to run. */
+export function startBackupProcess(args: string[]): boolean {
+  const cli = ensureSessionCli();
+  if (!cli) return false;
+  const logDir = getWorkDir();
+  fs.mkdirSync(/* turbopackIgnore: true */ logDir, { recursive: true, mode: 0o700 });
+  const logFile = path.join(/* turbopackIgnore: true */ logDir, 'backup.log');
+  // One run's output is enough to explain it.
+  try {
+    if (fs.statSync(/* turbopackIgnore: true */ logFile).size > 1_000_000) fs.rmSync(/* turbopackIgnore: true */ logFile, { force: true });
+  } catch {
+    // Not there yet.
+  }
+  const out = fs.openSync(/* turbopackIgnore: true */ logFile, 'a', 0o600);
+  try {
+    const child = spawn(untraced(cli.launcher), ['backup', ...args], {
+      detached: true,
+      stdio: ['ignore', out, out],
+      // The Windows launcher is a .cmd, which only a shell runs.
+      shell: process.platform === 'win32',
+      windowsHide: true,
+    });
+    child.on('error', (err) => console.warn('[backups] could not start a backup', err));
+    child.unref();
+  } finally {
+    fs.closeSync(out);
+  }
+  return true;
+}
+
+/**
+ * Tell the person once when backups start failing: a notification on the
+ * first failed attempt of a streak, which the next success ends. Kept in the
+ * status file, so it holds across restarts and never repeats.
+ */
+export async function notifyIfFailing(status: BackupStatus, deps: NotifyDeps = {}): Promise<void> {
+  const last = status.lastAttempt;
+  if (!last || last.ok || !status.failingSince || status.notifiedFailingSince === status.failingSince) return;
+  await notify(
+    {
+      type: 'system.backup_failed',
+      userId: getNotifierUserId(),
+      dedupeKey: `system.backup_failed:${status.failingSince}`,
+      title: 'Backup failed',
+      body: `${last.error ?? 'The last backup failed.'} Ri tries again in a few hours. Settings, Backups has the details.`,
+      url: '/?settings=backups',
+    },
+    {},
+    deps,
+  );
+  const failingSince = status.failingSince;
+  updateBackupStatus((s) => ({ ...s, notifiedFailingSince: failingSince }));
+}
+
+/** One look from the server's timer: notify about a failure, start a backup that's due. */
+export async function tickBackups(now: Date = new Date(), deps: NotifyDeps = {}): Promise<'started' | 'idle'> {
+  if (!scheduledBackupsEnabled() || !fs.existsSync(/* turbopackIgnore: true */ getDbPath())) return 'idle';
+  const status = readBackupStatus(now);
+  await notifyIfFailing(status, deps);
+  if (readRunning()) return 'idle';
+  if (now < nextBackupAt(status)) return 'idle';
+  return startBackupProcess(['run', '--scheduled']) ? 'started' : 'idle';
+}
+
+/** The timer the server starts at boot. Looks every ten minutes. */
+export function startBackupTimer(run: (work: () => Promise<unknown>) => Promise<unknown>): () => void {
+  const look = () => void run(() => tickBackups()).catch((err) => console.warn('[backups] check failed', err));
+  const first = setTimeout(look, 60_000);
+  const interval = setInterval(look, 10 * 60_000);
+  first.unref?.();
+  interval.unref?.();
+  return () => {
+    clearTimeout(first);
+    clearInterval(interval);
+  };
+}
+
+export interface BackupOverview {
+  place: string;
+  /** True when backups go to the folder beside the Home, on this computer's own disk. */
+  isDefaultPlace: boolean;
+  placeChosen: boolean;
+  keep: number;
+  after: string | null;
+  running: RunningMark | null;
+  lastAttempt: BackupRunRecord | null;
+  lastSuccess: BackupRunRecord | null;
+  /** When backups have been failing since, while they are. */
+  failingSince: string | null;
+  nextAt: string;
+  backups: (ListedBackup & { check: BackupCheckRecord | null })[];
+  /** False for test homes and `RI_BACKUPS=off`. */
+  enabled: boolean;
+}
+
+/**
+ * Everything Settings and `ri backup status` show. The server reads small
+ * files in the Home only, and shows the backups the last run found. `live`
+ * (the CLI) lists the place itself, and records what it found.
+ */
+export function backupOverview(opts: { live?: boolean } = {}): BackupOverview {
+  const settings = readBackupSettings();
+  const place = resolvedPlace(settings);
+  if (opts.live) recordListing(place, listBackups(place));
+  const status = readBackupStatus();
+  const listed = status.listing && path.resolve(/* turbopackIgnore: true */ status.listing.place) === path.resolve(/* turbopackIgnore: true */ place) ? status.listing.backups : [];
+  return {
+    place,
+    isDefaultPlace: settings.place === null || path.resolve(/* turbopackIgnore: true */ settings.place) === path.resolve(/* turbopackIgnore: true */ defaultPlace()),
+    placeChosen: settings.placeChosen,
+    keep: settings.keep,
+    after: settings.after,
+    running: readRunning(),
+    lastAttempt: status.lastAttempt ?? null,
+    lastSuccess: status.lastSuccess ?? null,
+    failingSince: status.failingSince ?? null,
+    nextAt: nextBackupAt(status).toISOString(),
+    backups: listed.map((b) => ({ ...b, check: status.checks?.[b.name] ?? null })),
+    enabled: scheduledBackupsEnabled(),
+  };
+}

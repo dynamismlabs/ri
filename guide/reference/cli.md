@@ -20,6 +20,7 @@ This page is generated from the code by `pnpm guide:reference`. Edit the code, n
 | `ri acp` | Connect a configured Ri agent to Buzz over ACP stdio |
 | `ri snapshot` | Write a local, dated snapshot (DB + markdown) to `<app-root>/snapshots/` |
 | `ri commit` | Flush the mirror and git-commit the brain dir (init git if needed) |
+| `ri backup` | Back up this Home now, or see and change where its nightly backups go |
 | `ri export` | Force a full sync of the live markdown mirror |
 | `ri agent` | Ri's actions. Typed, auto-generated CLI twin of Ri's MCP. |
 | `ri skills` | Install and manage the skills this app ships for agent sessions |
@@ -318,6 +319,86 @@ Flush the mirror and git-commit the brain dir (init git if needed)
 
 ```sh
 ri commit [options]
+```
+
+## ri backup
+
+Back up this Home now, or see and change where its nightly backups go.
+
+```sh
+ri backup [options] [command]
+```
+
+### ri backup run
+
+Back up now (what the nightly timer runs)
+
+```sh
+ri backup run [options]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--scheduled` | log for the backup log instead of a person |
+
+### ri backup status
+
+Where backups go, how the last one went, and the backups there.
+
+```sh
+ri backup status [options]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--json` | print it as JSON |
+
+### ri backup place
+
+Choose the folder backups go into.
+
+```sh
+ri backup place [options] [folder]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--this-computer` | the folder beside the Home, on this computer (the default) |
+
+### ri backup keep
+
+How many backups to keep (the oldest are removed)
+
+```sh
+ri backup keep [options] <count>
+```
+
+### ri backup after
+
+Run a command after each backup, to send it to cloud storage.
+
+```sh
+ri backup after [options] [command]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--clear` | stop running one |
+
+### ri backup check
+
+Read a backup back and prove it would restore (the newest when no name is given)
+
+```sh
+ri backup check [options] [name]
+```
+
+### ri backup recovery-key
+
+Show the key that opens your backups' Connectors and sign-ins when you restore.
+
+```sh
+ri backup recovery-key [options]
 ```
 
 ## ri export
@@ -729,11 +810,15 @@ ri home export [options] <dir>
 
 ### ri home import
 
-Import an exported home into this folder, to become its home here once claimed.
+Import an exported home or a backup into this folder, to become its home here once claimed.
 
 ```sh
 ri home import [options] <dir>
 ```
+
+| Option | What it does |
+| --- | --- |
+| `--recovery-key <key>` | a backup's recovery key, which restores its Connectors and sign-ins too |
 
 ### ri home retire
 

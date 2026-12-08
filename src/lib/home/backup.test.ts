@@ -175,7 +175,7 @@ describe('restoreHomeBackup', () => {
     const out = path.join(tmp, 'backup');
     await createHomeBackup({ root, outDir: out });
     const target = path.join(tmp, 'restored');
-    restoreHomeBackup({ backupDir: out, root: target });
+    await expect(restoreHomeBackup({ backupDir: out, root: target })).resolves.toMatchObject({ secretsLeftOut: false });
 
     expect(fs.readFileSync(path.join(target, '.config/config.json'), 'utf8')).toMatch(/localToken/);
     expect(mode(path.join(target, 'data.db'))).toBe(0o600);
@@ -188,7 +188,7 @@ describe('restoreHomeBackup', () => {
     seedHome().close();
     const out = path.join(tmp, 'backup');
     await createHomeBackup({ root, outDir: out });
-    expect(() => restoreHomeBackup({ backupDir: out, root })).toThrow(/already has a database/);
+    await expect(restoreHomeBackup({ backupDir: out, root })).rejects.toThrow(/already has a database/);
   });
 
   it('refuses a backup that no longer matches its manifest', async () => {
@@ -196,7 +196,7 @@ describe('restoreHomeBackup', () => {
     const out = path.join(tmp, 'backup');
     await createHomeBackup({ root, outDir: out });
     fs.writeFileSync(path.join(out, 'USER.md'), 'tampered');
-    expect(() => restoreHomeBackup({ backupDir: out, root: path.join(tmp, 'r') })).toThrow(
+    await expect(restoreHomeBackup({ backupDir: out, root: path.join(tmp, 'r') })).rejects.toThrow(
       /does not match its manifest/,
     );
     expect(fs.existsSync(path.join(tmp, 'r'))).toBe(false);

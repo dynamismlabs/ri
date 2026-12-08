@@ -1,0 +1,60 @@
+/**
+ * Backups for chats (docs/backups.md): how they're going, and one now. A
+ * main chat that's asked "are my backups working?" reads `backup_status`
+ * rather than guessing. Where backups go stays a person's choice in Settings,
+ * so there's no action to change it, and the recovery key never leaves
+ * Settings and `ri backup recovery-key`.
+ */
+
+import { backupOverview, startBackupProcess } from '@/lib/backups/schedule';
+import { readRunning } from '@/lib/backups/state';
+import { isTeamAuthority } from '@/lib/home/authority';
+import { ActionError, defineAction, type ActionContext } from './types';
+
+function personalHomeOnly(ctx: ActionContext): void {
+  if (ctx.caller?.scope === 'home_content') {
+    throw new ActionError('unsupported', 'Backups are part of Ri itself, not its content.', 'Ask in Ri.');
+  }
+  if (isTeamAuthority()) {
+    throw new ActionError('unsupported', "A team's backups belong to whoever runs its server.", 'They see them in Settings, Backups there.');
+  }
+}
+
+const backup_status_action = defineAction({
+  name: 'backup_status',
+  description:
+    "How this Home's nightly backups are going: where they go (and whether that's only this computer), " +
+    'the last attempt and any error, the last success, when the next one runs, and the backups kept there with their checks. ' +
+    'Use it before answering whether backups work. The person changes where they go in Settings, Backups.',
+  params: {},
+  handler: (ctx) => {
+    personalHomeOnly(ctx);
+    const o = backupOverview();
+    return {
+      ...o,
+      hint: o.isDefaultPlace
+        ? "Backups stay on this computer, so they won't survive it dying. Settings, Backups (or `ri backup place`) sends them to iCloud Drive, Dropbox, a drive or cloud storage."
+        : undefined,
+    };
+  },
+});
+
+const backup_now_action = defineAction({
+  name: 'backup_now',
+  description:
+    'Start a backup of this Home now, in the background. Returns at once: read backup_status for how it went. ' +
+    'Safe to repeat, since a backup already running is left to finish.',
+  params: {},
+  mutating: true,
+  handler: (ctx) => {
+    personalHomeOnly(ctx);
+    const running = readRunning();
+    if (running) return { started: false, running };
+    if (!startBackupProcess(['run'])) {
+      throw new ActionError('unsupported', "This Ri can't start a backup from here.", 'Run `ri backup` in a terminal on the computer running Ri.');
+    }
+    return { started: true };
+  },
+});
+
+export const backupActions = [backup_status_action, backup_now_action] as const;

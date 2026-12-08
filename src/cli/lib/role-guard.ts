@@ -34,6 +34,7 @@ const DATA_COMMANDS = new Set([
   'browser',
   'snapshot',
   'commit',
+  'backup',
   'export',
   'pair',
   'onboard',
