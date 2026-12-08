@@ -33,7 +33,7 @@ export interface RailPlace {
   tone?: RailTone;
   /** Resting on the row peeks this beside the rail (Apps), in both rails. A click still goes where `onClick` goes. */
   flyout?: { label: string; content: ReactNode };
-  /** Its keys (`HOTKEYS`), shown at the row's end on hover and focus, or on every row while ⌘ is held. In the strip, in the tooltip. */
+  /** Its keys (`HOTKEYS`), shown at the row's end while ⌘ is held (`place-keys.ts`). In the strip, in the tooltip. */
   shortcuts?: readonly string[];
 }
 
@@ -53,7 +53,7 @@ export function RailRow({
       aria-current={active ? 'page' : undefined}
       {...props}
       data-slot="rail-row"
-      className={cn("group/rail-row w-full flex items-center gap-2", className)}
+      className={cn("w-full flex items-center gap-2", className)}
     >
       {mark ?? (Icon && <Icon size={14} className="flex-shrink-0" />)}
       <span className="truncate">{label}</span>
@@ -70,12 +70,12 @@ export function RailRow({
   );
 }
 
-/** A row's keys, at its end. Quiet until the row is hovered or focused, or ⌘ is held (`place-keys.ts`). */
+/** A row's keys, at its end, while ⌘ is held (`place-keys.ts`). Hidden otherwise, so the rail stays quiet. */
 function RailRowKeys({ shortcuts }: { shortcuts: readonly string[] }) {
   const shown = useShortcutHintsShown();
   return (
     <span aria-hidden data-slot="rail-row-keys" data-shown={shown || undefined}
-      className="ml-auto hidden items-center gap-1 data-shown:flex pointer-fine:group-hover/rail-row:flex pointer-fine:group-focus-visible/rail-row:flex">
+      className="ml-auto hidden items-center gap-1 data-shown:flex">
       {shortcuts.map((key) => <Kbd key={key}>{key}</Kbd>)}
     </span>
   );

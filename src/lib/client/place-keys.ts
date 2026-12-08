@@ -29,10 +29,11 @@ export function placeKeyBlocked(event: Pick<KeyboardEvent, 'defaultPrevented' | 
 }
 
 // ── Hints ────────────────────────────────────────────────────
-// A rail row shows its key on hover, and every row shows its key while ⌘
-// (Ctrl elsewhere: the Windows key belongs to Windows) is held alone for a
-// moment, the way an iPad shows an app's keys. The wait keeps ⌘C and every
-// other quick shortcut from flashing them.
+// Every rail row shows its keys while ⌘ (Ctrl elsewhere: the Windows key
+// belongs to Windows) is held alone for a moment, the way an iPad shows an
+// app's keys. Only then, so the rail stays quiet. The wait keeps ⌘C and
+// every other quick shortcut from flashing them. ⌘K and the collapsed
+// strip's tooltips show the keys too.
 
 export const HINT_HOLD_MS = 500;
 

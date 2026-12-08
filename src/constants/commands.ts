@@ -34,8 +34,8 @@ export const HOTKEYS = {
   scratchpadClose: { key: 'Escape', label: 'Esc' },
   // Places in the rail, \u2318\u21E7 and a letter like VS Code's views and
   // Slack's places, so plain \u2318 and a letter stays with editing (bold,
-  // italic, underline). Each shows beside its rail row on hover, or all of
-  // them while \u2318 is held (`useShortcutHints`). They stay out of other
+  // italic, underline). They show beside their rail rows while \u2318 is
+  // held (`useShortcutHintsShown`). They stay out of other
   // windows and the terminal's Ctrl (`placeKeyBlocked`).
   // New chat is ChatGPT's key for it.
   newChat: { key: 'o', meta: true, shift: true, label: '\u2318\u21E7O' },
