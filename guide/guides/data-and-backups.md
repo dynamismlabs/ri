@@ -26,6 +26,7 @@ Agents' own folders, like your code repos, live wherever you put them, not in yo
 Your data stays on your computer, with a few exceptions you choose:
 
 - A chat sends what it's working on to the AI provider behind its harness, like Anthropic or OpenAI, the same as when you use that tool on its own.
+- If you add an **Embeddings API key** in **Runtime setup** so search can match by meaning, the text of your tasks, notes and captures goes to OpenAI to be indexed, and so does each search you type.
 - [Connectors](/docs/concepts/connectors) reach the services you connect. If you connect Gmail or Google Calendar through Composio, Composio handles those requests.
 - Your phone and other devices read your Ri over the address you give it.
 
