@@ -22,8 +22,13 @@ describe('summarizeGitPill', () => {
       .toMatchObject({ label: '3 ahead', tone: 'working' });
     expect(summarizeGitPill({ kind: 'behindBase', behind: 2 }, null))
       .toMatchObject({ label: '2 behind', tone: 'warning' });
-    expect(summarizeGitPill({ kind: 'prMergeable', prNumber: 88, prUrl: 'https://github.com/o/r/pull/88' }, null))
-      .toMatchObject({ label: 'PR #88 · Merge', tone: 'success' });
+    // An in-sync PR says what GitHub reports, as the chip does, never a bare "Merge".
+    expect(summarizeGitPill({ kind: 'prOpenInSync', prNumber: 88, prUrl: 'https://github.com/o/r/pull/88', signal: 'approved' }, null))
+      .toMatchObject({ label: 'PR #88 · Approved', tone: 'success' });
+    expect(summarizeGitPill({ kind: 'prOpenInSync', prNumber: 88, prUrl: 'https://github.com/o/r/pull/88', signal: 'draft' }, null))
+      .toMatchObject({ label: 'PR #88 · Draft', tone: 'neutral' });
+    expect(summarizeGitPill({ kind: 'prOpenInSync', prNumber: 88, prUrl: 'https://github.com/o/r/pull/88', signal: 'changesRequested' }, null))
+      .toMatchObject({ label: 'PR #88 · Changes requested', tone: 'warning' });
     expect(summarizeGitPill({ kind: 'prConflictingWithBase', prNumber: 88, prUrl: 'https://github.com/o/r/pull/88', behind: 2 }, null))
       .toMatchObject({ label: 'Conflicts', tone: 'danger' });
     expect(summarizeGitPill({ kind: 'prMerged', prNumber: 88, prUrl: 'https://github.com/o/r/pull/88' }, null))

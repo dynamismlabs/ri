@@ -10,16 +10,24 @@ import {
   GitBranch,
   GitCommitHorizontal,
   GitCompareArrows,
-  GitMerge,
   GitPullRequest,
 } from 'lucide-react';
 import { StatusShelfPill, type StatusPillTone } from '@/components/chat-ui/mobile-status-shelf';
 import { MenuAction } from '@/components/system/menu-action';
 import { Sheet, SheetContent, SheetTitle } from '@/components/system/sheet';
 import type { WorkspaceRecord } from '@/db/types';
-import { useExecutionActions, type ActionState, type OpenablePr } from '@/hooks/use-execution-actions';
+import { useExecutionActions, type ActionState, type OpenablePr, type PrOpenSignal } from '@/hooks/use-execution-actions';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
-import { ExecutionActionBar } from './action-bar/execution-action-bar';
+import { ExecutionActionBar, prSignalLabel } from './action-bar/execution-action-bar';
+
+/** The chip's colors for GitHub's status (PR_SIGNAL_UI): approved green, changes requested amber. */
+const PR_SIGNAL_TONE: Record<PrOpenSignal, StatusPillTone> = {
+  draft: 'neutral',
+  changesRequested: 'warning',
+  needsReview: 'neutral',
+  approved: 'success',
+  open: 'neutral',
+};
 
 interface GitPillSummary {
   label: string;
@@ -59,8 +67,13 @@ export function summarizeGitPill(state: ActionState, openablePr: OpenablePr | nu
         icon: <GitBranch size={12} aria-hidden />,
       };
     case 'prOpenInSync':
-    case 'prMergeable':
-      return { label: `PR #${state.prNumber} · Merge`, tone: 'success', icon: <GitMerge size={12} aria-hidden /> };
+      // GitHub's status, as the chip says it. Never a bare "Merge": pushed with
+      // no conflicts isn't a go-ahead.
+      return {
+        label: `PR #${state.prNumber} · ${prSignalLabel(state.signal)}`,
+        tone: PR_SIGNAL_TONE[state.signal],
+        icon: <GitPullRequest size={12} aria-hidden />,
+      };
     case 'prOpenAhead':
       return {
         label: `PR #${state.prNumber} · ${state.ahead} unpushed`,
