@@ -122,7 +122,7 @@ jobs:
           useradd --create-home tester
           /opt/Ri/resources/node/bin/npm install --prefix /tmp/playwright --no-save --no-audit --no-fund playwright-core@1.62.1
           mkdir -p shots && chown tester shots
-          su tester -c 'PLAYWRIGHT_DIR=/tmp/playwright/node_modules/playwright-core dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" node desktop/aur/window-smoke.mjs shots/ri-on-arch.png'
+          su tester -c 'PLAYWRIGHT_DIR=/tmp/playwright/node_modules/playwright-core dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" node desktop/aur/window-smoke.mjs shots'
       - name: Check Ruby's ri installs beside it, then remove it
         run: |
           pacman -S --noconfirm ruby-rdoc
@@ -140,6 +140,13 @@ jobs:
             pkg/.SRCINFO
             pkg/ri-bin.install
             shots/ri-on-arch.png
+      - name: Keep the pictures of a window that didn't open
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ri-bin-window-failure
+          if-no-files-found: ignore
+          path: shots/
 
   publish:
     needs: [decide, package]
