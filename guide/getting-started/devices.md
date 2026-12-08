@@ -48,4 +48,16 @@ A connected computer can also run chats, in its own folders, with its own harnes
 - Later, open **Settings** on that computer, go to **This computer**, and turn it on under **Agents on this computer**.
 - From a terminal on a computer you connected with `ri connect`, run `ri worker enroll`. To enroll with a code instead, make one with `ri worker grant` on the computer that runs your Ri and pass it with `--code`.
 
-When you start a chat, **Run on** picks the computer it runs on. In **Settings**, under **Devices**, each device says what it does: the one that runs Ri and agents, the ones that run agents, and the one you're using.
+When you start a chat, **Run on** picks the computer it runs on.
+
+**Settings**, under **Devices**, lists everything that reaches your Ri in two groups. **Computers** are the ones that run agents, with your Home first. **Other devices** are your phones and browsers, with when each was last active. Open a device's details to see the keys it signs in with and the version of Ri it runs.
+
+## See which computers are online
+
+Once a second computer runs agents, the space switcher lists your computers under **Computers**. It's at the bottom of the rail, and at the top of the screen on your phone. Each computer has a dot:
+
+- **Green:** it's online and can take work.
+- **Gray:** it's asleep, or offline with when it was last seen. A message you send to a chat there waits and goes when it's back.
+- **Amber:** it needs an update before it can take work.
+
+Your Home comes first, marked **Home**, because it holds your Ri. Pick any computer to open **Settings**, under **Devices**, where the same dots appear.
