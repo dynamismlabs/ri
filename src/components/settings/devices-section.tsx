@@ -10,8 +10,10 @@ import { SegmentedRoot, SegmentedList, SegmentedPanel } from '@/components/syste
 import { IconButton } from '@/components/system/icon-button';
 import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, KeyRound, Link2, Pencil, Plus, Trash2, Check, Loader2 } from 'lucide-react';
-import { deviceStatus } from '@/lib/devices/availability';
+import { Copy, KeyRound, Link2, Pencil, Plus, Trash2, Check, Loader2, ChevronDown } from 'lucide-react';
+import { computerLine, computersThatRunAgents, deviceStatus, lastActiveLabel } from '@/lib/devices/availability';
+import { AvailabilityDot } from '@/components/devices/availability-dot';
+import { cn } from '@/lib/utils';
 import { devicesApi, type DeviceKeyView, type DeviceView, type PairDeviceResponse, type UpdateDeviceBody } from '@/lib/api/devices';
 import { settingsApi } from '@/lib/api/settings';
 import { useDevices } from '@/hooks/use-devices';
@@ -52,9 +54,14 @@ function lastActive(device: DeviceView): string | null {
 
 /**
  * Settings, Devices: everything that reaches this Ri, each device once
- * (docs/homes-spec.md §5.1). What it is, whether it runs agents, and the
- * keys it signs in with. Pairing adds a device with its first key, and a
- * device already here can get another pairing link.
+ * (docs/homes-spec.md §5.1), in two lists. Computers run agents, so each
+ * has a dot for whether it can take work, read the same way as the space
+ * menu's Computers: the Home first, marked Home. Other devices (phones,
+ * browsers, a computer that only signs in) are windows, so they say when
+ * they were last active instead. Each row is one line under its name. The
+ * keys a device signs in with and the build it runs fold under Details.
+ * Pairing adds a device with its first key, and a device already here can
+ * get another pairing link.
  */
 export function DevicesSection() {
   const queryClient = useQueryClient();
@@ -79,11 +86,16 @@ export function DevicesSection() {
     },
   });
 
-  // Home first, then the rest as they were added.
-  const listed = useMemo(
-    () => [...(devices ?? [])].sort((a, b) => Number(b.isHome) - Number(a.isHome)),
-    [devices],
-  );
+  // Computers that run agents (the Home first), then every other device, each as they were added.
+  const groups = useMemo(() => {
+    const all = devices ?? [];
+    const computers = computersThatRunAgents(all);
+    const ids = new Set(computers.map((d) => d.id));
+    return [
+      { title: 'Computers', computers: true, devices: computers },
+      { title: 'Other devices', computers: false, devices: all.filter((d) => !ids.has(d.id)) },
+    ];
+  }, [devices]);
 
   return (
     <div className="space-y-6">
@@ -117,26 +129,34 @@ export function DevicesSection() {
 
       {pairing && !pairing.inCard && <PairingPanel pairing={pairing.res} baseUrls={baseUrls} onDone={() => setPairing(null)} />}
 
-      <div className="space-y-2">
-        {isLoading && <SettingsSkeleton rows={2} />}
-        {!isLoading && listed.length === 0 && (
-          <p className="text-[11px] text-muted-foreground/60">No devices yet.</p>
-        )}
-        {listed.map((d) => (
-          <DeviceCard
-            key={d.id}
-            device={d}
-            onChanged={refresh}
-            onPairAgain={() => addKeyMutation.mutate(d.id)}
-            pairingAgain={addKeyMutation.isPending && addKeyMutation.variables === d.id}
-            pairing={
-              pairing?.inCard && pairing.res.device.id === d.id ? (
-                <PairingPanel pairing={pairing.res} baseUrls={baseUrls} onDone={() => setPairing(null)} />
-              ) : null
-            }
-          />
-        ))}
-      </div>
+      {isLoading && <SettingsSkeleton rows={2} />}
+      {!isLoading && (devices ?? []).length === 0 && (
+        <p className="text-[11px] text-muted-foreground/60">No devices yet.</p>
+      )}
+      {groups.map((group) =>
+        group.devices.length === 0 ? null : (
+          <section key={group.title} className="space-y-2" aria-label={group.title}>
+            <h4 className="text-[12px] font-medium text-muted-foreground">{group.title}</h4>
+            <Card as="ul" padding="none" className="divide-y">
+              {group.devices.map((d) => (
+                <DeviceRow
+                  key={d.id}
+                  device={d}
+                  computer={group.computers}
+                  onChanged={refresh}
+                  onPairAgain={() => addKeyMutation.mutate(d.id)}
+                  pairingAgain={addKeyMutation.isPending && addKeyMutation.variables === d.id}
+                  pairing={
+                    pairing?.inCard && pairing.res.device.id === d.id ? (
+                      <PairingPanel pairing={pairing.res} baseUrls={baseUrls} onDone={() => setPairing(null)} />
+                    ) : null
+                  }
+                />
+              ))}
+            </Card>
+          </section>
+        ),
+      )}
     </div>
   );
 }
@@ -366,24 +386,29 @@ export function PairingPanel({
   );
 }
 
-function Marker({ children, tone = 'muted' }: { children: React.ReactNode; tone?: 'muted' | 'agents' }) {
-  return (
-    <StatusBadge tone={(tone === 'agents' ? "success" : "neutral")}
-
-    >
-      {children}
-    </StatusBadge>
-  );
+/** A key's role, or This browser. */
+function Marker({ children }: { children: React.ReactNode }) {
+  return <StatusBadge tone="neutral">{children}</StatusBadge>;
 }
 
-function DeviceCard({
+/** The line under a phone's or browser's name: what it is, when it was last active, and whether it's this one. */
+function otherDeviceLine(device: DeviceView): string {
+  return [kindLabel(device.kind), lastActiveLabel(lastActive(device)), device.isThisDevice ? 'This device' : null]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function DeviceRow({
   device,
+  computer,
   onChanged,
   onPairAgain,
   pairingAgain,
   pairing,
 }: {
   device: DeviceView;
+  /** Listed under Computers: it runs agents, so it gets a dot. */
+  computer: boolean;
   onChanged: () => void;
   onPairAgain: () => void;
   pairingAgain: boolean;
@@ -391,6 +416,7 @@ function DeviceCard({
   pairing: React.ReactNode;
 }) {
   const confirm = useConfirm();
+  const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(device.name);
   const [draftKind, setDraftKind] = useState<DeviceKind>(device.kind);
@@ -470,11 +496,11 @@ function DeviceCard({
     if (yes) revokeMutation.mutate(key.id);
   };
 
-  // Whether a computer that runs agents can take work, in the space menu's words. The Home's own card keeps its last-active line.
-  const status = device.isHome ? null : (deviceStatus(device)?.label ?? null);
+  const availability = computer ? (deviceStatus(device)?.availability ?? 'offline') : null;
+  const line = computer ? computerLine(device) : otherDeviceLine(device);
 
   return (
-    <Card padding="md" className="space-y-2.5">
+    <li className="space-y-2.5 px-3 py-3" data-device={device.id}>
       {editing ? (
         <div className="space-y-2">
           <Field
@@ -512,24 +538,19 @@ function DeviceCard({
           {error && <p className="text-[11px] text-destructive">{error}</p>}
         </div>
       ) : (
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <p className="text-sm font-medium text-foreground truncate">{device.name}</p>
-              <span className="text-[10px] text-muted-foreground/70">{kindLabel(device.kind)}</span>
-              {device.isHome && <Marker tone="agents">Runs Ri and agents</Marker>}
-              {!device.isHome && device.runsAgents && <Marker tone="agents">Runs agents</Marker>}
-              {device.isThisDevice && <Marker>This device</Marker>}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            {availability && <AvailabilityDot availability={availability} />}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-foreground">{device.name}</p>
+              <p className="text-xs text-muted-foreground" data-device-line>{line}</p>
+              {device.isHome && device.portable && (
+                <p className="text-xs text-muted-foreground">A laptop, so schedules run while it&apos;s awake.</p>
+              )}
+              <DeviceWaiting device={device} />
             </div>
-            <p className="text-[11px] text-muted-foreground/60">
-              {status ?? `Last active ${formatDate(lastActive(device))}`}
-            </p>
-            <DeviceRelease device={device} />
-            {device.isHome && device.portable && (
-              <p className="text-[11px] text-muted-foreground/60">A laptop, so schedules run while it&apos;s awake.</p>
-            )}
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-shrink-0 items-center gap-1">
 
               <IconButton
                 onClick={onPairAgain}
@@ -564,27 +585,43 @@ function DeviceCard({
                   {removeMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
                 </IconButton>
             )}
+
+            <IconButton
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              label={`${open ? 'Hide' : 'Show'} keys and details for ${device.name}`}
+              tooltip={open ? 'Hide details' : 'Keys and details'}
+              variant="ghost"
+              size="xs"
+            >
+              <ChevronDown size={12} className={cn('transition-transform', open && 'rotate-180')} />
+            </IconButton>
           </div>
         </div>
       )}
 
       {pairing}
 
-      {device.keys.length === 0 ? (
-        <p className="text-[11px] text-muted-foreground/60">No keys. A new pairing link signs it in again.</p>
-      ) : (
-        <ul className="space-y-1 border-t border-border/60 pt-2">
-          {device.keys.map((k) => (
-            <KeyRow
-              key={k.id}
-              keyView={k}
-              onRevoke={() => revoke(k)}
-              revoking={revokeMutation.isPending && revokeMutation.variables === k.id}
-            />
-          ))}
-        </ul>
+      {open && (
+        <div className={cn('space-y-2 border-t border-border/60 pt-2', availability && 'pl-[18px]')} data-device-details>
+          <DeviceRelease device={device} />
+          {device.keys.length === 0 ? (
+            <p className="text-[11px] text-muted-foreground/60">No keys. A new pairing link signs it in again.</p>
+          ) : (
+            <ul className="space-y-1">
+              {device.keys.map((k) => (
+                <KeyRow
+                  key={k.id}
+                  keyView={k}
+                  onRevoke={() => revoke(k)}
+                  revoking={revokeMutation.isPending && revokeMutation.variables === k.id}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
       )}
-    </Card>
+    </li>
   );
 }
 
@@ -629,12 +666,11 @@ function KeyRow({ keyView, onRevoke, revoking }: { keyView: DeviceKeyView; onRev
   );
 }
 
-/** Read-only status. Updating another computer always uses its local owner. */
+/** Read-only build facts, under Details. Updating another computer always uses its local owner. */
 function DeviceRelease({ device }: { device: DeviceView }) {
   const compatibility = device.worker?.compatibility;
   const release = device.release ?? compatibility?.release;
   if (!release && !device.worker?.enrolled) return null;
-  const pending = (compatibility?.pendingEvents ?? 0) + (compatibility?.pendingCommands ?? 0);
   return (
     <div className="space-y-0.5 text-[11px] text-muted-foreground/70">
       {release && (
@@ -644,6 +680,17 @@ function DeviceRelease({ device }: { device: DeviceView }) {
       )}
       {compatibility?.state === 'compatible' && <p>Compatible{device.worker?.connected ? '' : ' at last contact'}</p>}
       {compatibility?.state === 'unknown' && <p>Waiting for this device to report its version.</p>}
+    </div>
+  );
+}
+
+/** What's still on its way, shown on the row while it lasts: an update held for running work, or results not yet at your Ri. */
+function DeviceWaiting({ device }: { device: DeviceView }) {
+  const compatibility = device.worker?.compatibility;
+  const pending = (compatibility?.pendingEvents ?? 0) + (compatibility?.pendingCommands ?? 0);
+  if (!compatibility?.openTurns && pending === 0) return null;
+  return (
+    <div className="text-xs text-muted-foreground">
       {!!compatibility?.openTurns && <p>Waiting for {compatibility.openTurns} execution{compatibility.openTurns === 1 ? '' : 's'} to finish before updating.</p>}
       {pending > 0 && <p>{pending} result{pending === 1 ? '' : 's'} waiting to reach your Ri.</p>}
     </div>

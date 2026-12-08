@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceView } from './contracts';
-import { computersThatRunAgents, deviceStatus } from './availability';
+import { computerLine, computersThatRunAgents, deviceStatus, lastActiveLabel } from './availability';
 
 const NOW = new Date('2026-12-08T12:00:00.000Z');
 
@@ -79,5 +79,22 @@ describe('computersThatRunAgents', () => {
       device({ id: 'linux', name: 'Linux box' }),
     ];
     expect(computersThatRunAgents(list).map((d) => d.id)).toEqual(['mini', 'macbook', 'linux']);
+  });
+});
+
+describe('computerLine', () => {
+  it('marks the Home, says whether the others can take work, and names the one you are on', () => {
+    expect(computerLine(device({ isHome: true, worker: null }))).toBe('Home');
+    expect(computerLine(device({ isHome: true, worker: null, isThisDevice: true }))).toBe('Home · This computer');
+    expect(computerLine(device({ isThisDevice: true, worker: worker({ connected: true }) }))).toBe('Online · This computer');
+    expect(computerLine(device({ worker: worker({ reportedState: 'asleep' }) }))).toBe('Asleep');
+  });
+});
+
+describe('lastActiveLabel', () => {
+  it('says when a phone or browser was last active', () => {
+    expect(lastActiveLabel(new Date(NOW.getTime() - 3 * 86400_000).toISOString())).toBe('Last active 3d ago');
+    expect(lastActiveLabel(new Date(NOW.getTime() - 10_000).toISOString())).toBe('Active just now');
+    expect(lastActiveLabel(null)).toBe('Never signed in');
   });
 });

@@ -35,11 +35,31 @@ export function deviceStatus(device: StatusInput): DeviceStatus | null {
 }
 
 function offlineLabel(lastSeenAt: string | null): string {
-  const ago = formatCompactRelative(lastSeenAt);
-  if (!ago) return 'Offline';
-  if (ago === 'now') return 'Offline, seen just now';
+  return since('Offline, last seen', lastSeenAt, 'Offline', 'Offline, seen just now');
+}
+
+/** "Last active 2h ago" for a phone or browser, from the latest of its report and its keys' use. */
+export function lastActiveLabel(at: string | null): string {
+  return since('Last active', at, 'Never signed in', 'Active just now');
+}
+
+function since(prefix: string, at: string | null, never: string, justNow: string): string {
+  const ago = formatCompactRelative(at);
+  if (!ago) return never;
+  if (ago === 'now') return justNow;
   // "2h" reads as "2h ago". A date past four weeks ("Mar 12") stands alone.
-  return /^\d/.test(ago) ? `Offline, last seen ${ago} ago` : `Offline, last seen ${ago}`;
+  return /^\d/.test(ago) ? `${prefix} ${ago} ago` : `${prefix} ${ago}`;
+}
+
+/**
+ * The line under a computer's name, wherever computers are listed: Home for
+ * the Home (its green dot says the rest), otherwise whether it can take work,
+ * then This computer for the one you're on.
+ */
+export function computerLine(device: StatusInput & Pick<DeviceView, 'isThisDevice'>): string {
+  const parts = [device.isHome ? 'Home' : (deviceStatus(device)?.label ?? '')];
+  if (device.isThisDevice) parts.push('This computer');
+  return parts.filter(Boolean).join(' · ');
 }
 
 /**
