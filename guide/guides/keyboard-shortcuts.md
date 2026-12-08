@@ -55,7 +55,7 @@ In a team, ⌘⇧O and ⌘⇧F work, and the Board and calendar keys are off.
 | ↑ on the first line | Recall your sent messages in this chat, newest first, up to the latest 20. |
 | ↓ on the last line | Move forward through recalled messages. Past the newest, restore your draft. |
 | ⌘Enter | Send, on any device. While the chat is working, ⌘Enter sends the message now instead of queuing it. |
-| `@` | Mention a task, note, agent, app, Connector or file. ← and → switch between the kinds before you type a search. |
+| `@` | Mention a task, note, agent, app or file. ← and → switch between the kinds before you type a search. |
 | `@#` | Mention a GitHub issue or pull request. |
 
 In Quick Capture, Enter or ⌘Enter captures.

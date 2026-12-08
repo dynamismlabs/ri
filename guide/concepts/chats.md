@@ -169,7 +169,7 @@ Drop or paste any file into a message, up to 50 MiB. Put it between your words w
 
 Text files, including long text you paste, stay in a compact chip with their name and size. Click the chip to read the file.
 
-Type `@` to mention a task, note, agent, app, Connector or file, so the chat gets the real thing instead of your description of it. Type `@#` to pick a GitHub issue or pull request.
+Type `@` to mention a task, note, agent, app or file, so the chat gets the real thing instead of your description of it. Type `@#` to pick a GitHub issue or pull request.
 
 ## Finishing a chat
 
