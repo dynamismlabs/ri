@@ -47,7 +47,8 @@ try {
   }
   // Let the first screen settle before the picture.
   await new Promise(resolve => setTimeout(resolve, 2_000));
-  console.info(`The window opened at ${shown.page.url()}, showing: ${shown.text.slice(0, 200)}`);
+  const where = shown.page.url().startsWith('data:') ? 'a local view' : shown.page.url();
+  console.info(`The window opened, in ${where}, showing: ${shown.text.slice(0, 200)}`);
   await shown.page.screenshot({ path: path.join(shots, 'ri-on-arch.png') });
 } finally {
   await deadline(app.close(), 30_000, 'Closing the app').catch(error => { console.warn(error.message); app.process().kill('SIGKILL'); });
