@@ -27,6 +27,7 @@ import {
 	SheetHeader,
 	SheetTitle,
 } from '@/components/system/sheet';
+import { StatusShelfPill } from '@/components/chat-ui/mobile-status-shelf';
 import { BACKGROUND_DOT } from '@/components/workspaces/activity-style';
 import {
 	deriveTaskDetail,
@@ -63,10 +64,13 @@ export function BackgroundTasksBar({
   sessionId,
   runtimeHasBackgroundTasks,
   runtimeBackgroundTaskIds,
+  presentation = 'strip',
 }: {
   sessionId: string;
   runtimeHasBackgroundTasks?: boolean;
   runtimeBackgroundTaskIds?: string[];
+  /** Phone layout renders a compact pill on the status shelf that opens the same sheet. */
+  presentation?: 'strip' | 'pill';
 }) {
   const { data: pageEvents } = useSessionEvents(sessionId);
   const pageTasks = useBackgroundTasks(pageEvents);
@@ -112,23 +116,36 @@ export function BackgroundTasksBar({
           edges, rounded on top only, no borders. Render it directly before
           the composer so the two touch. Drawing: background-tasks-bar.css.
           Up next under it continues the same tab (message-queue-strip.css). */}
-      {running.length > 0 && <div data-slot="background-tasks-bar" className="mx-auto max-w-3xl px-5">
-        <Button
-          type="button"
+      {running.length > 0 && (presentation === 'pill' ? (
+        <StatusShelfPill
+          tone="working"
           onClick={() => setOpen(true)}
-          variant="secondary"
-          size="xs"
-          className="ri-background-tasks-strip mx-3 flex w-[calc(100%-1.5rem)] items-center gap-2 justify-start"
+          aria-label={`Background work: ${label.text}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
         >
-          {/* Sky and still: background work, not the agent working. */}
           <span aria-hidden className={cn('size-1.5 shrink-0', BACKGROUND_DOT)} />
-          {lone && <TaskTypeIcon taskType={lone.taskType} className="size-3 shrink-0 text-muted-foreground/70" />}
-          <span className="truncate">{label.text}</span>
-          <span className="ml-auto flex shrink-0 items-center gap-0.5 text-muted-foreground/60">
-            {state} <ChevronRight className="size-3" />
-          </span>
-        </Button>
-      </div>}
+          <span className="max-w-[10rem] truncate">{label.text}</span>
+        </StatusShelfPill>
+      ) : (
+        <div data-slot="background-tasks-bar" className="mx-auto max-w-3xl px-5">
+          <Button
+            type="button"
+            onClick={() => setOpen(true)}
+            variant="secondary"
+            size="xs"
+            className="ri-background-tasks-strip mx-3 flex w-[calc(100%-1.5rem)] items-center gap-2 justify-start"
+          >
+            {/* Sky and still: background work, not the agent working. */}
+            <span aria-hidden className={cn('size-1.5 shrink-0', BACKGROUND_DOT)} />
+            {lone && <TaskTypeIcon taskType={lone.taskType} className="size-3 shrink-0 text-muted-foreground/70" />}
+            <span className="truncate">{label.text}</span>
+            <span className="ml-auto flex shrink-0 items-center gap-0.5 text-muted-foreground/60">
+              {state} <ChevronRight className="size-3" />
+            </span>
+          </Button>
+        </div>
+      ))}
 
       <BackgroundTasksSheet
         open={open}

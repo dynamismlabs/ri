@@ -135,4 +135,20 @@ describe('Up next', () => {
   it('words the fold for what goes next', () => {
     expect(foldLabel(upNextItems([queued, { ...queued, id: 'q2' }], []))).toBe('2 more later · next after this turn');
   });
+
+  it('collapses into a compact status pill on phones without rendering expanded rows inline', () => {
+    const html = renderToStaticMarkup(
+      <MessageQueueStrip messages={[later]} schedules={[repeat, checkIn]} working={false} sendNowStopsTurn={false} presentation="pill" {...handlers} />,
+    );
+    expect(html).toContain('aria-label="Up next: 3 up next"');
+    expect(html).toContain('>3 up next<');
+    expect(html).not.toContain('data-slot="message-queue"');
+    expect(html).not.toContain('A scheduled check-in');
+
+    const withQueued = renderToStaticMarkup(
+      <MessageQueueStrip messages={[queued, later]} schedules={[checkIn]} working sendNowStopsTurn={false} presentation="pill" {...handlers} />,
+    );
+    expect(withQueued).toContain('aria-label="Up next: 1 queued · 2 later"');
+    expect(withQueued).toContain('data-tone="working"');
+  });
 });

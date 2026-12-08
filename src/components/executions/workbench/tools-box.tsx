@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   CornerDownRight,
+  FileCheck2,
   FileText,
   Files,
   GitBranch,
@@ -19,6 +20,8 @@ import {
   Square,
   SquareTerminal,
 } from 'lucide-react';
+import { HomeLink as Link } from '@/components/home/home-link';
+import { useResultCapabilities, useResults } from '@/hooks/use-results';
 import { HOTKEYS } from '@/constants/commands';
 import type { DiffStats } from '@/lib/api/sessions';
 import { cn } from '@/lib/utils';
@@ -39,6 +42,8 @@ export interface ToolsListProps {
   scratchHasContent: boolean;
   /** The chats it started, when it has any (docs/started-chats.md). */
   started?: StartedSummary | null;
+  /** Execution id so the phone Tools sheet can link to Saved results. */
+  executionId?: string | null;
   onShow: (view: PanelView) => void;
   /** Start the app and open Preview, on purpose. */
   onStartAndPreview: () => void;
@@ -64,6 +69,7 @@ export function ToolsList({
   linkedCount,
   scratchHasContent,
   started,
+  executionId,
   onShow,
   onStartAndPreview,
   terminal,
@@ -236,7 +242,27 @@ export function ToolsList({
         <StartedSummaryText summary={started} />,
         'Chats this chat started, and where each one stands',
       )}
+      {touch && executionId && <ToolsResultsRow executionId={executionId} />}
     </div>
+  );
+}
+
+/** Saved results link inside the phone Tools sheet (keeps the phone header to one clean bar). */
+function ToolsResultsRow({ executionId }: { executionId: string }) {
+  const capabilities = useResultCapabilities();
+  const retained = useResults({ executionId, includeSuperseded: true, limit: 1 });
+  if (!capabilities.data?.handoffsEnabled && !retained.data?.length) return null;
+  return (
+    <Link
+      href={`/results?executionId=${encodeURIComponent(executionId)}`}
+      className="group flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14.5px] font-medium text-foreground/85 transition-colors hover:bg-muted/60 hover:text-foreground"
+    >
+      <span className="flex-shrink-0 text-muted-foreground group-hover:text-foreground">
+        <FileCheck2 size={15} />
+      </span>
+      <span className="truncate">Results</span>
+      <span className="ml-auto flex-shrink-0"><RowChevron /></span>
+    </Link>
   );
 }
 

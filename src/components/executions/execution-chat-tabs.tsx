@@ -60,7 +60,7 @@ function formatWhen(iso: string | null): string {
  * creation order. Once anything is dragged the whole visible set gets
  * backfilled keys, so the mixed state is transient.
  */
-function byTabOrder(a: ExecutionChatHistoryEntry, b: ExecutionChatHistoryEntry): number {
+export function byTabOrder(a: ExecutionChatHistoryEntry, b: ExecutionChatHistoryEntry): number {
   const ak = a.tabSortKey;
   const bk = b.tabSortKey;
   if (ak != null && bk != null) return ak < bk ? -1 : ak > bk ? 1 : 0;
