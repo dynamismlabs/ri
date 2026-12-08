@@ -24,10 +24,10 @@ import {
   computeContentHash, confirmEmbedding, currentText, deleteEmbedding, persistEmbeddingIfCurrent,
   registerEmbeddingNudge, type EntityType,
 } from './embed';
-import { localModelDownloadAllowed, type LocalModelStatus } from './local/install';
-import { LOCAL_MODEL_LABEL } from './local/model';
+import { localModelDownloadAllowed, removeLocalModelsExcept, type LocalModelStatus } from './local/install';
+import { LOCAL_MODELS } from './local/model';
 import { localInstaller, resolveProvider, spaceOf, type EmbeddingProvider, type ProviderResolution } from './provider';
-import { readSearchSettings } from './settings';
+import { readSearchSettings, type SearchChoice, type SearchSettings } from './settings';
 import { readSpace, resetSpace, spaceMatches } from './space';
 
 const TABLES: Record<EntityType, string> = { task: 'tasks', note: 'notes', stream: 'stream' };
@@ -65,18 +65,23 @@ const state = () => processState<IndexState>('search-index', () => ({
 export interface SearchIndexStatus {
   /** Whether search compares by meaning as well as keywords now. */
   mode: 'meaning' | 'keywords';
-  provider: 'local' | 'custom';
+  /** What's chosen to index this Home. */
+  choice: SearchChoice;
   /** The model's name, for people. */
   label: string;
   /** Why search uses keywords only, or what went wrong last. */
   reason?: string;
-  /** The local model's download, when it's the provider. */
+  /** The chosen local model's download. */
   install?: LocalModelStatus;
+  /** Whether this computer can run local models, and why not. */
+  localSupported: boolean;
+  localUnavailable?: string;
   /** Records with a vector in the current space. */
   indexed: number;
   /** Records left in the indexing run in progress, or null when none is running. */
   remaining: number | null;
-  custom?: { baseUrl: string; model: string; dimensions: number; hasKey: boolean };
+  keys: SearchSettings['keys'];
+  custom?: SearchSettings['custom'];
   team?: true;
 }
 
@@ -234,15 +239,22 @@ function removeOrphans(db: ReturnType<typeof getRawDb>): void {
   }).immediate();
 }
 
-/** Start the local model's download unless it's there, running, or waiting to retry. */
+/**
+ * Start the chosen local model's download unless it's there, running, or
+ * waiting to retry. Once it's in, models chosen before it are removed.
+ */
 function ensureLocalModel(): void {
   const s = state();
-  const installer = localInstaller();
+  const choice = readSearchSettings().choice;
+  if (choice.kind !== 'local') return;
+  const model = LOCAL_MODELS[choice.model];
+  const installer = localInstaller(model);
   const phase = installer.status().phase;
   if (phase === 'unsupported' || phase === 'installed' || s.installing || Date.now() < s.installRetryAt || !localModelDownloadAllowed()) return;
   s.installing = installer.install().then(
-    () => {
+    async () => {
       s.installFailures = 0;
+      await removeLocalModelsExcept(model).catch((error: unknown) => console.warn('[search] couldn’t remove an earlier model:', error));
       schedule(0);
     },
     (error: unknown) => {
@@ -255,32 +267,33 @@ function ensureLocalModel(): void {
 
 export function searchIndexStatus(): SearchIndexStatus {
   const settings = readSearchSettings();
-  const custom = settings.custom ? { custom: settings.custom } : {};
-  if (isTeamAuthority()) return { mode: 'keywords', provider: 'local', label: 'Keywords', reason: 'A team searches by keyword.', indexed: 0, remaining: null, team: true };
+  const { choice } = settings;
+  const platform = localInstaller(LOCAL_MODELS.embeddinggemma).status();
+  const local = {
+    localSupported: platform.phase !== 'unsupported',
+    ...(platform.unavailable ? { localUnavailable: platform.unavailable } : {}),
+  };
+  const shared = { choice, keys: settings.keys, ...(settings.custom ? { custom: settings.custom } : {}), ...local };
+  if (isTeamAuthority()) return { ...shared, mode: 'keywords', label: 'Keywords', reason: 'A team searches by keyword.', indexed: 0, remaining: null, team: true };
   const s = state();
   const db = getRawDb();
-  const resolution = resolveProvider();
-  const install = settings.provider === 'local' ? { install: localInstaller().status() } : {};
-  const space = readSpace(db);
-  const indexed = space ? db.prepare('SELECT COUNT(*) FROM embeddings').pluck().get() as number : 0;
+  const resolution = resolveProvider(choice);
+  const install = choice.kind === 'local' ? { install: localInstaller(LOCAL_MODELS[choice.model]).status() } : {};
+  const label = choice.kind === 'local' ? LOCAL_MODELS[choice.model].label : choice.model;
   if (!('provider' in resolution)) {
-    return { mode: 'keywords', provider: resolution.kind, label: labelFor(settings), reason: resolution.unavailable, ...install, indexed: 0, remaining: null, ...custom };
+    return { ...shared, mode: 'keywords', label, reason: resolution.unavailable, ...install, indexed: 0, remaining: null };
   }
   const provider: EmbeddingProvider = resolution.provider;
   const ready = spaceMatches(db, spaceOf(provider));
+  const indexed = ready && readSpace(db) ? db.prepare('SELECT COUNT(*) FROM embeddings').pluck().get() as number : 0;
   const reason = s.lastError ?? (ready ? undefined : 'Getting the index ready.');
   return {
+    ...shared,
     mode: ready ? 'meaning' : 'keywords',
-    provider: provider.kind,
     label: provider.label,
     ...(reason ? { reason } : {}),
     ...install,
-    indexed: ready ? indexed : 0,
+    indexed,
     remaining: s.remaining,
-    ...custom,
   };
-}
-
-function labelFor(settings: ReturnType<typeof readSearchSettings>): string {
-  return settings.provider === 'custom' && settings.custom ? settings.custom.model : LOCAL_MODEL_LABEL;
 }

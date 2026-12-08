@@ -11,7 +11,7 @@ import { runtimeRepository } from '@/lib/releases/runtime-identity';
 import { acquireDatabaseAccess } from '@/lib/service/maintenance';
 import { processState } from '@/lib/process-state';
 import { vecDefinition } from '@/lib/embeddings/space';
-import { LOCAL_MODEL_DIMENSIONS } from '@/lib/embeddings/local/model';
+import { DEFAULT_LOCAL_DIMENSIONS } from '@/lib/embeddings/local/model';
 
 export type DB = BetterSQLite3Database<typeof schema>;
 
@@ -218,7 +218,7 @@ CREATE TABLE IF NOT EXISTS embeddings_space (
 
 -- Embeddings vector index (sqlite-vec), made at the local model's size. A Home
 -- whose space differs gets the table remade by resetSpace.
-CREATE VIRTUAL TABLE IF NOT EXISTS embeddings_vec USING vec0(${vecDefinition(LOCAL_MODEL_DIMENSIONS)});
+CREATE VIRTUAL TABLE IF NOT EXISTS embeddings_vec USING vec0(${vecDefinition(DEFAULT_LOCAL_DIMENSIONS)});
 
 -- Seed singleton user_state row
 INSERT OR IGNORE INTO user_state (id) VALUES (1);

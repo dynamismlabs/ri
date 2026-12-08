@@ -1,19 +1,24 @@
 /**
- * Another provider's embeddings, over the OpenAI embeddings API that OpenAI,
- * Ollama, LM Studio, Gemini and many others answer: POST `<base>/embeddings`
- * with a model and a list of inputs. Only used when the person chose it in
- * Settings, Search, and then each record's text goes to that provider.
+ * Embeddings from a service, over the OpenAI embeddings API that OpenAI,
+ * Gemini, Voyage, Ollama, LM Studio and many others answer: POST
+ * `<base>/embeddings` with a model and a list of inputs. Only used when the
+ * person chose a service in Settings, Search, and then each record's text
+ * goes to it (services.ts for the ones with presets).
  */
 
-/** Characters of one record sent. About 7,000 tokens, under common models' limits. */
+/** Characters of one record sent, by default. About 7,000 tokens, under common models' limits. */
 const MAX_CHARS = 28_000;
-const BATCH = 32;
+const BATCH = 16;
 const TIMEOUT_MS = 60_000;
 
 export interface EndpointOptions {
   baseUrl: string;
   model: string;
   apiKey: string | null;
+  /** Extra request fields this endpoint takes (a query or record hint). */
+  fields?: Record<string, unknown>;
+  batch?: number;
+  maxChars?: number;
   fetcher?: typeof fetch;
 }
 
@@ -31,8 +36,9 @@ export function normalizeBaseUrl(value: string): string {
 
 export async function embedWithEndpoint(options: EndpointOptions, texts: string[]): Promise<Float32Array[]> {
   const vectors: Float32Array[] = [];
-  for (let start = 0; start < texts.length; start += BATCH) {
-    vectors.push(...await embedBatch(options, texts.slice(start, start + BATCH)));
+  const batch = options.batch ?? BATCH;
+  for (let start = 0; start < texts.length; start += batch) {
+    vectors.push(...await embedBatch(options, texts.slice(start, start + batch)));
   }
   return vectors;
 }
@@ -44,7 +50,8 @@ async function embedBatch(options: EndpointOptions, texts: string[]): Promise<Fl
       'content-type': 'application/json',
       ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}),
     },
-    body: JSON.stringify({ model: options.model, input: texts.map((text) => text.slice(0, MAX_CHARS)), encoding_format: 'float' }),
+    // No encoding_format: floats are the default everywhere, and Voyage rejects "float".
+    body: JSON.stringify({ model: options.model, input: texts.map((text) => text.slice(0, options.maxChars ?? MAX_CHARS)), ...options.fields }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   }).catch((error: unknown) => {
     const reason = error instanceof Error && error.name === 'TimeoutError' ? 'didn’t answer within a minute' : 'couldn’t be reached';
@@ -52,7 +59,8 @@ async function embedBatch(options: EndpointOptions, texts: string[]): Promise<Fl
   });
   if (!response.ok) {
     const detail = (await response.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 200);
-    if (response.status === 401 || response.status === 403) throw new Error('The provider didn’t accept the API key.');
+    // Gemini answers a bad key with a 400 that says so.
+    if (response.status === 401 || response.status === 403 || /api key/i.test(detail)) throw new Error('The provider didn’t accept the API key.');
     if (response.status === 404) throw new Error(`The provider has no embeddings at that address, or no model named ${options.model}.`);
     throw new Error(`The provider answered ${response.status}${detail ? `: ${detail}` : ''}.`);
   }

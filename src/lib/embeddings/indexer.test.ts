@@ -172,7 +172,7 @@ describe('the search index', () => {
 
   it('says why search uses keywords while the local model isn’t there', () => {
     const status = searchIndexStatus();
-    expect(status).toMatchObject({ mode: 'keywords', provider: 'local', indexed: 0, remaining: null });
+    expect(status).toMatchObject({ mode: 'keywords', choice: { kind: 'local', model: 'embeddinggemma' }, label: 'EmbeddingGemma 300M', indexed: 0, remaining: null, localSupported: process.platform !== 'darwin' || process.arch !== 'x64' });
     expect(status.reason).toMatch(/turned off here|downloading|can’t run/);
   });
 });

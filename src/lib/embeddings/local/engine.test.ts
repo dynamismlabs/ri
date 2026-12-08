@@ -5,7 +5,9 @@ import path from 'node:path';
 import type { spawn } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocalEmbeddingEngine } from './engine';
-import { LOCAL_DOCUMENT_PREFIX, LOCAL_MODEL_DIMENSIONS, LOCAL_MODEL_FILES, LOCAL_QUERY_PREFIX } from './model';
+import { LOCAL_MODEL_IDS, LOCAL_MODELS, localModelFolder } from './model';
+
+const gemma = LOCAL_MODELS.embeddinggemma;
 
 /** A stand-in child: answers each text with a vector holding its length, unless told otherwise. */
 class FakeChild extends EventEmitter {
@@ -44,15 +46,15 @@ let children: FakeChild[];
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-engine-'));
   // The engine starts only when the model's files are all there, by size.
-  for (const file of LOCAL_MODEL_FILES) fs.writeFileSync(path.join(dir, file.name), '');
-  for (const file of LOCAL_MODEL_FILES) fs.truncateSync(path.join(dir, file.name), file.size);
+  for (const file of gemma.files) fs.writeFileSync(path.join(dir, file.name), '');
+  for (const file of gemma.files) fs.truncateSync(path.join(dir, file.name), file.size);
   children = [];
 });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); vi.useRealTimers(); });
 
 function engine(next: () => FakeChild = () => new FakeChild(), idleMs?: number) {
   const spawnChild = vi.fn(() => { const child = next(); children.push(child); return child; }) as unknown as typeof spawn;
-  return { engine: new LocalEmbeddingEngine(dir, { spawnChild, idleMs }), spawnChild };
+  return { engine: new LocalEmbeddingEngine(gemma, dir, { spawnChild, idleMs }), spawnChild };
 }
 
 describe('the local embedding engine', () => {
@@ -68,7 +70,7 @@ describe('the local embedding engine', () => {
     expect(options.env.ELECTRON_RUN_AS_NODE).toBe('1');
     // Nothing from the server's environment beyond what Node needs: no keys, no Home paths.
     expect(Object.keys(options.env).every((name) => !/KEY|TOKEN|SECRET|RI_ROOT|RI_DB/.test(name))).toBe(true);
-    expect(JSON.parse(options.env.RI_EMBEDDING_ENGINE)).toMatchObject({ dir, model: 'model_q4.onnx', maxTokens: 2048 });
+    expect(JSON.parse(options.env.RI_EMBEDDING_ENGINE)).toMatchObject({ dir, model: 'model_q4.onnx', pooling: 'sentence', maxTokens: 2048 });
     // Neither the child nor its error pipe keeps a CLI process open once it's answered.
     expect(children[0].unref).toHaveBeenCalled();
     expect(children[0].stderr.unref).toHaveBeenCalled();
@@ -129,23 +131,25 @@ describe('the local embedding engine', () => {
     expect(children[0].channel.unref).toHaveBeenCalled();
     await vi.waitFor(() => expect(subject.running).toBe(false));
     expect(children[0].kill).toHaveBeenCalled();
-    fs.rmSync(path.join(dir, LOCAL_MODEL_FILES[1].name));
+    fs.rmSync(path.join(dir, gemma.files[1].name));
     await expect(subject.embed(['a'], 'document')).rejects.toThrow('isn’t installed');
   });
 });
 
-/** The real model through the real engine, when a verified copy is at hand (RI_SEARCH_MODEL_FIXTURE). */
-describe.skipIf(!process.env.RI_SEARCH_MODEL_FIXTURE)('the real search model', () => {
-  it('ranks the planet that is red first, at 768 numbers per vector', async () => {
-    const real = new LocalEmbeddingEngine(process.env.RI_SEARCH_MODEL_FIXTURE!, { idleMs: 1000 });
+/** Each real model through the real engine, when verified copies are at hand (RI_SEARCH_MODEL_FIXTURE, one folder each). */
+describe.skipIf(!process.env.RI_SEARCH_MODEL_FIXTURE)('the real search models', () => {
+  it.each(LOCAL_MODEL_IDS)('%s ranks the planet that is red first, at its own vector size', async (id) => {
+    const model = LOCAL_MODELS[id];
+    const real = new LocalEmbeddingEngine(model, path.join(process.env.RI_SEARCH_MODEL_FIXTURE!, localModelFolder(model)), { idleMs: 1000 });
     try {
-      const [query] = await real.embed([`${LOCAL_QUERY_PREFIX}Which planet is known as the Red Planet?`], 'query');
+      const [query] = await real.embed([`${model.queryPrefix}Which planet is known as the Red Planet?`], 'query');
       const documents = await real.embed([
         'Venus is often called Earth’s twin because of its similar size and proximity.',
         'Mars, known for its reddish appearance, is often referred to as the Red Planet.',
-      ].map((text) => LOCAL_DOCUMENT_PREFIX + text), 'document');
+      ].map((text) => model.documentPrefix + text), 'document');
       const scores = documents.map((vector) => vector.reduce((sum, value, index) => sum + value * query[index], 0));
-      expect(query).toHaveLength(LOCAL_MODEL_DIMENSIONS);
+      expect(query).toHaveLength(model.dimensions);
+      expect(Math.hypot(...query)).toBeCloseTo(1, 4);
       expect(scores[1]).toBeGreaterThan(scores[0]);
     } finally { real.stop(); }
   }, 60_000);

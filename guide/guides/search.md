@@ -9,25 +9,47 @@ Ri searches two ways at once, by meaning and by keyword, and puts the records bo
 
 ## It sets itself up
 
-There's nothing to turn on and no key to add. The first time your Ri starts, it downloads a small model, about 210 MB, in the background. Until the download finishes, search uses keywords. Then Ri reads each of your tasks, notes and captures once to index it, newest first, and keeps the index current as you work. A change you make is searchable by meaning within seconds.
+There's nothing to turn on and no key to add. The first time your Ri starts, it downloads a model, EmbeddingGemma from Google, about 210 MB, in the background. Until the download finishes, search uses keywords. Then Ri reads each of your tasks, notes and captures once to index it, newest first, and keeps the index current as you work. A change you make is searchable by meaning within seconds.
 
-The model is EmbeddingGemma, from Google. It runs on the computer that runs your Ri, so your records never leave it for search, and it costs nothing. Ri checks the download before using it, and keeps it out of your backups, since it can always be downloaded again.
+The model runs on the computer that runs your Ri, so your records never leave it for search, and it costs nothing. Ri checks the download before using it, and keeps it out of your backups, since it can always be downloaded again.
 
 To see where things stand, open **Settings**, then **Search**. It says whether search is using meaning yet, how the download is going and how many records are indexed.
 
-## Which computers can run it
+## Choose what indexes your records
 
-Macs with Apple silicon, Windows, and Linux on Intel or ARM processors all run the model. Intel Macs can't, so on an Intel Mac search uses keywords unless you choose another provider, below.
+In **Settings**, under **Search**, pick one of these. Switching indexes every record again in the background. Keyword search keeps working while it does, and search by meaning covers more records as the indexing goes.
 
-The model needs about 600 MB of memory while it works. It loads when there's something to index or search, and unloads after five quiet minutes.
+### On this computer
 
-## Use another provider
+Free and private. The model downloads by itself when you pick it, and only the one you use is kept.
 
-If you'd rather use a different model, for example OpenAI's or one you run yourself with Ollama or LM Studio, open **Settings**, then **Search**, and choose **Another provider**. Give its address, the model's name and an API key if it needs one. Ri checks that the provider answers before switching. Any service that offers the OpenAI embeddings API works.
+| Model | Download | Good for |
+| --- | --- | --- |
+| **EmbeddingGemma 300M** (recommended) | 210 MB | Over 100 languages. The best all-round choice. |
+| **Nomic Embed Text v1.5** | 140 MB | English only. Faster and lighter, and very good at finding the right record. |
+| **BGE Small** | 35 MB | English only. The lightest, for older computers. It reads the first 400 or so words of each record. |
 
-With another provider, the text of each task, note and capture is sent to it to be indexed, and each search sends what you typed. Choose a provider you trust with that.
+The others read about the first 1,500 words of each record. Keyword search always covers the whole thing.
 
-Switching either way indexes every record again in the background. Keyword search keeps working while it does, and search by meaning covers more records as the indexing goes. Going back to **On this computer** downloads the model again if it isn't there.
+Macs with Apple silicon, Windows, and Linux on Intel or ARM processors all run them. A model loads when there's something to index or search, and unloads after five quiet minutes. Intel Macs can't run them, so on an Intel Mac search uses keywords unless you pick a service.
+
+### With an API key
+
+Use a model from a service you have an account with. Pick it, paste your API key, and Ri checks that it works before switching. Each service links to the page where you get a key.
+
+| Service | To know |
+| --- | --- |
+| **OpenAI** | About 2 cents per million tokens with the small model. |
+| **Google Gemini** | Has a free tier. On it, Google may use what you send to improve its products. |
+| **Voyage AI** | Specialists in search. The first 200 million tokens are free. |
+| **Jina AI** | About 5 cents per million tokens with the small model. |
+| **Mistral** | Needs a paid plan or prepaid credits. |
+
+With a service, the text of each task, note and capture is sent to it to be indexed, and each search sends what you typed. Choose one you trust with that. Ri keeps each key you give it, locked on your computer, so you can switch back without entering it again.
+
+### Another provider
+
+Any other service that offers the OpenAI embeddings API works too, including ones you run yourself, like Ollama or LM Studio, and services like OpenRouter. Choose **Another provider** and give its address, the model's name, and an API key if it needs one.
 
 ## Teams
 

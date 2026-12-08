@@ -1,7 +1,7 @@
 /**
- * Runs the local embedding model in a child Node process.
+ * Runs a local embedding model in a child Node process.
  *
- * A child, not the server's own thread: the model holds about 600 MB while
+ * A child, not the server's own thread: a model holds 200 to 700 MB while
  * loaded, onnxruntime is native code, and better-sqlite3 means the server's
  * one thread must never wait on it. So the model loads on first use, answers
  * one record at a time over IPC, and exits after five idle minutes, which
@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { runtimeRequire } from '@/lib/releases/runtime-identity';
 import { untraced } from '@/lib/utils/untraced';
-import { LOCAL_MODEL_FILES, LOCAL_MODEL_MAX_TOKENS } from './model';
+import type { LocalModel } from './model';
 
 const IDLE_MS = 5 * 60_000;
 const LOAD_TIMEOUT_MS = 2 * 60_000;
@@ -42,16 +42,27 @@ function tokens(text) {
   // Keep the start marker, the first tokens, and the end marker.
   return [...ids.slice(0, config.maxTokens - 1), ids[ids.length - 1]];
 }
+const int64 = (values, n) => new ort.Tensor('int64', values, [1, n]);
 async function embed(text) {
   const ids = tokens(text);
-  const input = new BigInt64Array(ids.length);
-  for (let i = 0; i < ids.length; i++) input[i] = BigInt(ids[i]);
-  const mask = new BigInt64Array(ids.length).fill(1n);
-  const out = await session.run({
-    input_ids: new ort.Tensor('int64', input, [1, ids.length]),
-    attention_mask: new ort.Tensor('int64', mask, [1, ids.length]),
-  }, ['sentence_embedding']);
-  return Float32Array.from(out.sentence_embedding.data);
+  const n = ids.length;
+  const feeds = { input_ids: int64(BigInt64Array.from(ids, BigInt), n), attention_mask: int64(new BigInt64Array(n).fill(1n), n) };
+  // BERT-style graphs also take segment ids (all one segment here).
+  if (session.inputNames.includes('token_type_ids')) feeds.token_type_ids = int64(new BigInt64Array(n), n);
+  let vector;
+  if (config.pooling === 'sentence') {
+    vector = Float32Array.from((await session.run(feeds, ['sentence_embedding'])).sentence_embedding.data);
+  } else {
+    const hidden = (await session.run(feeds, ['last_hidden_state'])).last_hidden_state;
+    const width = hidden.dims[2];
+    vector = new Float32Array(width);
+    if (config.pooling === 'cls') vector.set(hidden.data.subarray(0, width));
+    else for (let row = 0; row < n; row++) for (let col = 0; col < width; col++) vector[col] += hidden.data[row * width + col] / n;
+  }
+  let length = 0;
+  for (const value of vector) length += value * value;
+  length = Math.sqrt(length) || 1;
+  return vector.map((value) => value / length);
 }
 let queue = Promise.resolve();
 process.on('message', (message) => {
@@ -85,8 +96,8 @@ function engineThreads(): number {
 }
 
 /** The model files are complete, by size. Their hashes were checked when they were installed. */
-export function modelFilesPresent(dir: string): boolean {
-  return LOCAL_MODEL_FILES.every((file) => {
+export function modelFilesPresent(model: LocalModel, dir: string): boolean {
+  return model.files.every((file) => {
     try { return fs.statSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ dir, file.name)).size === file.size; }
     catch { return false; }
   });
@@ -103,7 +114,11 @@ export class LocalEmbeddingEngine {
   private stderr = '';
 
   /** `node` runs the model instead of this process's own Node (the packaged runtime's, in its smoke test). */
-  constructor(private readonly dir: string, private readonly options: { idleMs?: number; node?: string; spawnChild?: typeof spawn } = {}) {}
+  constructor(
+    private readonly model: LocalModel,
+    private readonly dir: string,
+    private readonly options: { idleMs?: number; node?: string; spawnChild?: typeof spawn } = {},
+  ) {}
 
   /** Vectors for these texts, in order. Queries go ahead of records waiting to be indexed. */
   embed(texts: string[], kind: 'query' | 'document'): Promise<Float32Array[]> {
@@ -190,15 +205,16 @@ export class LocalEmbeddingEngine {
     const now = Date.now();
     this.crashes = this.crashes.filter((at) => now - at < CRASH_WINDOW_MS);
     if (this.crashes.length >= 3) return Promise.reject(new Error(`The search model stopped three times in a minute. ${this.stderr.trim().split('\n').at(-1) ?? ''}`.trim()));
-    if (!modelFilesPresent(this.dir)) return Promise.reject(new Error('The search model isn’t installed.'));
+    if (!modelFilesPresent(this.model, this.dir)) return Promise.reject(new Error('The search model isn’t installed.'));
     const require = runtimeRequire();
     const config = {
       ort: require.resolve('onnxruntime-node'),
       tokenizers: require.resolve('@huggingface/tokenizers'),
       dir: this.dir,
-      model: LOCAL_MODEL_FILES[0].name,
+      model: this.model.modelFile,
+      pooling: this.model.pooling,
       threads: engineThreads(),
-      maxTokens: LOCAL_MODEL_MAX_TOKENS,
+      maxTokens: this.model.maxTokens,
     };
     this.stderr = '';
     const child = (this.options.spawnChild ?? spawn)(untraced(this.options.node ?? process.execPath), ['-e', CHILD_SOURCE], {

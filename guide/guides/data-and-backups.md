@@ -28,7 +28,7 @@ Your data stays on your computer, with a few exceptions you choose:
 - A chat sends what it's working on to the AI provider behind its harness, like Anthropic or OpenAI, the same as when you use that tool on its own.
 - [Connectors](/docs/concepts/connectors) reach the services you connect. If you connect Gmail or Google Calendar through Composio, Composio handles those requests.
 - Your phone and other devices read your Ri over the address you give it.
-- [Search](/docs/guides/search) runs on your computer. Only if you choose another provider for it does the text of your tasks, notes and captures go to that provider.
+- [Search](/docs/guides/search) runs on your computer. Only if you choose a service for it does the text of your tasks, notes and captures go to that service.
 
 Ri downloads a few things it needs, like the search model and updates, without sending your data anywhere.
 

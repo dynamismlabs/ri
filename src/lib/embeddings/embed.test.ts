@@ -3,7 +3,7 @@ import * as q from '@/lib/db/queries';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildEmbeddingText, computeContentHash, persistEmbeddingIfCurrent, registerEmbeddingNudge, scheduleEmbedding } from './embed';
-import { LOCAL_MODEL_DIMENSIONS } from './local/model';
+import { DEFAULT_LOCAL_DIMENSIONS } from './local/model';
 
 let home: TestHome;
 beforeEach(async () => {
@@ -19,7 +19,7 @@ afterEach(async () => {
 
 /** A new Home's vector table is made at the local model's size. */
 function vector(dimension: number) {
-  const result = Array<number>(LOCAL_MODEL_DIMENSIONS).fill(0);
+  const result = Array<number>(DEFAULT_LOCAL_DIMENSIONS).fill(0);
   result[dimension] = 1;
   return result;
 }

@@ -1,21 +1,30 @@
 'use client';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, Cloud, Laptop, Loader2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/system/button';
 import { Callout } from '@/components/system/callout';
 import { Card } from '@/components/system/card';
 import { ChoiceGroup, ChoiceRow } from '@/components/system/choice-row';
 import { Field } from '@/components/system/field';
+import { Select, SelectContent, SelectItem, SelectValue } from '@/components/system/select';
+import { SelectField } from '@/components/system/select-field';
+import { StatusBadge } from '@/components/system/status-badge';
 import { trpc } from '@/lib/trpc/client';
-import { LOCAL_MODEL_BYTES, LOCAL_MODEL_LABEL, LOCAL_MODEL_TERMS } from '@/lib/embeddings/local/model';
+import { DEFAULT_LOCAL_MODEL, LOCAL_MODEL_IDS, LOCAL_MODELS, localModelBytes, type LocalModelId } from '@/lib/embeddings/local/model';
+import { SERVICE_IDS, SERVICES, type ServiceId } from '@/lib/embeddings/services';
 import type { SearchIndexStatus } from '@/lib/embeddings/indexer';
 
 const mb = (bytes: number) => `${Math.round(bytes / 1024 ** 2)} MB`;
 const count = (value: number) => value.toLocaleString();
 
-/** How search works in this Ri, and which model indexes it (docs/search.md). */
+/** One radio value per option: a local model, a service, or another provider. */
+type Option = `local:${LocalModelId}` | `service:${ServiceId}` | 'custom';
+const optionOf = (choice: SearchIndexStatus['choice']): Option =>
+  choice.kind === 'local' ? `local:${choice.model}` : choice.kind === 'service' ? `service:${choice.service}` : 'custom';
+
+/** How search works in this Ri, and what indexes it (docs/search.md). */
 export function SearchSection() {
   const client = useQueryClient();
   const options = trpc.searchIndex.status.queryOptions();
@@ -27,63 +36,103 @@ export function SearchSection() {
   const settle = (next: SearchIndexStatus) => client.setQueryData(options.queryKey, next);
   const useLocal = useMutation(trpc.searchIndex.useLocal.mutationOptions({ onSuccess: settle, onError: (e) => toast.error(e.message) }));
   const retry = useMutation(trpc.searchIndex.retry.mutationOptions({ onSuccess: settle, onError: (e) => toast.error(e.message) }));
-  const [choice, setChoice] = useState<'local' | 'custom' | null>(null);
-  useEffect(() => { if (status) setChoice((current) => current ?? status.provider); }, [status]);
+  const [selected, setSelected] = useState<Option | null>(null);
+  useEffect(() => { if (status) setSelected((current) => current ?? optionOf(status.choice)); }, [status]);
 
   if (error) return <p className="text-sm text-muted-foreground">Search settings are managed by the owner of this Ri.</p>;
-  if (!status || !choice) return <p className="text-sm text-muted-foreground">Checking search…</p>;
+  if (!status || !selected) return <p className="text-sm text-muted-foreground">Checking search…</p>;
   if (status.team) return <p className="text-sm text-muted-foreground">A team searches by keyword. Search by meaning runs in each person’s own Ri.</p>;
 
-  const choose = (value: 'local' | 'custom') => {
-    setChoice(value);
-    if (value === 'local' && status.provider !== 'local') useLocal.mutate();
+  const active = optionOf(status.choice);
+  const choose = (value: Option) => {
+    setSelected(value);
+    // A model on this computer is used as soon as it's picked. A service waits for its key.
+    if (value.startsWith('local:') && value !== active) useLocal.mutate({ model: value.slice('local:'.length) as LocalModelId });
   };
-  const unsupported = status.install?.phase === 'unsupported';
 
   return (
-    <div className="@container space-y-5">
+    <div className="@container space-y-6">
       <SearchStatus status={status} retrying={retry.isPending} onRetry={() => retry.mutate()} />
 
-      <section className="space-y-2" aria-labelledby="search-provider-label">
-        <div>
-          <h3 id="search-provider-label" className="text-sm font-medium">What indexes your records</h3>
-          <p className="text-xs text-muted-foreground">Switching indexes every record again in the background. Keyword search works the whole time.</p>
-        </div>
-        <ChoiceGroup asChild name="search-provider" value={choice} disabled={useLocal.isPending} onValueChange={(value) => choose(value as 'local' | 'custom')}>
-          <div role="group" aria-labelledby="search-provider-label" className="-mx-2 space-y-0.5">
-            <ChoiceRow selection="radio" value="local" density="compact" surface="plain" className="flex items-start gap-2.5">
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-foreground"><Laptop size={13} aria-hidden />On this computer</span>
-                <span className="mt-0.5 block text-[11px] leading-normal text-muted-foreground">
-                  {unsupported
-                    ? status.install?.unavailable
-                    : `${LOCAL_MODEL_LABEL}, a ${mb(LOCAL_MODEL_BYTES)} model from Google, runs here. Your records stay on this computer, and it costs nothing.`}
-                </span>
-              </span>
-            </ChoiceRow>
+      <ChoiceGroup asChild name="search-provider" value={selected} disabled={useLocal.isPending} onValueChange={(value) => choose(value as Option)}>
+        <div role="group" aria-label="What indexes your records" className="space-y-6">
+          <Group title="On this computer" note={status.localSupported ? 'Your records stay on this computer, and it costs nothing. The model downloads by itself and is kept out of backups.' : status.localUnavailable}>
+            {LOCAL_MODEL_IDS.map((id) => {
+              const model = LOCAL_MODELS[id];
+              return (
+                <Choice key={id} value={`local:${id}`} disabled={!status.localSupported}
+                  title={<>{model.label}<span className="font-normal text-muted-foreground">{model.maker}, {mb(localModelBytes(model))}</span>{id === DEFAULT_LOCAL_MODEL && <StatusBadge>Recommended</StatusBadge>}<InUse when={active === `local:${id}`} /></>}
+                  description={model.summary} />
+              );
+            })}
+          </Group>
+
+          <Group title="With an API key" note="Each record’s text, and what you search for, is sent to the service you pick. Bring a key from your account there.">
+            {SERVICE_IDS.map((id) => {
+              const service = SERVICES[id];
+              return (
+                <div key={id}>
+                  <Choice value={`service:${id}`} title={<>{service.label}<InUse when={active === `service:${id}`} /></>} description={service.summary} />
+                  {selected === `service:${id}` && <Indented><ServiceForm service={id} status={status} onSaved={settle} /></Indented>}
+                </div>
+              );
+            })}
             <div>
-              <ChoiceRow selection="radio" value="custom" density="compact" surface="plain" className="flex items-start gap-2.5">
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5 text-xs font-medium text-foreground"><Cloud size={13} aria-hidden />Another provider</span>
-                  <span className="mt-0.5 block text-[11px] leading-normal text-muted-foreground">Any service with the OpenAI embeddings API, like OpenAI, Ollama or LM Studio. Each record’s text is sent to it to be indexed.</span>
-                </span>
-              </ChoiceRow>
-              {choice === 'custom' && <div className="pb-2 pl-8 pr-2 pt-1"><CustomProviderForm status={status} onSaved={settle} /></div>}
+              <Choice value="custom" title={<>Another provider<InUse when={active === 'custom'} /></>} description="Any service with the OpenAI embeddings API, like Ollama, LM Studio or OpenRouter." />
+              {selected === 'custom' && <Indented><CustomProviderForm status={status} onSaved={settle} /></Indented>}
             </div>
-          </div>
-        </ChoiceGroup>
-      </section>
+          </Group>
+        </div>
+      </ChoiceGroup>
 
       <p className="text-[11px] text-muted-foreground">
-        The model on this computer is <a className="underline" href={LOCAL_MODEL_TERMS} target="_blank" rel="noreferrer">Google’s EmbeddingGemma, under the Gemma Terms of Use</a>. It downloads by itself the first time Ri starts and is kept out of backups.
+        Switching indexes every record again in the background. Keyword search works the whole time.
+        {' '}The models on this computer come with their own terms:{' '}
+        {LOCAL_MODEL_IDS.map((id, index) => (
+          <span key={id}>{index > 0 && ', '}<a className="underline" href={LOCAL_MODELS[id].license.url} target="_blank" rel="noreferrer">{LOCAL_MODELS[id].label}, {LOCAL_MODELS[id].license.name}</a></span>
+        ))}.
       </p>
     </div>
   );
 }
 
+/** What indexes the records now, wherever the selection is while choosing another. */
+function InUse({ when }: { when: boolean }) {
+  return when ? <StatusBadge tone="success">In use</StatusBadge> : null;
+}
+
+function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <section className="space-y-1.5">
+      <div>
+        <h3 className="text-sm font-medium">{title}</h3>
+        {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      </div>
+      <div className="-mx-2 space-y-0.5">{children}</div>
+    </section>
+  );
+}
+
+function Choice({ value, title, description, disabled }: { value: Option; title: ReactNode; description: ReactNode; disabled?: boolean }) {
+  return (
+    <ChoiceRow selection="radio" value={value} disabled={disabled} density="compact" surface="plain" className="flex items-start gap-2.5">
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-medium text-foreground">{title}</span>
+        <span className="mt-0.5 block text-[11px] leading-normal text-muted-foreground">{description}</span>
+      </span>
+    </ChoiceRow>
+  );
+}
+
+/** Indented to the option's text: padding, radio and gap. */
+function Indented({ children }: { children: ReactNode }) {
+  return <div className="pb-2 pl-8 pr-2 pt-1">{children}</div>;
+}
+
 function busy(status: SearchIndexStatus | undefined): boolean {
   if (!status) return true;
-  return status.remaining !== null || status.install?.phase === 'downloading' || status.install?.phase === 'verifying' || (status.mode === 'keywords' && !status.install?.error && status.install?.phase !== 'unsupported');
+  const phase = status.install?.phase;
+  return status.remaining !== null || phase === 'downloading' || phase === 'verifying' || (status.mode === 'keywords' && !status.install?.error && phase !== 'unsupported' && !status.team);
 }
 
 function SearchStatus({ status, retrying, onRetry }: { status: SearchIndexStatus; retrying: boolean; onRetry: () => void }) {
@@ -122,6 +171,48 @@ function SearchStatus({ status, retrying, onRetry }: { status: SearchIndexStatus
   );
 }
 
+function ServiceForm({ service: id, status, onSaved }: { service: ServiceId; status: SearchIndexStatus; onSaved: (status: SearchIndexStatus) => void }) {
+  const service = SERVICES[id];
+  const activeModel = status.choice.kind === 'service' && status.choice.service === id ? status.choice.model : null;
+  const [model, setModel] = useState(activeModel ?? service.models[0].id);
+  const [apiKey, setApiKey] = useState('');
+  const hasKey = status.keys.services.includes(id);
+  const save = useMutation(trpc.searchIndex.useService.mutationOptions({
+    onSuccess: (next) => { setApiKey(''); onSaved(next); toast.success(`Search uses ${service.label} now. Indexing your records again.`); },
+  }));
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    save.mutate({ service: id, model, ...(apiKey ? { apiKey } : {}) });
+  };
+  const unchanged = activeModel !== null && !apiKey.trim() && model === activeModel;
+  return (
+    <form onSubmit={submit} className="space-y-2" aria-label={`Use ${service.label}`}>
+      <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2">
+        <Field
+          id={`search-${id}-key`}
+          label="API key"
+          labelAction={<a className="text-[11px] underline" href={service.keyUrl} target="_blank" rel="noreferrer">Get a key</a>}
+          type="password"
+          autoComplete="off"
+          value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+          placeholder={hasKey ? 'Saved. Enter a new one to replace it' : `Your ${service.label} key`}
+        />
+        {service.models.length > 1 && (
+          <Select value={model} onValueChange={setModel}>
+            <SelectField id={`search-${id}-model`} className="w-full" label="Model"><SelectValue /></SelectField>
+            <SelectContent>{service.models.map((option) => <SelectItem key={option.id} value={option.id}>{option.label}</SelectItem>)}</SelectContent>
+          </Select>
+        )}
+      </div>
+      {save.error && <Callout as="p" padding="sm" tone="warning" role="alert" className="flex items-start gap-2"><AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden />{save.error.message}</Callout>}
+      <Button type="submit" size="sm" variant={activeModel ? 'secondary' : 'primary'} disabled={save.isPending || (!apiKey.trim() && !hasKey) || unchanged}>
+        {save.isPending ? `Checking ${service.label}…` : activeModel ? 'Save changes' : `Use ${service.label}`}
+      </Button>
+    </form>
+  );
+}
+
 function CustomProviderForm({ status, onSaved }: { status: SearchIndexStatus; onSaved: (status: SearchIndexStatus) => void }) {
   const saved = status.custom;
   const [baseUrl, setBaseUrl] = useState(saved?.baseUrl ?? '');
@@ -130,17 +221,17 @@ function CustomProviderForm({ status, onSaved }: { status: SearchIndexStatus; on
   const save = useMutation(trpc.searchIndex.useCustom.mutationOptions({
     onSuccess: (next) => { setApiKey(''); onSaved(next); toast.success('Search uses this provider now. Indexing your records again.'); },
   }));
-  const keepsKey = !!saved?.hasKey && saved.baseUrl === baseUrl.trim().replace(/\/+$/, '');
+  const keepsKey = status.keys.custom && saved?.baseUrl === baseUrl.trim().replace(/\/+$/, '');
   const submit = (event: FormEvent) => {
     event.preventDefault();
     save.mutate({ baseUrl, model, ...(apiKey ? { apiKey } : keepsKey ? {} : { apiKey: null }) });
   };
-  const active = status.provider === 'custom';
+  const active = status.choice.kind === 'custom';
   return (
     <form onSubmit={submit} className="space-y-2" aria-label="Another search provider">
       <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2">
-        <Field id="search-provider-url" label="Address" purpose="code" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.openai.com/v1" autoComplete="off" />
-        <Field id="search-provider-model" label="Model" purpose="code" value={model} onChange={(e) => setModel(e.target.value)} placeholder="text-embedding-3-small" autoComplete="off" />
+        <Field id="search-provider-url" label="Address" purpose="code" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://localhost:11434/v1" autoComplete="off" />
+        <Field id="search-provider-model" label="Model" purpose="code" value={model} onChange={(e) => setModel(e.target.value)} placeholder="nomic-embed-text" autoComplete="off" />
         <Field
           id="search-provider-key"
           className="@lg:col-span-2"

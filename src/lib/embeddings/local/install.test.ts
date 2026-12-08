@@ -1,19 +1,18 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LocalModelInstaller, localModelInstalled, localModelPaths, removeLocalModelsExcept, searchModelsRoot } from './install';
+import { LOCAL_MODELS, localEnginePlatform, type LocalModel } from './model';
 
-// Two small files stand in for the 210 MB model, with their real hashes.
-const files = vi.hoisted(() => {
-  const content = { 'model_q4.onnx': 'graph', 'tokenizer.json': '{"tokens":true}' } as Record<string, string>;
-  return { content };
-});
-vi.mock('./model', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./model')>();
-  const { createHash: hash } = await import('node:crypto');
-  const specs = Object.entries(files.content).map(([name, text]) => ({ name, path: name, size: Buffer.byteLength(text), sha256: hash('sha256').update(text).digest('hex') }));
-  return { ...actual, LOCAL_MODEL_FILES: specs, LOCAL_MODEL_BYTES: specs.reduce((sum, spec) => sum + spec.size, 0) };
-});
+/** A stand-in model of two small files, with their real hashes. */
+const content: Record<string, string> = { 'model_quantized.onnx': 'graph', 'tokenizer.json': '{"tokens":true}' };
+function model(id: LocalModel['id'] = 'bge-small'): LocalModel {
+  const files = Object.entries(content).map(([name, text]) => ({ name, path: `onnx/${name}`, size: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') }));
+  return { ...LOCAL_MODELS[id], files };
+}
+const supported = { supported: true };
 
 let work: string;
 beforeEach(() => {
@@ -25,69 +24,83 @@ afterEach(() => { vi.unstubAllEnvs(); fs.rmSync(work, { recursive: true, force: 
 function fetcher(override: Record<string, string> = {}) {
   return vi.fn(async (url: string | URL | Request) => {
     const name = String(url).split('/').at(-1)!;
-    const body = override[name] ?? files.content[name];
+    const body = override[name] ?? content[name];
     return new Response(body, { status: 200, headers: { 'content-length': String(Buffer.byteLength(body)) } });
   }) as unknown as typeof fetch;
 }
 
 describe('the local model installer', () => {
   it('downloads each pinned file from the pinned revision, checks it, and marks the model installed', async () => {
-    const { LocalModelInstaller, localModelInstalled, localModelPaths } = await import('./install');
     const fetch = fetcher();
-    const installer = new LocalModelInstaller({ supported: true }, fetch);
+    const bge = model();
+    const installer = new LocalModelInstaller(bge, supported, fetch);
     expect(installer.status().phase).toBe('not-installed');
     await installer.install();
-    expect(localModelInstalled()).toBe(true);
+    expect(localModelInstalled(bge)).toBe(true);
     expect(installer.status()).toMatchObject({ phase: 'installed', downloadedBytes: installer.status().totalBytes });
     expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toEqual([
-      expect.stringMatching(/^https:\/\/huggingface\.co\/onnx-community\/embeddinggemma-300m-ONNX\/resolve\/5090578d9565bb06545b4552f76e6bc2c93e4a66\/model_q4\.onnx$/),
-      expect.stringMatching(/\/tokenizer\.json$/),
+      'https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3/onnx/model_quantized.onnx',
+      'https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3/onnx/tokenizer.json',
     ]);
-    expect(fs.readFileSync(path.join(localModelPaths().model, 'tokenizer.json'), 'utf8')).toBe(files.content['tokenizer.json']);
+    expect(localModelPaths(bge).model).toBe(path.join(work, 'search-model', 'bge-small-ea104da'));
+    expect(fs.readFileSync(path.join(localModelPaths(bge).model, 'tokenizer.json'), 'utf8')).toBe(content['tokenizer.json']);
     // Installed: a second call downloads nothing.
     await installer.install();
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('refuses a file that doesn’t match its hash, keeps keyword search, and installs on the next try', async () => {
-    const { LocalModelInstaller, localModelInstalled } = await import('./install');
-    const tampered = new LocalModelInstaller({ supported: true }, fetcher({ 'tokenizer.json': '{"tokens":fals}' }));
+    const bge = model();
+    const tampered = new LocalModelInstaller(bge, supported, fetcher({ 'tokenizer.json': '{"tokens":fals}' }));
     await expect(tampered.install()).rejects.toThrow(/checksum/);
     expect(tampered.status()).toMatchObject({ phase: 'error', error: expect.stringMatching(/checksum/) });
-    expect(localModelInstalled()).toBe(false);
+    expect(localModelInstalled(bge)).toBe(false);
     const fetch = fetcher();
-    await new LocalModelInstaller({ supported: true }, fetch).install();
-    expect(localModelInstalled()).toBe(true);
+    await new LocalModelInstaller(bge, supported, fetch).install();
+    expect(localModelInstalled(bge)).toBe(true);
     // The good first file was kept from the failed attempt.
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('never downloads where the engine can’t run, or where downloading is turned off', async () => {
-    const { LocalModelInstaller } = await import('./install');
     const fetch = fetcher();
-    const intel = new LocalModelInstaller({ supported: false, unavailable: 'Search by meaning can’t run on this Mac. Its engine has no build for Intel Macs.' }, fetch);
+    const intel = new LocalModelInstaller(model(), localEnginePlatform('darwin', 'x64'), fetch);
     expect(intel.status()).toMatchObject({ phase: 'unsupported', unavailable: expect.stringContaining('Intel Macs') });
     await expect(intel.install()).rejects.toThrow('Intel Macs');
     vi.stubEnv('RI_SEARCH_MODEL_DOWNLOAD', 'off');
-    await expect(new LocalModelInstaller({ supported: true }, fetch).install()).rejects.toThrow('turned off');
+    await expect(new LocalModelInstaller(model(), supported, fetch).install()).rejects.toThrow('turned off');
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('removes the model and any partial download', async () => {
-    const { LocalModelInstaller, localModelInstalled, localModelPaths } = await import('./install');
-    const installer = new LocalModelInstaller({ supported: true }, fetcher());
-    await installer.install();
-    await installer.remove();
-    expect(localModelInstalled()).toBe(false);
-    expect(fs.existsSync(localModelPaths().root)).toBe(false);
-    expect(installer.status().phase).toBe('not-installed');
+  it('keeps only the model in use on disk', async () => {
+    const bge = model('bge-small');
+    const nomic = model('nomic-embed');
+    await new LocalModelInstaller(bge, supported, fetcher()).install();
+    await new LocalModelInstaller(nomic, supported, fetcher()).install();
+    fs.mkdirSync(`${localModelPaths(bge).model}.staging`);
+    await removeLocalModelsExcept(nomic);
+    expect(fs.readdirSync(searchModelsRoot())).toEqual(['nomic-embed-e9b6763']);
+    await removeLocalModelsExcept(null);
+    expect(fs.readdirSync(searchModelsRoot())).toEqual([]);
+    expect(localModelInstalled(nomic)).toBe(false);
   });
 
-  it('knows which computers the engine runs on', async () => {
-    const { localEnginePlatform } = await import('./model');
+  it('knows which computers the engine runs on', () => {
     expect(localEnginePlatform('darwin', 'arm64').supported).toBe(true);
     expect(localEnginePlatform('darwin', 'x64')).toMatchObject({ supported: false, unavailable: expect.stringContaining('Intel Macs') });
-    for (const target of [['linux', 'x64'], ['linux', 'arm64'], ['win32', 'x64'], ['win32', 'arm64']]) expect(localEnginePlatform(target[0], target[1]).supported).toBe(true);
+    for (const [platform, arch] of [['linux', 'x64'], ['linux', 'arm64'], ['win32', 'x64'], ['win32', 'arm64']]) expect(localEnginePlatform(platform, arch).supported).toBe(true);
     expect(localEnginePlatform('freebsd', 'x64').supported).toBe(false);
+  });
+
+  it('pins every model to a revision and hashes, each with its own vector space', () => {
+    const spaces = new Set<string>();
+    for (const local of Object.values(LOCAL_MODELS)) {
+      expect(local.revision).toMatch(/^[0-9a-f]{40}$/);
+      expect(local.files.map((file) => file.name)).toEqual(expect.arrayContaining([local.modelFile, 'tokenizer.json', 'tokenizer_config.json']));
+      for (const file of local.files) expect(file.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(local.space).toContain(local.revision.slice(0, 7));
+      spaces.add(local.space);
+    }
+    expect(spaces.size).toBe(Object.keys(LOCAL_MODELS).length);
   });
 });

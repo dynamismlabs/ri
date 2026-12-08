@@ -29,10 +29,27 @@ meaning half works. People's version: `guide/guides/search.md`.
   Macs, Windows and Linux on x64 and arm64. Intel Macs have none: there,
   search uses keywords unless the person picks another provider, and Settings
   says why (`localEnginePlatform`). Same platform story as local speech.
-- **One default and one escape hatch, not a model menu.** Settings, Search
-  offers "On this computer" or "Another provider": any OpenAI-compatible
-  `/embeddings` endpoint (OpenAI, Ollama, LM Studio, Gemini...). That one path
-  covers every hosted and self-hosted model without Ri knowing each.
+- **Three kinds of choice, grouped (2026-12-08, Trey).** Settings, Search
+  offers models on the computer, services where the person only adds an API
+  key, and last "Another provider" for any OpenAI-compatible `/embeddings`
+  endpoint (Ollama, LM Studio, OpenRouter, Cohere's compatibility API).
+  - **On this computer:** EmbeddingGemma (default, 100+ languages), Nomic
+    Embed Text v1.5 (English, faster, 40 of 40 on the retrieval check), BGE
+    Small (English, 35 MB, for older computers, reads 512 tokens). Tried and
+    left out: Qwen3 Embedding 0.6B (8-bit build found the right task 8 of 40
+    times, 1.3 GB) and Snowflake Arctic M v2 (no gain over EmbeddingGemma at
+    970 MB). Nomic can read 8,192 tokens, but a record that long takes 20 s
+    and a search would wait behind it, so it reads 2,048 like EmbeddingGemma.
+  - **With an API key:** OpenAI, Google Gemini, Voyage AI, Jina AI, Mistral
+    (`services.ts`). Each lists exactly the fields it takes: Gemini, Voyage
+    and Mistral reject unknown fields, Voyage rejects `encoding_format:
+    "float"` (so Ri never sends one), Voyage takes `input_type`, Jina `task`,
+    and Gemini's `gemini-embedding-2` takes the same text prompts as
+    EmbeddingGemma. Mistral caps a request near 16K tokens, so it gets 4
+    records of up to 12,000 characters. Cohere's compatibility API can't
+    say query or record, so it's "Another provider".
+  - Keys are sealed one per service, so switching back needs none. Another
+    provider's key is kept only for the address it was given for.
 - **Merged by rank.** Hybrid search fuses the two ranked lists with
   reciprocal-rank fusion (k = 60), not the old 70/30 blend of raw scores:
   cosine similarity and BM25 aren't on one scale, so no fixed weight holds.
@@ -47,12 +64,13 @@ meaning half works. People's version: `guide/guides/search.md`.
 
 | Piece | File | Does |
 | --- | --- | --- |
-| Model pin | `src/lib/embeddings/local/model.ts` | Revision, files, sizes, SHA-256, prompts, platform support |
-| Installer | `src/lib/embeddings/local/install.ts` | Resumable, checked download into `<work dir>/search-model/<revision>` |
+| Local models | `src/lib/embeddings/local/model.ts` | Each model's revision, files, hashes, pooling, prompts, and platform support |
+| Installer | `src/lib/embeddings/local/install.ts` | Resumable, checked download into `<work dir>/search-model/<model>-<revision>`, only the model in use kept |
+| Services | `src/lib/embeddings/services.ts` | Each service's address, models, fields and limits |
 | Engine | `src/lib/embeddings/local/engine.ts` | The model in a child Node process over IPC |
-| Provider | `src/lib/embeddings/provider.ts` | Local or custom, behind one `embed(texts, kind)` |
-| Custom | `src/lib/embeddings/custom.ts` | OpenAI-compatible client |
-| Settings | `src/lib/embeddings/settings.ts` | `<config>/search.json`, the key sealed with the integration key |
+| Provider | `src/lib/embeddings/provider.ts` | Local, service or another provider, behind one `embed(texts, kind)` |
+| Endpoint client | `src/lib/embeddings/custom.ts` | The OpenAI embeddings request, with per-service fields and limits |
+| Settings | `src/lib/embeddings/settings.ts` | `<config>/search.json`: the choice, keys sealed with the integration key |
 | Space | `src/lib/embeddings/space.ts` | Which model made the stored vectors |
 | Index | `src/lib/embeddings/indexer.ts` | Keeps vectors current in the background |
 | Search | `src/lib/embeddings/search.ts` | Vector, keyword and fused search |
@@ -64,8 +82,10 @@ The model runs in a child process spawned with `node -e <source>` (the
 source is a string in `engine.ts`, so nothing extra ships or is located at
 runtime). The child loads `onnxruntime-node` and `@huggingface/tokenizers`
 from the installation by absolute path (`runtimeRequire`), tokenizes, keeps
-the first 2,047 tokens and the end marker, and returns the model's
-`sentence_embedding` (pooled, projected, normalized in the graph).
+the first tokens up to the model's limit and the end marker, and pools the
+graph's output into one vector: EmbeddingGemma's graph pools itself
+(`sentence_embedding`), Nomic averages its tokens, BGE takes the first.
+BERT-style graphs also get `token_type_ids`. Every vector is normalized.
 
 Why a child: native code can crash, the model holds hundreds of MB, and the
 server's single thread (better-sqlite3) must never wait on it. A crash fails
@@ -76,8 +96,8 @@ Home paths. Records go one at a time, and a query goes ahead of records
 waiting, so a search waits for at most one record. In the CLI the child is
 unreferenced when idle, so `ri agent search` exits as soon as it answers.
 
-Queries and documents get the prompts EmbeddingGemma was trained with
-(`task: search result | query: ` and `title: none | text: `).
+Queries and documents get the prompts each model was trained with (in
+`model.ts`, for example EmbeddingGemma's `task: search result | query: `).
 
 ## The space
 
@@ -126,13 +146,15 @@ release's own, and on Macs drops the duplicate versioned dylib (the binding
 loads `libonnxruntime.1.dylib`), so a Mac release grows by about 46 MB. Its
 install script only downloads GPU builds, so it's off in `allowBuilds`.
 `desktop/native-probe.mjs` loads the kept build at packaging time, and
-`desktop/search-smoke.ts` runs the real model through each package's own Node
-in `desktop.yml`, with the model cached per revision. Smokes set
+`desktop/search-smoke.ts` runs every local model through each package's own
+Node in `desktop.yml`, cached until `model.ts` changes. Smokes set
 `RI_SEARCH_MODEL_DOWNLOAD=off` so each fixture Home doesn't download 210 MB.
 `pnpm dev:reseed` keeps the downloaded model across reseeds.
 
 ## Changing the model
 
-Change `model.ts` (revision, files, prefixes, dimensions) and give it a new
-`LOCAL_MODEL_ID`. Every Home starts a new space and re-indexes on its next
-start: about 100 ms a record on an Apple-chip Mac.
+Change its entry in `model.ts` (revision, files, prefixes, pooling,
+dimensions) and give it a new `space`. Every Home using it starts a new space
+and re-indexes on its next start: 10 to 100 ms a record on an Apple-chip Mac.
+To add one, add an entry: the engine needs only an ONNX graph with a
+`sentence_embedding` or `last_hidden_state` output and a `tokenizer.json`.

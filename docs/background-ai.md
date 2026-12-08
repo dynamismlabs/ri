@@ -6,8 +6,9 @@ coordinator chat, document chat, and executions already use. No background
 feature bills a model API key. **Embeddings** (`src/lib/embeddings/`) are
 the one AI call that doesn't go through a harness, since no subscription
 offers them: they run on the computer, with a local model the Home downloads
-itself, or through an OpenAI-compatible provider the person chose in
-Settings, Search (docs/search.md). Search uses keywords until one is ready.
+itself, or through a service (OpenAI, Gemini, Voyage, Jina, Mistral) or other
+OpenAI-compatible provider the person chose in Settings, Search, with their
+own key (docs/search.md). Search uses keywords until one is ready.
 
 This replaced the API-key era where deck generation, the stream urgency
 lane, image-capture extraction, and the NL MCP inner agent each called
@@ -146,8 +147,8 @@ from observed successful results.
 
 ## What still touches OpenAI intentionally
 
-- Embeddings only when the person picks another provider in Settings,
-  Search, which may be OpenAI (`src/lib/embeddings/custom.ts`). The default
+- Embeddings only when the person picks OpenAI, or another provider at
+  OpenAI's address, in Settings, Search (`src/lib/embeddings/services.ts`). The default
   is the local model, and Ri holds no OpenAI key for them (docs/search.md).
 - The dev playground (`/api/playground/chat`) — an explicit manual
   model-testing page.
