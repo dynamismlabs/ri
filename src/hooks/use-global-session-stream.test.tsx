@@ -34,3 +34,21 @@ it('refreshes the rows of chats archived or reopened anywhere, siblings included
     expect(invalidated(['session', 'archived-chat', 'events'])).toBe(false);
   } finally { await act(async () => root.unmount()); }
 });
+
+it('reads the devices again on a device event and on every reconnect, since device events are not replayed', async () => {
+  const root = createRoot(document.createElement('div'));
+  const invalidated = () => client.getQueryState(['devices'])?.isInvalidated;
+  const fresh = () => client.setQueryData(['devices'], [{ id: 'laptop', worker: { connected: true } }]);
+  try {
+    await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Listens))));
+    fresh();
+    act(() => stream.listener!('session_updated', { sessionId: 'chat', reason: 'runtime' }));
+    expect(invalidated()).toBe(false);
+    // The laptop dropped while the stream was down: the event never came, so the reconnect must catch it.
+    act(() => stream.listener!('ready', { resumed: true }));
+    expect(invalidated()).toBe(true);
+    fresh();
+    act(() => stream.listener!('device_updated', { deviceId: 'laptop' }));
+    expect(invalidated()).toBe(true);
+  } finally { await act(async () => root.unmount()); }
+});

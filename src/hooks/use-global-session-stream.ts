@@ -34,8 +34,10 @@ export function useGlobalSessionStream(): void {
       if (event === 'ready' || (event === 'session_updated' && (reason === 'runtime' || reason === 'outcome'))) {
         invalidateTaskListsSoon(queryClient);
       }
-      // A device connected, dropped, or reported sleep (P3.2).
-      if (event === 'device_updated') queryClient.invalidateQueries({ queryKey: ['devices'] });
+      // A device connected, dropped, or reported sleep (P3.2). Device events
+      // aren't replayed, so a reconnect reads the list again: a computer that
+      // went offline while this page was cut off must not keep a green dot.
+      if (event === 'device_updated' || event === 'ready') queryClient.invalidateQueries({ queryKey: ['devices'] });
     });
   }, [queryClient]);
 }
