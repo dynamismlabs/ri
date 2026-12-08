@@ -17,7 +17,7 @@ Your tasks, notes, chats and files live in one folder on the computer that runs 
 | `USER.md`, `SOUL.md`, `MEMORY.md` | What your assistant knows about you and itself. See [Your main chat](/docs/concepts/main-chat). |
 | `skills`, `skill-drafts` | Your [skills](/docs/concepts/skills). |
 | `.config` | This computer's keys and private settings. Never share it or copy it to another computer. |
-| `.work` | Scratch space and logs. Safe to lose. |
+| `.work` | Scratch space, logs and the search model. Safe to lose. |
 
 Agents' own folders, like your code repos, live wherever you put them, not in your Home. Chats' worktrees go in `.work` unless you choose another folder in **Settings**, under **This computer**. See [Where worktrees live](/docs/concepts/chats#where-worktrees-live).
 
@@ -28,6 +28,9 @@ Your data stays on your computer, with a few exceptions you choose:
 - A chat sends what it's working on to the AI provider behind its harness, like Anthropic or OpenAI, the same as when you use that tool on its own.
 - [Connectors](/docs/concepts/connectors) reach the services you connect. If you connect Gmail or Google Calendar through Composio, Composio handles those requests.
 - Your phone and other devices read your Ri over the address you give it.
+- [Search](/docs/guides/search) runs on your computer. Only if you choose another provider for it does the text of your tasks, notes and captures go to that provider.
+
+Ri downloads a few things it needs, like the search model and updates, without sending your data anywhere.
 
 ## Back it up
 

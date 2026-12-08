@@ -14,7 +14,7 @@ import { APP_SHORT_ID } from '@/constants/app';
 
 vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/embeddings/embed')>(),
-  upsertEmbedding: vi.fn(async () => {}),
+  scheduleEmbedding: vi.fn(),
 }));
 vi.setConfig({ testTimeout: 30_000 });
 

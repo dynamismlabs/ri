@@ -23,6 +23,9 @@ void (async () => {
     }
     console.info('Next SQLite/vector CJS and ESM external:', name);
   }
+  // Search by meaning's engine, from the one build packaging kept (none on Intel Macs).
+  if (process.platform === 'darwin' && process.arch === 'x64') console.info('Search engine: none on Intel Macs');
+  else console.info('Search engine:', runtime('onnxruntime-node').env.versions);
   assert(runtime('@napi-rs/canvas').createCanvas(2, 2).toBuffer('image/png').length);
   assert((await runtime('sharp')({ create: { width: 2, height: 2, channels: 4, background: '#ffffff' } }).png().toBuffer()).length);
   console.info('Canvas/sharp ready');

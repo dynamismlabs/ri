@@ -5,21 +5,23 @@ import path from 'node:path';
 import { openAsServer } from '@/test/fixtures/home';
 
 const mocks = vi.hoisted(() => ({
-  generateEmbedding: vi.fn(),
+  embed: vi.fn(),
+  resolution: null as null | { provider: unknown } | { kind: 'local'; unavailable: string },
 }));
 
-// Records made through the query layer keep their real embedding text, and
-// never reach a model: their upserts do nothing here.
-vi.mock('./embed', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./embed')>()),
-  generateEmbedding: mocks.generateEmbedding,
-  upsertEmbedding: vi.fn(async () => undefined),
-}));
+// A stand-in model of 4-number vectors, its space set up by each test.
+vi.mock('./provider', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./provider')>();
+  return {
+    ...actual,
+    resolveProvider: () => mocks.resolution ?? { provider: { kind: 'local', model: 'test:model', dimensions: 4, label: 'Test', embed: mocks.embed } },
+  };
+});
 
 const ENV_KEYS = ['RI_ROOT', 'RI_DB_PATH', 'RI_MIRROR_DISABLED'] as const;
 
 function unitVector(dimension: number): Float32Array {
-  const vector = new Float32Array(1536);
+  const vector = new Float32Array(4);
   vector[dimension] = 1;
   return vector;
 }
@@ -38,7 +40,8 @@ describe('vector search', () => {
     process.env.RI_ROOT = path.join(root, 'ri-root');
     process.env.RI_DB_PATH = path.join(root, 'ri.db');
     process.env.RI_MIRROR_DISABLED = '1';
-    mocks.generateEmbedding.mockReset();
+    mocks.embed.mockReset();
+    mocks.resolution = null;
     vi.resetModules();
   });
 
@@ -61,6 +64,8 @@ describe('vector search', () => {
   ): Promise<number> {
     const { getRawDb } = await import('@/lib/db');
     const db = getRawDb();
+    const { resetSpace } = await import('./space');
+    resetSpace(db, { model: 'test:model', dimensions: 4 });
     const result = db
       .prepare(
         `INSERT INTO embeddings(entity_type, entity_id, content_hash, text_content)
@@ -79,15 +84,15 @@ describe('vector search', () => {
     const queryVector = unitVector(0);
     await insertEmbedding('task', 'exact-match', queryVector);
     await insertEmbedding('note', 'orthogonal-match', unitVector(1));
-    mocks.generateEmbedding.mockResolvedValue(Array.from(queryVector));
+    mocks.embed.mockResolvedValue([queryVector]);
 
     const { vectorSearch } = await import('./search');
     const limitedHits = await vectorSearch('find the exact match', 1);
     const hits = await vectorSearch('find the exact match', 2);
 
     expect(limitedHits).toEqual([{ entityType: 'task', entityId: 'exact-match', score: 1 }]);
-    expect(mocks.generateEmbedding).toHaveBeenCalledTimes(2);
-    expect(mocks.generateEmbedding).toHaveBeenLastCalledWith('find the exact match');
+    expect(mocks.embed).toHaveBeenCalledTimes(2);
+    expect(mocks.embed).toHaveBeenLastCalledWith(['find the exact match'], 'query');
     expect(hits).toEqual([
       { entityType: 'task', entityId: 'exact-match', score: 1 },
       { entityType: 'note', entityId: 'orthogonal-match', score: 0 },
@@ -98,13 +103,13 @@ describe('vector search', () => {
     const queryVector = unitVector(0);
     // Two tasks nearer the query than any note, so a mixed top 2 holds no note.
     await insertEmbedding('task', 'near-task', queryVector);
-    const close = new Float32Array(1536);
+    const close = new Float32Array(4);
     close[0] = 0.9;
     close[1] = 0.1;
     await insertEmbedding('task', 'close-task', close);
     await insertEmbedding('note', 'far-note', unitVector(1));
     await insertEmbedding('stream', 'far-capture', unitVector(2));
-    mocks.generateEmbedding.mockResolvedValue(Array.from(queryVector));
+    mocks.embed.mockResolvedValue([queryVector]);
 
     const { vectorSearch } = await import('./search');
     expect((await vectorSearch('plan', 2)).map((hit) => hit.entityId)).toEqual(['near-task', 'close-task']);
@@ -133,8 +138,8 @@ describe('vector search', () => {
     expect(ftsSearch('zebra', 20, { entityType: 'stream', includeStream: false })).toEqual([]);
     // A note kind keeps notes of that kind, whatever type is asked for.
     expect(ids(ftsSearch('zebra', 20, { entityType: 'task', noteKind: 'decision' }))).toEqual([decision.id]);
-    // No embedding key: hybrid falls back to keyword hits, narrowed the same way.
-    mocks.generateEmbedding.mockRejectedValue(new Error('no key'));
+    // No model yet: hybrid answers with keyword hits, narrowed the same way.
+    mocks.resolution = { kind: 'local', unavailable: 'The search model is still downloading.' };
     expect(ids(await hybridSearch('zebra', { entityType: 'task' }))).toEqual([task.id]);
 
     const { GET } = await import('@/lib/server/operations/search');
@@ -147,62 +152,52 @@ describe('vector search', () => {
     expect(wrong).toMatchObject({ ok: false, status: 400 });
   });
 
-  it('upgrades an existing L2 vec0 table to cosine without losing vectors', async () => {
-    const firstRowid = await insertEmbedding('task', 'first', unitVector(0));
-    const secondRowid = await insertEmbedding('note', 'second', unitVector(1));
-    const dbModule = await import('@/lib/db');
-    const db = dbModule.getRawDb();
+  it('searches by meaning only with the model whose vectors are stored', async () => {
+    await insertEmbedding('task', 'stored', unitVector(0));
+    mocks.embed.mockResolvedValue([unitVector(0)]);
+    const { vectorSearch } = await import('./search');
+    const { SearchByMeaningUnavailable } = await import('./provider');
+    expect(await vectorSearch('anything', 5)).toHaveLength(1);
+    // Another model's query vector would compare unlike things: no vector search until the index starts over.
+    mocks.resolution = { provider: { kind: 'custom', model: 'custom:https://example.test/v1#other', dimensions: 4, label: 'Other', embed: mocks.embed } };
+    await expect(vectorSearch('anything', 5)).rejects.toBeInstanceOf(SearchByMeaningUnavailable);
+    mocks.resolution = { kind: 'local', unavailable: 'Search by meaning can’t run on this Mac.' };
+    await expect(vectorSearch('anything', 5)).rejects.toThrow('can’t run on this Mac');
+  });
 
-    // Recreate the pre-fix table shape to exercise the real startup upgrade.
-    db.transaction(() => {
-      db.exec(`
-        CREATE TEMP TABLE legacy_embeddings_vec AS
-        SELECT rowid, embedding FROM embeddings_vec;
-
-        DROP TABLE embeddings_vec;
-        CREATE VIRTUAL TABLE embeddings_vec USING vec0(embedding float[1536]);
-
-        INSERT INTO embeddings_vec(rowid, embedding)
-        SELECT rowid, embedding FROM legacy_embeddings_vec;
-
-        DROP TABLE legacy_embeddings_vec;
-      `);
-    })();
-
-    const legacySql = db
-      .prepare("SELECT sql FROM sqlite_master WHERE name = 'embeddings_vec'")
-      .pluck()
-      .get() as string;
-    expect(legacySql).not.toContain('distance_metric=cosine');
-
-    // The upgrade runs when the server starts.
+  it('merges meaning and keyword hits by rank, a record both find first', async () => {
     await openAsServer();
-    const migrated = dbModule.getRawDb();
-    const migratedSql = migrated
-      .prepare("SELECT sql FROM sqlite_master WHERE name = 'embeddings_vec'")
-      .pluck()
-      .get() as string;
-    expect(migratedSql).toContain('distance_metric=cosine');
+    const q = await import('@/lib/db/queries');
+    const both = q.createTask({ title: 'Book the dentist' });
+    const keywordOnly = q.createTask({ title: 'Dentist bill' });
+    const meaningOnly = q.createTask({ title: 'Teeth cleaning appointment' });
+    await insertEmbedding('task', meaningOnly.id, unitVector(0));
+    await insertEmbedding('task', both.id, unitVector(1));
+    mocks.embed.mockResolvedValue([unitVector(0)]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { hybridSearch } = await import('./search');
+    const hits = await hybridSearch('dentist', { limit: 3 });
+    expect(hits[0].entityId).toBe(both.id);
+    expect(hits.map((hit) => hit.entityId).sort()).toEqual([both.id, keywordOnly.id, meaningOnly.id].sort());
+    expect(hits.every((hit, index) => index === 0 || hit.score <= hits[index - 1].score)).toBe(true);
+    expect(hits[0].score).toBeLessThanOrEqual(1);
+    // Keywords alone when the model is unavailable, first hit scoring 1, and nothing logged.
+    mocks.resolution = { kind: 'local', unavailable: 'The search model is still downloading.' };
+    const keywords = await hybridSearch('dentist', { limit: 3 });
+    expect(keywords.map((hit) => hit.entityId).sort()).toEqual([both.id, keywordOnly.id].sort());
+    expect(keywords[0].score).toBeCloseTo(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
 
-    const matches = migrated
-      .prepare(
-        `SELECT rowid, distance
-         FROM embeddings_vec
-         WHERE embedding MATCH ? AND k = ?
-         ORDER BY distance`,
-      )
-      .all(unitVector(0), 2) as Array<{ rowid: number; distance: number }>;
-    expect(matches.map((match) => match.rowid).sort((a, b) => a - b)).toEqual([
-      firstRowid,
-      secondRowid,
-    ]);
-    expect(matches[0]?.distance).toBeCloseTo(0);
-    expect(matches[1]?.distance).toBeCloseTo(1);
-
-    // A second startup is a no-op and leaves the migrated index intact.
-    dbModule.resetDb();
-    const reopened = dbModule.getRawDb();
-    const vectorCount = reopened.prepare('SELECT COUNT(*) FROM embeddings_vec').pluck().get();
-    expect(vectorCount).toBe(2);
+  it('logs a real model failure and still answers with keywords', async () => {
+    await openAsServer();
+    const q = await import('@/lib/db/queries');
+    const task = q.createTask({ title: 'Quarterly invoices' });
+    await insertEmbedding('task', task.id, unitVector(0));
+    mocks.embed.mockRejectedValue(new Error('The search model stopped.'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { hybridSearch } = await import('./search');
+    expect((await hybridSearch('invoices')).map((hit) => hit.entityId)).toEqual([task.id]);
+    expect(warn).toHaveBeenCalledWith('[search] vector search failed, using keywords:', 'The search model stopped.');
   });
 });

@@ -17,6 +17,7 @@ import { GeneralSection } from './sections/general-section';
 import { HeartbeatSection } from './sections/heartbeat-section';
 import { ModelsSection } from './sections/models-section';
 import { VoiceSection } from './sections/voice-section';
+import { SearchSection } from './sections/search-section';
 import { BrowserSection } from './sections/browser-section';
 import { PluginsSection } from './sections/plugins-section';
 import { NotificationsSection } from './sections/notifications-section';
@@ -43,6 +44,8 @@ function SectionBody({ id }: { id: SectionId }) {
       return <ModelsSection />;
     case 'voice':
       return <VoiceSection />;
+    case 'search':
+      return <SearchSection />;
     case 'browser':
       return <BrowserSection />;
     case 'plugins':

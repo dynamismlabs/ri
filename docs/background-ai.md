@@ -3,9 +3,11 @@
 Every server-side background AI call runs through the user's default
 subscription harness (Claude Code, Codex, ...) — the same runtime the
 coordinator chat, document chat, and executions already use. No background
-feature bills a model API key. The one sanctioned direct OpenAI API use in
-the app is **embeddings** (`src/lib/embeddings/`), which silently no-op
-without `OPENAI_API_KEY` (search degrades to FTS-only).
+feature bills a model API key. **Embeddings** (`src/lib/embeddings/`) are
+the one AI call that doesn't go through a harness, since no subscription
+offers them: they run on the computer, with a local model the Home downloads
+itself, or through an OpenAI-compatible provider the person chose in
+Settings, Search (docs/search.md). Search uses keywords until one is ready.
 
 This replaced the API-key era where deck generation, the stream urgency
 lane, image-capture extraction, and the NL MCP inner agent each called
@@ -144,8 +146,9 @@ from observed successful results.
 
 ## What still touches OpenAI intentionally
 
-- Embeddings: `text-embedding-3-small` on every entity write and search
-  query (`src/lib/embeddings/embed.ts`, `search.ts`, `backfill.ts`).
+- Embeddings only when the person picks another provider in Settings,
+  Search, which may be OpenAI (`src/lib/embeddings/custom.ts`). The default
+  is the local model, and Ri holds no OpenAI key for them (docs/search.md).
 - The dev playground (`/api/playground/chat`) — an explicit manual
   model-testing page.
 - Manual scripts: `db:triage` / `db:retriage` / `eval:triage` default to

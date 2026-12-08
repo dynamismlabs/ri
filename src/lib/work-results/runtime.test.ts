@@ -33,7 +33,7 @@ vi.mock('@/lib/coordinator/harness-surface', () => ({ resolveCliCommand: () => '
 // Runtime fixtures exercise source association and files, not asynchronous embeddings.
 vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/embeddings/embed')>(),
-  upsertEmbedding: vi.fn(async () => {}), deleteEmbedding: vi.fn(),
+  scheduleEmbedding: vi.fn(), deleteEmbedding: vi.fn(),
 }));
 vi.mock('@/lib/attachments/expand-markers', () => ({ expandMarkers: async (text: string) => text }));
 vi.mock('@/lib/entity-refs/expand-markers', () => ({ expandEntityMarkers: (text: string) => text }));

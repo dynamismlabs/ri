@@ -10,6 +10,8 @@ import { runMigrations, inspectMigrationHistory, migrationsAllowed, PendingMigra
 import { runtimeRepository } from '@/lib/releases/runtime-identity';
 import { acquireDatabaseAccess } from '@/lib/service/maintenance';
 import { processState } from '@/lib/process-state';
+import { vecDefinition } from '@/lib/embeddings/space';
+import { LOCAL_MODEL_DIMENSIONS } from '@/lib/embeddings/local/model';
 
 export type DB = BetterSQLite3Database<typeof schema>;
 
@@ -61,7 +63,6 @@ export function resetDb(): void {
   closeConnection();
 }
 
-const EMBEDDINGS_VEC_DEFINITION = 'embedding float[1536] distance_metric=cosine';
 
 // FTS, triggers, sqlite-vec, and seed data that Drizzle can't express
 const EXTRA_SQL = `
@@ -192,7 +193,9 @@ CREATE INDEX IF NOT EXISTS idx_entity_projection_pending
   ON entity_projection_state (source_type, source_id)
   WHERE source_revision > links_projected_revision;
 
--- Embeddings metadata
+-- Embeddings metadata. created_at is when the vector was last made or
+-- confirmed current, which the search index compares with the record's
+-- updated_at (src/lib/embeddings/indexer.ts).
 CREATE TABLE IF NOT EXISTS embeddings (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   entity_type TEXT NOT NULL,
@@ -203,94 +206,23 @@ CREATE TABLE IF NOT EXISTS embeddings (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_embeddings_entity ON embeddings(entity_type, entity_id);
 
--- Embeddings vector index (sqlite-vec)
-CREATE VIRTUAL TABLE IF NOT EXISTS embeddings_vec USING vec0(${EMBEDDINGS_VEC_DEFINITION});
+-- Which model made the vectors below, one row. The search index starts a new
+-- space when the model changes (src/lib/embeddings/space.ts).
+CREATE TABLE IF NOT EXISTS embeddings_space (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  model TEXT NOT NULL,
+  dimensions INTEGER NOT NULL
+);
+
+-- Embeddings vector index (sqlite-vec), made at the local model's size. A Home
+-- whose space differs gets the table remade by resetSpace.
+CREATE VIRTUAL TABLE IF NOT EXISTS embeddings_vec USING vec0(${vecDefinition(LOCAL_MODEL_DIMENSIONS)});
 
 -- Seed singleton user_state row
 INSERT OR IGNORE INTO user_state (id) VALUES (1);
 `;
-
-/**
- * vec0 tables cannot be altered, and CREATE IF NOT EXISTS leaves databases
- * created before cosine search unchanged. Rebuild the virtual table in one
- * transaction, preserving the metadata-linked rowids and stored vectors.
- *
- * This is intentionally an idempotent runtime migration rather than a Drizzle
- * migration: embeddings_vec is created by EXTRA_SQL after Drizzle migrations
- * run, so a numbered migration cannot reference it on a fresh database.
- */
-function ensureCosineEmbeddingIndex(sqlite: Database.Database): void {
-  const readDefinition = () =>
-    sqlite
-      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'embeddings_vec'")
-      .get() as { sql: string | null } | undefined;
-  const usesCosine = (sql: string | null | undefined) =>
-    !!sql && /distance_metric\s*=\s*['"]?cosine['"]?/i.test(sql);
-
-  const row = readDefinition();
-
-  if (!row?.sql) {
-    throw new Error('embeddings_vec was not created during database bootstrap');
-  }
-  if (usesCosine(row.sql)) return;
-
-  const migrate = sqlite.transaction(() => {
-    // Another Ri process may have completed the migration while this
-    // connection waited for the writer lock.
-    if (usesCosine(readDefinition()?.sql)) return;
-
-    sqlite.exec(`
-      CREATE TEMP TABLE embeddings_vec_cosine_backup (
-        vector_rowid INTEGER PRIMARY KEY,
-        embedding BLOB NOT NULL
-      );
-      INSERT INTO embeddings_vec_cosine_backup(vector_rowid, embedding)
-      SELECT rowid, embedding FROM embeddings_vec;
-    `);
-
-    const sourceCount = sqlite.prepare('SELECT COUNT(*) FROM embeddings_vec').pluck().get() as number;
-    const backupCount = sqlite
-      .prepare('SELECT COUNT(*) FROM embeddings_vec_cosine_backup')
-      .pluck()
-      .get() as number;
-    if (backupCount !== sourceCount) {
-      throw new Error(`Failed to stage every embedding vector (${backupCount}/${sourceCount})`);
-    }
-
-    sqlite.exec(`
-      DROP TABLE embeddings_vec;
-      CREATE VIRTUAL TABLE embeddings_vec USING vec0(${EMBEDDINGS_VEC_DEFINITION});
-
-      INSERT INTO embeddings_vec(rowid, embedding)
-      SELECT vector_rowid, embedding
-      FROM embeddings_vec_cosine_backup
-      ORDER BY vector_rowid;
-    `);
-
-    const migratedCount = sqlite.prepare('SELECT COUNT(*) FROM embeddings_vec').pluck().get() as number;
-    const mismatchedCount = sqlite
-      .prepare(
-        `SELECT COUNT(*)
-         FROM embeddings_vec_cosine_backup backup
-         LEFT JOIN embeddings_vec migrated ON migrated.rowid = backup.vector_rowid
-         WHERE migrated.rowid IS NULL OR migrated.embedding != backup.embedding`,
-      )
-      .pluck()
-      .get() as number;
-    if (migratedCount !== sourceCount || mismatchedCount !== 0) {
-      throw new Error(
-        `Embedding vector migration validation failed ` +
-          `(expected=${sourceCount}, actual=${migratedCount}, mismatched=${mismatchedCount})`,
-      );
-    }
-
-    sqlite.exec(`
-      DROP TABLE embeddings_vec_cosine_backup;
-    `);
-  });
-
-  migrate.immediate();
-}
 
 /**
  * One-shot backfill of the entity-links index for data that predates the
@@ -357,7 +289,6 @@ export function initDatabase(sqlite: Database.Database, migrationsFolder: string
   sqlite.transaction(() => {
     sqlite.exec(EXTRA_SQL);
     ensureChatSearchBackfill(sqlite);
-    ensureCosineEmbeddingIndex(sqlite);
     ensureEntityLinksBackfill(sqlite);
   }).immediate();
 }

@@ -1,6 +1,7 @@
 import { getRawDb } from '@/lib/db';
-import { isTeamAuthority } from '@/lib/home/authority';
-import { generateEmbedding } from './embed';
+import { assertPersonalCapability, isTeamAuthority } from '@/lib/home/authority';
+import { resolveProvider, SearchByMeaningUnavailable, spaceOf } from './provider';
+import { spaceMatches } from './space';
 import { toFtsMatchQuery, normalizeFtsRank } from './fts-query';
 import type { NoteKind } from '@/db/types';
 
@@ -39,11 +40,19 @@ export interface SearchHit {
 /**
  * Vector similarity search using sqlite-vec.
  * Returns results sorted by cosine similarity descending.
+ *
+ * The query's vector comes from the same model as the stored ones, or there's
+ * no vector search: `SearchByMeaningUnavailable` while the model downloads,
+ * on a computer that can't run it, or while the index starts over for a new
+ * model. Keyword search covers those times (docs/search.md).
  */
 export async function vectorSearch(query: string, limit = 20, filter: SearchKindFilter = {}): Promise<SearchHit[]> {
+  assertPersonalCapability('Search by meaning');
+  const resolution = resolveProvider();
+  if (!('provider' in resolution)) throw new SearchByMeaningUnavailable(resolution.unavailable);
   const db = getRawDb();
-  const queryVector = await generateEmbedding(query);
-  const queryEmbedding = new Float32Array(queryVector);
+  if (!spaceMatches(db, spaceOf(resolution.provider))) throw new SearchByMeaningUnavailable('The search index is getting ready.');
+  const [queryEmbedding] = await resolution.provider.embed([query], 'query');
   const { noteKind, entityType } = filter;
   const onlyType = noteKind ? 'note' : entityType;
   if (onlyType) {
@@ -181,58 +190,53 @@ export function ftsSearch(query: string, limit = 20, filter: SearchKindFilter = 
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
+/** Reciprocal-rank fusion's constant: how much the top few ranks count over the rest. */
+const RRF_K = 60;
+
 /**
- * Hybrid search: merges vector similarity + BM25 keyword scores.
- * Default weighting: 70% vector, 30% BM25.
+ * Hybrid search: meaning (vectors) and keywords (BM25), merged by rank.
+ *
+ * Each list ranks its hits, and a hit scores 1 / (60 + rank) in each list it
+ * appears in (reciprocal-rank fusion). Ranks, not raw scores, because cosine
+ * similarity and BM25 aren't on the same scale, so no fixed weighting between
+ * them holds up. A record both lists find ranks above one only one finds.
+ * Scores are scaled so a record first in every list used scores 1.
+ *
+ * Search by keyword alone when meaning isn't available (a team, the model
+ * still downloading, an Intel Mac), with the same scale.
  */
 export async function hybridSearch(
   query: string,
-  { limit = 20, vectorWeight = 0.7, ...filter }: { limit?: number; vectorWeight?: number } & SearchKindFilter = {},
+  { limit = 20, ...filter }: { limit?: number } & SearchKindFilter = {},
 ): Promise<SearchHit[]> {
   // A team space searches by keyword only: it runs no AI (docs/homes-spec.md §9.2).
-  if (isTeamAuthority()) return ftsSearch(query, limit, filter);
-  const bm25Weight = 1 - vectorWeight;
-
-  // Run both searches in parallel. The vector half needs OPENAI_API_KEY to
-  // embed the query — degrade to FTS-only instead of failing the whole
-  // search when it's unavailable (matches upsertEmbedding's silent skip).
+  if (isTeamAuthority()) return fuseByRank([ftsSearch(query, limit, filter)], limit);
   const [vecResults, ftsResults] = await Promise.all([
     vectorSearch(query, limit * 2, filter).catch((err) => {
-      if (process.env.OPENAI_API_KEY) {
-        // A real failure, not the expected keyless path — keep it visible.
-        console.warn('[search] vector search failed, falling back to FTS:', err);
+      if (!(err instanceof SearchByMeaningUnavailable)) {
+        // A real failure, not the expected keyword-only times. Keep it visible.
+        console.warn('[search] vector search failed, using keywords:', err instanceof Error ? err.message : err);
       }
-      return [] as SearchHit[];
+      return null;
     }),
     Promise.resolve(ftsSearch(query, limit * 2, filter)),
   ]);
+  return fuseByRank(vecResults ? [vecResults, ftsResults] : [ftsResults], limit);
+}
 
-  // Merge scores by (entityType, entityId)
+/** Merge ranked lists by reciprocal rank, scaled to 0..1. */
+export function fuseByRank(lists: SearchHit[][], limit: number): SearchHit[] {
   const merged = new Map<string, SearchHit>();
-
-  for (const hit of vecResults) {
-    const key = `${hit.entityType}:${hit.entityId}`;
-    merged.set(key, {
-      entityType: hit.entityType,
-      entityId: hit.entityId,
-      score: vectorWeight * hit.score,
+  const best = lists.length / (RRF_K + 1);
+  for (const list of lists) {
+    list.forEach((hit, index) => {
+      const key = `${hit.entityType}:${hit.entityId}`;
+      const score = 1 / (RRF_K + index + 1) / best;
+      const existing = merged.get(key);
+      if (existing) existing.score += score;
+      else merged.set(key, { entityType: hit.entityType, entityId: hit.entityId, score });
     });
   }
-
-  for (const hit of ftsResults) {
-    const key = `${hit.entityType}:${hit.entityId}`;
-    const existing = merged.get(key);
-    if (existing) {
-      existing.score += bm25Weight * hit.score;
-    } else {
-      merged.set(key, {
-        entityType: hit.entityType,
-        entityId: hit.entityId,
-        score: bm25Weight * hit.score,
-      });
-    }
-  }
-
   return Array.from(merged.values())
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
@@ -266,9 +270,9 @@ function truncate(value: unknown): unknown {
  */
 export async function hybridSearchWithEntities(
   query: string,
-  { limit = 10, vectorWeight, ...filter }: { limit?: number; vectorWeight?: number } & SearchKindFilter = {},
+  { limit = 10, ...filter }: { limit?: number } & SearchKindFilter = {},
 ): Promise<SearchHitWithEntity[]> {
-  const hits = await hybridSearch(query, { limit, ...filter, ...(vectorWeight !== undefined ? { vectorWeight } : {}) });
+  const hits = await hybridSearch(query, { limit, ...filter });
   const db = getRawDb();
 
   return hits

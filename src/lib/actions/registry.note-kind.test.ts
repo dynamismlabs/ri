@@ -17,9 +17,8 @@ vi.mock('@agentex/agent', () => ({
 // Keyword search only: no query is embedded and no note is sent anywhere.
 vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/embeddings/embed')>(),
-  upsertEmbedding: vi.fn(async () => {}),
-  generateEmbedding: vi.fn(async () => { throw new Error('no embeddings in this test'); }),
-}));
+  scheduleEmbedding: vi.fn(),
+  }));
 
 const TEST_DB = path.join(os.tmpdir(), `ri-registry-note-kind-test-${process.pid}.db`);
 

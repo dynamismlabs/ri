@@ -26,7 +26,7 @@ import { subscribe, sessionChannel } from '@/lib/realtime/bus';
 // embeddings are unrelated and must not outlive the temporary connection.
 vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/embeddings/embed')>(),
-  upsertEmbedding: vi.fn(async () => {}),
+  scheduleEmbedding: vi.fn(),
   deleteEmbedding: vi.fn(),
 }));
 

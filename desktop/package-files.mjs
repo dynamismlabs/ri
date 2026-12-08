@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isBuiltin } from 'node:module';
+import { createRequire, isBuiltin } from 'node:module';
 import ts from 'typescript';
 
 /** Nothing runs with source maps (no --enable-source-maps, and Next reads none in
@@ -14,6 +14,37 @@ export function pruneDependencySourceMaps(directory) {
     else if (entry.isFile() && /(?:\.[cm]?js|\.css|\.d\.[cm]?ts)\.map$/.test(entry.name)) {
       fs.unlinkSync(file);
       removed++;
+    }
+  }
+  return removed;
+}
+
+/**
+ * onnxruntime-node (local search's engine) publishes every platform's build in
+ * one package, about 290 MB. A release keeps only its own platform's. On a Mac
+ * the package also carries its library twice, under its versioned name and
+ * under the name the binding loads (libonnxruntime.1.dylib): keep the second.
+ * Intel Macs have no build, so nothing is kept there (Ri says search by meaning
+ * isn't available on them). Returns how many folders and files it removed.
+ */
+export function pruneForeignSearchEngines(server, platform = process.platform, arch = process.arch) {
+  let root;
+  try { root = path.dirname(fs.realpathSync(createRequire(path.join(server, 'package.json')).resolve('onnxruntime-node/package.json'))); }
+  catch { return 0; }
+  let removed = 0;
+  const bin = path.join(root, 'bin');
+  if (!fs.existsSync(bin)) return 0;
+  for (const napi of fs.readdirSync(bin)) {
+    for (const os of fs.readdirSync(path.join(bin, napi))) {
+      for (const cpu of fs.readdirSync(path.join(bin, napi, os))) {
+        const folder = path.join(bin, napi, os, cpu);
+        if (os !== platform || cpu !== arch) { fs.rmSync(folder, { recursive: true, force: true }); removed++; continue; }
+        if (os !== 'darwin' || !fs.existsSync(path.join(folder, 'libonnxruntime.1.dylib'))) continue;
+        for (const name of fs.readdirSync(folder)) {
+          if (/^libonnxruntime\.\d+\.\d+\.\d+\.dylib$/.test(name)) { fs.rmSync(path.join(folder, name)); removed++; }
+        }
+      }
+      if (fs.readdirSync(path.join(bin, napi, os)).length === 0) fs.rmdirSync(path.join(bin, napi, os));
     }
   }
   return removed;

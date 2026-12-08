@@ -80,6 +80,9 @@ jobs:
     timeout-minutes: ${{ matrix.timeout }}
     env:
       MACOSX_DEPLOYMENT_TARGET: '13.5'
+      # Every smoke starts new Homes, and each would download the 210 MB search
+      # model. The search smoke below runs it once, from a cache.
+      RI_SEARCH_MODEL_DOWNLOAD: 'off'
     steps:
       - uses: actions/checkout@v4
       # pnpm 11 and newer install through pnpm/setup. Node and the store cache
@@ -191,6 +194,18 @@ jobs:
         run: |
           echo "RI_DESKTOP_PACKAGE=${{ matrix.package }}" >> "$GITHUB_ENV"
           node -e 'const fs = require("node:fs"); const pkg = require("./package.json"); fs.appendFileSync(process.env.GITHUB_ENV, `RI_RUNTIME_PACKAGE=release/ri-runtime-${pkg.version}-${process.platform}-${process.arch}\n`)'
+      # Search by meaning's engine is native (onnxruntime). Run the real model
+      # through the package's own Node and engine build on every target. The
+      # Intel Mac has no build, and the smoke checks packaging kept none there.
+      - name: Cache the search model
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ri-search-model
+          key: search-model-embeddinggemma-q4-5090578
+      - name: Qualify search by meaning in the package
+        env:
+          RI_SEARCH_MODEL_FIXTURE: ${{ runner.temp }}/ri-search-model
+        run: pnpm exec tsx desktop/search-smoke.ts "$RI_RUNTIME_PACKAGE"
       - name: Qualify headless lifecycle and crash cleanup without OS installation
         run: pnpm exec tsx desktop/service-lifecycle-smoke.ts "$RI_RUNTIME_PACKAGE" --report release/qualification/service-direct.json
       - name: Prepare the disposable Linux account's user service manager

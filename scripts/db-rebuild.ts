@@ -331,7 +331,12 @@ function rebuild(from: string, to: string): { report: Record<string, unknown>; f
       const sources = p.keepRowid ? ['o.rowid', ...p.sources] : p.sources;
       db.exec(`INSERT INTO main.${q(p.table)} (${targets.join(', ')}) SELECT ${sources.join(', ')} FROM old.${q(p.table)} AS o`);
     }
-    // 4. Vector index rows (the virtual table, not its shadow tables).
+    // 4. Vector index rows (the virtual table, not its shadow tables). The
+    // table holds one vector size, which the old file's model chose: remake
+    // the new one at that size first (src/lib/embeddings/space.ts).
+    const oldVec = db.prepare(`SELECT sql FROM old.sqlite_master WHERE name = 'embeddings_vec'`).pluck().get() as string | undefined;
+    const newVec = db.prepare(`SELECT sql FROM main.sqlite_master WHERE name = 'embeddings_vec'`).pluck().get() as string | undefined;
+    if (oldVec && newVec && oldVec !== newVec) db.exec(`DROP TABLE main.embeddings_vec; ${oldVec.replace(/^CREATE VIRTUAL TABLE\s+(?:"?main"?\.)?"?embeddings_vec"?/i, 'CREATE VIRTUAL TABLE main.embeddings_vec')}`);
     db.exec(`INSERT INTO main.embeddings_vec (rowid, embedding) SELECT rowid, embedding FROM old.embeddings_vec`);
     db.exec('COMMIT');
   } catch (err) {

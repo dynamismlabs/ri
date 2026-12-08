@@ -34,7 +34,7 @@ const { resources, executable: executablePath } = desktopPackageLayout(packaged)
 const bundledNode = path.join(resources, 'node/bin/node');
 const cli = path.join(resources, 'server/dist/cli/index.mjs');
 const env = demoEnvironment(repo, { NODE_ENV: 'production', HOME: isolatedUser, USER: process.env.USER, TMPDIR: process.env.TMPDIR, PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-  RI_DESKTOP_ROOT: root, RI_INSTALL_ROOT: path.join(base, 'runtime'), RI_DESKTOP_SMOKE: '1',
+  RI_DESKTOP_ROOT: root, RI_INSTALL_ROOT: path.join(base, 'runtime'), RI_DESKTOP_SMOKE: '1', RI_SEARCH_MODEL_DOWNLOAD: 'off',
 }, 'production');
 for (const key of ['RI_DB_PATH', 'RI_CONFIG_DIR', 'RI_WORK_DIR', 'RI_SPEECH_HELPER']) delete process.env[key];
 Object.assign(process.env, env);

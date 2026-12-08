@@ -49,6 +49,8 @@ You don't lose Ruby's documentation. When you type a Ruby lookup like `ri Array#
 
 **An update failed.** **Settings**, under **Updates**, says what went wrong. Once you've fixed it, `ri update recover` tries again. **Go back to the previous version…** under **Advanced** undoes an update.
 
+**Search only finds exact words.** Search by meaning may still be getting ready. **Settings**, under **Search**, says whether the model is downloading, couldn't download, or can't run on this computer, and **Try again** retries. See [Search](/docs/guides/search).
+
 **"Disk almost full."** Ri warns you when the computer running it has less than 10 GiB free. A full disk stops Ri, and updates need room for a snapshot, so free some space.
 
 ## Still stuck?

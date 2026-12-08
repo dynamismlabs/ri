@@ -48,6 +48,7 @@ import { resolveHomeExecutionChoices } from '@/lib/home/execution-choices';
 import { isTeamAuthority } from '@/lib/home/authority';
 import { SCRATCHPAD_MAX_LENGTH } from '@/lib/scratchpad/merge';
 import { feedbackRouter } from '@/lib/feedback/router';
+import { searchIndexRouter } from '@/lib/embeddings/router';
 
 /** A run of days for the work view (docs/work-view.md). */
 const workRangeInput = z.object({
@@ -94,6 +95,7 @@ export const appRouter = router({
   homeExecutionChoices: sp.query(({ ctx }) => resolveHomeExecutionChoices(ctx.key)),
   coordination: coordinationRouter,
   feedback: feedbackRouter,
+  searchIndex: searchIndexRouter,
   filePreviews: filePreviewsRouter,
   artifacts: artifactsRouter,
   // A chat's queue of messages waiting for their turn (docs/message-queue.md).
