@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils';
 import { RailIconButton } from '@/components/workspaces/rail-icon-button';
 import { StripFlyout } from '@/components/workspaces/rail-flyout';
 import { RailDot, RailCount, type RailTone } from '@/components/workspaces/rail-count';
+import { Kbd } from '@/components/ui/kbd';
+import { useShortcutHintsShown } from '@/lib/client/place-keys';
 import { RailFlyout } from '@/components/workspaces/rail-flyout';
 
 export interface RailPlace {
@@ -31,11 +33,13 @@ export interface RailPlace {
   tone?: RailTone;
   /** Resting on the row peeks this beside the rail (Apps), in both rails. A click still goes where `onClick` goes. */
   flyout?: { label: string; content: ReactNode };
+  /** Its keys (`HOTKEYS`), shown at the row's end on hover and focus, or on every row while ⌘ is held. In the strip, in the tooltip. */
+  shortcuts?: readonly string[];
 }
 
 /** One row in the wide rail: a glyph, a label, and what's at its right. Spreads its props so a flyout can drive it. */
 export function RailRow({
-  place: { label, icon: Icon, mark, depth, onClick, onIntent, active, count, tone = 'live', flyout },
+  place: { label, icon: Icon, mark, depth, onClick, onIntent, active, count, tone = 'live', flyout, shortcuts },
   pressed = false,
   className,
   ...props
@@ -49,10 +53,11 @@ export function RailRow({
       aria-current={active ? 'page' : undefined}
       {...props}
       data-slot="rail-row"
-      className={cn("w-full flex items-center gap-2", className)}
+      className={cn("group/rail-row w-full flex items-center gap-2", className)}
     >
       {mark ?? (Icon && <Icon size={14} className="flex-shrink-0" />)}
       <span className="truncate">{label}</span>
+      {shortcuts?.length ? <RailRowKeys shortcuts={shortcuts} /> : null}
       {count !== undefined && <RailCount count={count} tone={tone} className="ml-auto" />}
       {flyout && (
         <ChevronRight
@@ -65,13 +70,24 @@ export function RailRow({
   );
 }
 
+/** A row's keys, at its end. Quiet until the row is hovered or focused, or ⌘ is held (`place-keys.ts`). */
+function RailRowKeys({ shortcuts }: { shortcuts: readonly string[] }) {
+  const shown = useShortcutHintsShown();
+  return (
+    <span aria-hidden data-slot="rail-row-keys" data-shown={shown || undefined}
+      className="ml-auto hidden items-center gap-1 data-shown:flex pointer-fine:group-hover/rail-row:flex pointer-fine:group-focus-visible/rail-row:flex">
+      {shortcuts.map((key) => <Kbd key={key}>{key}</Kbd>)}
+    </span>
+  );
+}
+
 /** Rows for the wide rail: the places, or the verbs. */
 export function RailRows({ places, label, expanded = true }: { places: readonly RailPlace[]; label: string; expanded?: boolean }) {
   if (!expanded) return <nav aria-label={label} className="flex flex-col items-center gap-0.5">
-    {places.map(({ id, title, icon, mark, onClick, onIntent, active, count, tone = 'live', flyout }) => {
+    {places.map(({ id, title, icon, mark, onClick, onIntent, active, count, tone = 'live', flyout, shortcuts }) => {
       const badge = count !== undefined ? <RailDot tone={tone} /> : undefined;
       return flyout ? <StripFlyout key={id} icon={icon} mark={mark} label={title} contentLabel={flyout.label} onClick={onClick} onIntent={onIntent} active={active} badge={badge}>{flyout.content}</StripFlyout>
-        : <RailIconButton key={id} icon={icon} mark={mark} label={title} onClick={onClick} onPointerEnter={onIntent} onFocus={onIntent} active={active} badge={badge}/>;
+        : <RailIconButton key={id} icon={icon} mark={mark} label={title} shortcut={shortcuts?.join('  ')} onClick={onClick} onPointerEnter={onIntent} onFocus={onIntent} active={active} badge={badge}/>;
     })}
   </nav>;
   return (

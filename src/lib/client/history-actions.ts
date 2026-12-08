@@ -31,7 +31,8 @@ export function goForward(): void {
  *   - the terminal, where ⌃[ is Escape,
  *   - a code editor, where ⌘[ and ⌘] outdent and indent,
  *   - ⌃[ on a Mac, which is Escape to anyone with vim habits. `matchesHotkey`
- *     treats Ctrl as Cmd, so the Mac check asks for the real ⌘.
+ *     asks a Mac for the real ⌘ too. This check reads the desktop's own
+ *     platform, so it holds whatever the browser reports.
  */
 export function navigationKeyBlocked(event: KeyboardEvent, platform: string): boolean {
   if (event.defaultPrevented) return true;

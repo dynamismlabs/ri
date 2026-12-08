@@ -12,6 +12,7 @@ import { todayLocalDate } from '@/lib/deck/date';
 import { openBoard, useTaskBoardOpen } from '@/lib/client/task-board';
 import { openLauncher } from './launcher/launcher-store';
 import { openChatSearch } from './chat-search-store';
+import { HOTKEYS } from '@/constants/commands';
 
 
 
@@ -61,6 +62,8 @@ export function useRailPlaces({
       icon: SquareKanban,
       onClick: () => openBoard(),
       active: boardOpen,
+      // Agent Activity, then Tasks, the order of the Board's views.
+      shortcuts: [HOTKEYS.agentBoard.label, HOTKEYS.taskBoard.label],
     },
     {
       id: 'calendar',
@@ -71,6 +74,7 @@ export function useRailPlaces({
       // The week, so the calendar opens with its events, not a skeleton.
       onIntent: () => prefetchCalendar(mondayOf(todayLocalDate()), 7),
       active: calendarOpen,
+      shortcuts: [HOTKEYS.calendar.label],
     },
     {
       id: 'schedules',
@@ -93,6 +97,7 @@ export const RAIL_VERBS: readonly RailPlace[] = [
     icon: Plus,
     onClick: () => openLauncher({ workspaceId: null }),
     active: false,
+    shortcuts: [HOTKEYS.newChat.label],
   },
   {
     id: 'search',
@@ -101,6 +106,7 @@ export const RAIL_VERBS: readonly RailPlace[] = [
     icon: Search,
     onClick: () => openChatSearch(),
     active: false,
+    shortcuts: [HOTKEYS.searchChats.label],
   },
 ];
 

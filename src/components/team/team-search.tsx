@@ -2,6 +2,7 @@
 
 import { useDeferredValue, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { openLauncher } from '@/components/workspaces/launcher/launcher-store';
 import { HOTKEYS, matchesHotkey, PALETTE_COMMANDS, SEARCH_FILTERS, type PaletteCommand, type SearchFilter } from '@/constants/commands';
 import { CommandSearchItems } from '@/components/shared/command-search-items';
 import { useRecents } from '@/hooks/use-recents';
@@ -61,6 +62,7 @@ export function TeamSearch() {
     switch (command.id) {
       case 'create-task': void create.task(); break;
       case 'create-note': void create.note(); break;
+      case 'new-chat': openLauncher({ workspaceId: null }); break;
       case 'go-tasks': case 'open-task-board': nav.show('board'); break;
       case 'go-notes': nav.show('notes'); break;
       case 'go-chat': nav.show('chat'); break;
@@ -69,7 +71,7 @@ export function TeamSearch() {
     }
   };
   // A team's board is its Tasks view. The Board keys are off in a team, so no shortcut shows.
-  const commands = PALETTE_COMMANDS.filter(command => ['create-task', 'create-note', 'go-tasks', 'open-task-board', 'go-notes', 'go-chat', 'open-settings', 'send-feedback'].includes(command.id))
+  const commands = PALETTE_COMMANDS.filter(command => ['new-chat', 'create-task', 'create-note', 'go-tasks', 'open-task-board', 'go-notes', 'go-chat', 'open-settings', 'send-feedback'].includes(command.id))
     .map(command => command.id === 'open-task-board' ? { ...command, shortcut: undefined } : command);
   const fetching = (searchesRecords && results.isFetching) || (searchesChats && chats.isFetching);
   const hint = filter === 'all' ? 'Type to search across tasks, notes, and chats' : SEARCH_FILTERS[filter].hint;

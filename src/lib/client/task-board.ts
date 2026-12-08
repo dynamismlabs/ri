@@ -60,37 +60,6 @@ export function toggleBoard(view: BoardView): void {
   else openBoard({ view });
 }
 
-/** What the Board opens over and closes (its effect in `task-board-modal.tsx`): itself, the calendar, and the task, note and area slideouts. */
-const BOARD_STACK = '[data-kind="board"], [data-kind="calendar"], [data-kind="slideout"]';
-
-/** Tiptap leaves its editor on the editable element. Only the schema is read here. */
-type EditorElement = Element & { editor?: { schema: { marks: Record<string, unknown>; nodes: Record<string, unknown> } } };
-
-/**
- * Whether a Board key press (⌘B, ⌘⇧B) belongs to something else:
- *
- *   - ⌃B on a Mac, which moves the caret back a letter. `matchesHotkey`
- *     treats Ctrl as ⌘, so the Mac check asks for the real ⌘,
- *   - Ctrl in the terminal, where Ctrl+B is tmux's prefix,
- *   - another window, like Settings, the launcher or ⌘K search. The Board
- *     would open under it,
- *   - an editor with bold (⌘B) or quote (⌘⇧B), like a note's or the
- *     scratchpad's. ProseMirror takes ⌘B in every editor, bold or not, to
- *     stop the browser's own, so the chat box asks its schema instead of
- *     `defaultPrevented`,
- *   - anything else that already took the key.
- */
-export function boardKeyBlocked(event: Pick<KeyboardEvent, 'defaultPrevented' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'target'>, mac: boolean): boolean {
-  if (mac && !event.metaKey) return true;
-  const target = event.target as Element | null;
-  if (!target || typeof target.closest !== 'function') return event.defaultPrevented;
-  if (event.ctrlKey && target.closest('.xterm')) return true;
-  const dialog = target.closest('[role="dialog"], [role="alertdialog"]');
-  if (dialog && !dialog.matches(BOARD_STACK)) return true;
-  const editor = (target.closest('.ProseMirror') as EditorElement | null)?.editor;
-  if (editor) return !!(event.shiftKey ? editor.schema.nodes.blockquote : editor.schema.marks.bold);
-  return event.defaultPrevented;
-}
 export function closeTaskBoard(): void {
   if (!state.open) return;
   emit({ ...state, open: false, focusBucket: null });

@@ -3,7 +3,9 @@ title: Keyboard shortcuts
 description: Every keyboard shortcut in Ri, so you can move through your work without reaching for the mouse.
 ---
 
-On Windows and Linux, use Ctrl wherever this page says ⌘. Shortcuts that say Ctrl use Ctrl on every computer, including a Mac.
+On Windows and Linux, use Ctrl wherever this page says ⌘. Shortcuts that say Ctrl use Ctrl on every computer, including a Mac. On a Mac, Control never stands in for ⌘, so Control+E still moves to the end of a line.
+
+To see the keys for the rail, rest the pointer on a row, or hold ⌘ for a moment (Ctrl on Windows and Linux).
 
 ## Anywhere
 
@@ -16,10 +18,24 @@ On Windows and Linux, use Ctrl wherever this page says ⌘. Shortcuts that say C
 | ⌘I | Put the cursor in the chat box. |
 | ⌘E | Close the agent or chat you're in and go back to your Home. From your Home, reopen your latest chat. |
 | ⌘\ | Show or hide the rail. |
-| ⌘B | Open the Board on what your agents are doing. Press it again to close the Board. |
-| ⌘⇧B | Open the Board on your tasks. Press it again to close the Board. |
 
-In a team, ⌘J, ⌘⇧K, ⌘B and ⌘⇧B are off. In a note or task you're writing, ⌘B and ⌘⇧B make text bold or a quote instead.
+In a team, ⌘J and ⌘⇧K are off.
+
+## The rail's places
+
+These work from any screen, even while you write.
+
+| Keys | What it does |
+| --- | --- |
+| ⌘⇧O | New chat. |
+| ⌘⇧F | Search chats. |
+| ⌘⇧A | Open the Board on what your agents are doing. |
+| ⌘⇧B | Open the Board on your tasks. |
+| ⌘⇧C | Open the calendar. |
+
+Press a Board or calendar key again to close it. With the Board open, the other Board key switches to the other view. Apps and Schedules and Triggers are in search: press ⌘K and type their name.
+
+In a team, ⌘⇧O and ⌘⇧F work, and the Board and calendar keys are off.
 
 ## Search
 

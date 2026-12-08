@@ -2,7 +2,7 @@
 import { TextArea } from '@/components/system/text-area';
 
 import { useEditor, EditorContent } from '@tiptap/react'
-import StarterKit from '@tiptap/starter-kit'
+import { RiStarterKit } from './starter-kit'
 import { Markdown } from '@tiptap/markdown'
 import Placeholder from '@tiptap/extension-placeholder'
 import Typography from '@tiptap/extension-typography'
@@ -127,7 +127,7 @@ export function RichEditor({
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
-      StarterKit.configure({
+      RiStarterKit.configure({
         heading: false,
         codeBlock: false,
         // Replaced with a patched Paragraph below — upstream's

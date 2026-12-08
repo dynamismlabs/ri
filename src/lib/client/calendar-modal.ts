@@ -43,6 +43,12 @@ export function closeCalendarModal(): void {
   emit();
 }
 
+/** The calendar key (\u2318\u21E7C): open it on today, or close it. */
+export function toggleCalendarModal(): void {
+  if (state.open) closeCalendarModal();
+  else openCalendarModal();
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

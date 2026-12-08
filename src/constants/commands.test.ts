@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { HOTKEYS, matchesHotkey, matchesSendKey } from './commands';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HOTKEYS, isMacPlatform, matchesHotkey, matchesSendKey } from './commands';
 
 function key(init: Partial<Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>>): KeyboardEvent {
   return { key: '', code: '', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...init } as KeyboardEvent;
 }
+
+// Ctrl stands in for \u2318 off a Mac. Node reports the computer it runs on, so say which.
+beforeEach(() => { vi.stubGlobal('navigator', { platform: 'Win32' }); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('matchesHotkey', () => {
   it.each([
@@ -46,14 +50,47 @@ describe('matchesHotkey', () => {
     expect(matchesHotkey(key({ key: 'k', ctrlKey: true, altKey: true }), HOTKEYS.search)).toBe(false);
   });
 
-  it('tells the two Board keys apart by Shift', () => {
-    expect(matchesHotkey(key({ key: 'b', code: 'KeyB', metaKey: true }), HOTKEYS.agentBoard)).toBe(true);
+  it('gives the rail places \u2318\u21E7 and a letter, and leaves plain \u2318 and a letter to editing', () => {
+    const places = [HOTKEYS.newChat, HOTKEYS.searchChats, HOTKEYS.agentBoard, HOTKEYS.taskBoard, HOTKEYS.calendar];
+    for (const hotkey of places) {
+      const letter = hotkey.key;
+      expect(matchesHotkey(key({ key: letter.toUpperCase(), code: `Key${letter.toUpperCase()}`, metaKey: true, shiftKey: true }), hotkey), hotkey.label).toBe(true);
+      expect(matchesHotkey(key({ key: letter, code: `Key${letter.toUpperCase()}`, metaKey: true }), hotkey), hotkey.label).toBe(false);
+      expect(places.filter(other => matchesHotkey(key({ key: letter.toUpperCase(), metaKey: true, shiftKey: true }), other))).toEqual([hotkey]);
+    }
+    expect(new Set(places.map(hotkey => hotkey.label)).size).toBe(places.length);
     expect(matchesHotkey(key({ key: 'b', code: 'KeyB', metaKey: true }), HOTKEYS.taskBoard)).toBe(false);
-    expect(matchesHotkey(key({ key: 'B', code: 'KeyB', metaKey: true, shiftKey: true }), HOTKEYS.taskBoard)).toBe(true);
-    expect(matchesHotkey(key({ key: 'B', code: 'KeyB', metaKey: true, shiftKey: true }), HOTKEYS.agentBoard)).toBe(false);
-    expect(matchesHotkey(key({ key: 'b', code: 'KeyB', ctrlKey: true }), HOTKEYS.agentBoard)).toBe(true);
-    expect(matchesHotkey(key({ key: '∫', code: 'KeyB', metaKey: true, altKey: true }), HOTKEYS.agentBoard)).toBe(false);
-    expect(matchesHotkey(key({ key: 'b', code: 'KeyB' }), HOTKEYS.agentBoard)).toBe(false);
+  });
+
+  describe('on a Mac', () => {
+    beforeEach(() => { vi.stubGlobal('navigator', { platform: 'MacIntel' }); });
+
+    it('asks for the real \u2318, so Control keeps end of line, delete to end and back a letter', () => {
+      expect(isMacPlatform()).toBe(true);
+      expect(matchesHotkey(key({ key: 'e', ctrlKey: true }), HOTKEYS.closeView)).toBe(false);
+      expect(matchesHotkey(key({ key: 'k', ctrlKey: true }), HOTKEYS.search)).toBe(false);
+      expect(matchesHotkey(key({ key: 'B', ctrlKey: true, shiftKey: true }), HOTKEYS.taskBoard)).toBe(false);
+      expect(matchesHotkey(key({ key: 'e', metaKey: true }), HOTKEYS.closeView)).toBe(true);
+      expect(matchesHotkey(key({ key: 'B', metaKey: true, shiftKey: true }), HOTKEYS.taskBoard)).toBe(true);
+      // \u2303\u2318 is the system's (\u2303\u2318F full screen, \u2303\u2318Q lock), not \u2318's.
+      expect(matchesHotkey(key({ key: 'k', metaKey: true, ctrlKey: true }), HOTKEYS.search)).toBe(false);
+    });
+
+    it('keeps literal Control keys on Control', () => {
+      expect(matchesHotkey(key({ key: '.', code: 'Period', ctrlKey: true }), HOTKEYS.toggleTools)).toBe(true);
+      expect(matchesHotkey(key({ key: '`', code: 'Backquote', ctrlKey: true }), HOTKEYS.toggleTerminal)).toBe(true);
+    });
+
+    it('sends with \u2318\u21A9, not \u2303\u21A9', () => {
+      expect(matchesSendKey(key({ key: 'Enter', metaKey: true }), true)).toBe(true);
+      expect(matchesSendKey(key({ key: 'Enter', ctrlKey: true }), true)).toBe(false);
+    });
+  });
+
+  it('takes Ctrl for \u2318 on Windows and Linux', () => {
+    expect(isMacPlatform()).toBe(false);
+    expect(matchesHotkey(key({ key: 'B', ctrlKey: true, shiftKey: true }), HOTKEYS.taskBoard)).toBe(true);
+    expect(matchesHotkey(key({ key: 'e', ctrlKey: true }), HOTKEYS.closeView)).toBe(true);
   });
 
   it('zooms a preview in with + whether the keyboard types it with Shift or not, and with =', () => {
