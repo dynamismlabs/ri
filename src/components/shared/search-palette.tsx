@@ -133,11 +133,6 @@ function SearchResultItem({
           <span className="text-[8px] text-muted-foreground/60">
             {new Date(result.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
           </span>
-          {result.score != null && (
-            <span className="text-[8px] text-muted-foreground/40">
-              {(result.score * 100).toFixed(0)}%
-            </span>
-          )}
         </div>
       </div>
     </Command.Item>

@@ -1463,8 +1463,10 @@ const get_day_shape_action = defineAction({
 const search_action = defineAction({
   name: 'search',
   description:
-    'Hybrid semantic + keyword search across tasks, notes, and stream entries. Returns hydrated ' +
-    'entities with relevance scores. Use to find context before creating or answering.',
+    'Keyword + semantic search across tasks, notes, and stream entries. Returns hydrated entities, ' +
+    'best match first: records whose title holds the words lead, then the rest by relevance, open work ' +
+    'before done or archived. score only orders the results of one search. Use to find context before ' +
+    'creating or answering.',
   params: {
     query: z.string().min(1),
     limit: z.number().int().positive().max(50).optional(),
