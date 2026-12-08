@@ -79,7 +79,7 @@ function PersonalRailFooter({ collapsed }: { collapsed: boolean }) {
   if (collapsed) {
     return (
       <footer className="flex flex-shrink-0 flex-col items-center gap-1 border-t border-border/40 py-1.5">
-        {/* My Ri and its teams, once one is connected (docs/homes-spec.md §3.2). */}
+        {/* My Ri, its teams and its computers, once there is a team or a second computer (docs/homes-spec.md §3.2). */}
         <SpaceSelector variant="collapsed" />
         {reconnect && <RailIconButton icon={Plug} label={reconnect} onClick={connectAccounts} badge={<RailDot tone="attention" />} />}
         <RailUpdateRow collapsed />
@@ -101,7 +101,7 @@ function PersonalRailFooter({ collapsed }: { collapsed: boolean }) {
   }
   return (
     <footer data-slot="rail-foot" className="flex flex-shrink-0 flex-col gap-1.5 px-2 py-2 border-t border-border/40">
-      {/* My Ri and its teams, once one is connected (docs/homes-spec.md §3.2). */}
+      {/* My Ri, its teams and its computers, once there is a team or a second computer (docs/homes-spec.md §3.2). */}
       <SpaceSelector variant="wide" />
       <RailUpdateRow collapsed={false} />
       <FeedbackRailButton collapsed={false} />

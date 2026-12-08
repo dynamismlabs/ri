@@ -11,6 +11,7 @@ import { IconButton } from '@/components/system/icon-button';
 import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, KeyRound, Link2, Pencil, Plus, Trash2, Check, Loader2 } from 'lucide-react';
+import { deviceStatus } from '@/lib/devices/availability';
 import { devicesApi, type DeviceKeyView, type DeviceView, type PairDeviceResponse, type UpdateDeviceBody } from '@/lib/api/devices';
 import { settingsApi } from '@/lib/api/settings';
 import { useDevices } from '@/hooks/use-devices';
@@ -375,15 +376,6 @@ function Marker({ children, tone = 'muted' }: { children: React.ReactNode; tone?
   );
 }
 
-/** What a worker last said, for a device that runs agents. */
-function workerLine(device: DeviceView): string | null {
-  if (!device.worker?.enrolled) return null;
-  if (device.worker.compatibility?.state === 'update-required') return device.worker.compatibility.reason ?? 'Update required';
-  if (device.worker.connected) return 'Connected';
-  if (device.worker.reportedState === 'asleep') return 'Asleep';
-  return `Not connected, last seen ${formatDate(device.lastSeenAt)}`;
-}
-
 function DeviceCard({
   device,
   onChanged,
@@ -478,7 +470,8 @@ function DeviceCard({
     if (yes) revokeMutation.mutate(key.id);
   };
 
-  const status = workerLine(device);
+  // Whether a computer that runs agents can take work, in the space menu's words. The Home's own card keeps its last-active line.
+  const status = device.isHome ? null : (deviceStatus(device)?.label ?? null);
 
   return (
     <Card padding="md" className="space-y-2.5">
