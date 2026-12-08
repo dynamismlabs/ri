@@ -44,6 +44,7 @@ import { DeckContainer } from '@/components/deck/deck-container';
 import { toggleBoard } from '@/lib/client/task-board';
 import { toggleCalendarModal } from '@/lib/client/calendar-modal';
 import { installShortcutHints, placeKeyBlocked } from '@/lib/client/place-keys';
+import { ShortcutBadges } from '@/components/shared/shortcut-badges';
 import { openLauncher } from '@/components/workspaces/launcher/launcher-store';
 import { openChatSearch } from '@/components/workspaces/chat-search-store';
 
@@ -224,6 +225,7 @@ export function DashboardShell() {
         <LaunchModal />
         {!team && <TaskLaunchIntent />}
         <ChatSearchModal />
+        <ShortcutBadges />
         {!team && <><ScratchpadSheet /><ScratchpadShortcut /><AuthRecoveryCard /></>}
       </HomeShell>
     </div>

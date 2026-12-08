@@ -5,7 +5,7 @@ description: Every keyboard shortcut in Ri, so you can move through your work wi
 
 On Windows and Linux, use Ctrl wherever this page says ⌘. Shortcuts that say Ctrl use Ctrl on every computer, including a Mac. On a Mac, Control never stands in for ⌘, so Control+E still moves to the end of a line.
 
-To see the keys for the rail, hold ⌘ for a moment (Ctrl on Windows and Linux).
+To see the keys for what's on screen, hold ⌘ for a moment (Ctrl on Windows and Linux). The rail's rows and every button with a shortcut show their keys until you let go.
 
 ## Anywhere
 

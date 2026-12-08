@@ -44,7 +44,7 @@ function NavButton({
   children: React.ReactNode;
 }) {
   return (
-    <Tip label={`${label} (${hotkey})`}>
+    <Tip label={label} shortcut={hotkey}>
       <Button
         type="button"
         onClick={onClick}

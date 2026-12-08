@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseHTML } from 'linkedom';
-import { HINT_HOLD_MS, installShortcutHints, isHintModifier, placeKeyBlocked, shortcutHintsShown as shown } from './place-keys';
+import { HINT_HOLD_MS, badgeTargets, installShortcutHints, isChordLabel, isHintModifier, placeKeyBlocked, shortcutBadges, shortcutHintsShown as shown, type BadgeTarget } from './place-keys';
 
 describe('placeKeyBlocked', () => {
   const { document } = parseHTML(`<!doctype html><html><body>
@@ -41,12 +41,13 @@ describe('placeKeyBlocked', () => {
 describe('shortcut hints', () => {
   let target: EventTarget;
   let uninstall: () => void;
+  const measured: BadgeTarget[] = [{ label: '\u2318K', rect: { top: 0, left: 0, bottom: 20, right: 20, width: 20, height: 20 }, side: 'bottom' }];
   const key = (type: 'keydown' | 'keyup', key: string, repeat = false) => target.dispatchEvent(Object.assign(new Event(type), { key, repeat }));
 
   beforeEach(() => {
     vi.useFakeTimers();
     target = new EventTarget();
-    uninstall = installShortcutHints(target as Window, true);
+    uninstall = installShortcutHints(target as Window, true, () => measured);
   });
   afterEach(() => { uninstall(); vi.useRealTimers(); });
 
@@ -56,10 +57,12 @@ describe('shortcut hints', () => {
     expect(shown()).toBe(false);
     vi.advanceTimersByTime(1);
     expect(shown()).toBe(true);
+    expect(shortcutBadges()).toBe(measured);
     key('keydown', 'Meta', true);
     expect(shown()).toBe(true);
     key('keyup', 'Meta');
     expect(shown()).toBe(false);
+    expect(shortcutBadges()).toEqual([]);
   });
 
   it('never flashes on a quick shortcut like ⌘C', () => {
@@ -86,5 +89,40 @@ describe('shortcut hints', () => {
     expect(isHintModifier({ key: 'Meta' }, false)).toBe(false);
     expect(isHintModifier({ key: 'Meta' }, true)).toBe(true);
     expect(isHintModifier({ key: 'Control' }, true)).toBe(false);
+  });
+});
+
+describe('badgeTargets', () => {
+  type Fake = { shortcut: string; hidden?: 'aria' | 'faded'; rect?: Partial<DOMRect>; kbd?: boolean; strip?: boolean };
+  const element = ({ shortcut, hidden, rect, kbd, strip }: Fake) => ({
+    dataset: { shortcut },
+    closest: (selector: string) => (hidden === 'aria' && selector.includes('aria-hidden') ? {}
+      : strip && selector === '[data-shortcut-side]' ? { dataset: { shortcutSide: 'right' } } : null),
+    checkVisibility: () => hidden !== 'faded',
+    querySelector: () => (kbd ? { getClientRects: () => [{}] } : null),
+    getBoundingClientRect: () => ({ top: 10, left: 10, bottom: 30, right: 40, width: 30, height: 20, ...rect }),
+  });
+  const root = (...fakes: Fake[]) => ({ querySelectorAll: () => fakes.map(element) }) as unknown as ParentNode;
+  const viewport = { width: 1000, height: 800 };
+
+  it('badges what a person can see and reach, under it or beside it in the collapsed rail', () => {
+    expect(badgeTargets(root({ shortcut: '\u2318K' }, { shortcut: '\u2303`' }, { shortcut: '\u2318\u21E7C', strip: true }), viewport).map(t => [t.label, t.side]))
+      .toEqual([['\u2318K', 'bottom'], ['\u2303`', 'bottom'], ['\u2318\u21E7C', 'right']]);
+  });
+
+  it('skips the page behind a dialog, faded and boxless controls, off-screen ones, and keys already shown', () => {
+    expect(badgeTargets(root(
+      { shortcut: 'a', hidden: 'aria' },
+      { shortcut: 'b', hidden: 'faded' },
+      { shortcut: 'c', rect: { width: 0, height: 0 } },
+      { shortcut: 'd', rect: { top: 900, bottom: 920 } },
+      { shortcut: 'e', kbd: true },
+      { shortcut: 'kept' },
+    ), viewport).map(t => t.label)).toEqual(['kept']);
+  });
+
+  it('counts only keys held with \u2318 or \u2303, not Esc or arrows', () => {
+    for (const label of ['\u2318K', '\u2318\u21E7B', '\u2303`', '\u2325\u2318B']) expect(isChordLabel(label), label).toBe(true);
+    for (const label of ['Esc', '\u2190', 'Enter', '\u21A9', '+', '0']) expect(isChordLabel(label), label).toBe(false);
   });
 });

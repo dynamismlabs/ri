@@ -87,7 +87,7 @@ export function RailRows({ places, label, expanded = true }: { places: readonly 
     {places.map(({ id, title, icon, mark, onClick, onIntent, active, count, tone = 'live', flyout, shortcuts }) => {
       const badge = count !== undefined ? <RailDot tone={tone} /> : undefined;
       return flyout ? <StripFlyout key={id} icon={icon} mark={mark} label={title} contentLabel={flyout.label} onClick={onClick} onIntent={onIntent} active={active} badge={badge}>{flyout.content}</StripFlyout>
-        : <RailIconButton key={id} icon={icon} mark={mark} label={title} shortcut={shortcuts?.join('  ')} onClick={onClick} onPointerEnter={onIntent} onFocus={onIntent} active={active} badge={badge}/>;
+        : <RailIconButton key={id} icon={icon} mark={mark} label={title} shortcut={shortcuts?.join(' ')} onClick={onClick} onPointerEnter={onIntent} onFocus={onIntent} active={active} badge={badge}/>;
     })}
   </nav>;
   return (

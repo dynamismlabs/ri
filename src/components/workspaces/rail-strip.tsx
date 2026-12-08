@@ -32,7 +32,8 @@ import { WorkspaceSelectionProvider } from './workspace-selection-context';
  */
 export function RailStrip({ places, onToggle }: { places: readonly RailPlace[]; onToggle?: () => void }) {
   return (
-    <div className="flex h-full w-[44px] flex-col">
+    // Holding ⌘ badges the icons' keys beside them, not under: the strip is too narrow (`ShortcutBadges`).
+    <div className="flex h-full w-[44px] flex-col" data-shortcut-side="right">
       <RailHome collapsed />
       <div className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden pb-2">
         {onToggle && (
