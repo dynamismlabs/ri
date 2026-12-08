@@ -22,18 +22,19 @@ import { ensureSessionCli } from '@/lib/executor/session-cli';
 import { notify, type NotifyDeps } from '@/lib/notifications/notify';
 import { getNotifierUserId } from '@/lib/notifications/user';
 import { untraced } from '@/lib/utils/untraced';
-import { listBackups, type ListedBackup } from './list';
+import type { ListedBackup } from './list';
 import {
-  defaultPlace,
+  checkKey,
+  placeLocation,
   readBackupSettings,
   readBackupStatus,
   readRunning,
-  recordListing,
-  resolvedPlace,
   updateBackupStatus,
   type BackupCheckRecord,
+  type BackupPlace,
   type BackupRunRecord,
   type BackupStatus,
+  type PlaceStatus,
   type RunningMark,
 } from './state';
 
@@ -81,6 +82,9 @@ export function startBackupProcess(args: string[]): boolean {
   const out = fs.openSync(/* turbopackIgnore: true */ logFile, 'a', 0o600);
   try {
     const child = spawn(untraced(cli.launcher), ['backup', ...args], {
+      // The Home's work folder, never the server's checkout: nothing a backup
+      // writes by a relative path may land in code.
+      cwd: logDir,
       detached: true,
       stdio: ['ignore', out, out],
       // The Windows launcher is a .cmd, which only a shell runs.
@@ -142,47 +146,72 @@ export function startBackupTimer(run: (work: () => Promise<unknown>) => Promise<
   };
 }
 
+export interface PlaceOverview {
+  id: string;
+  kind: BackupPlace['kind'];
+  label: string;
+  /** The folder, or the rclone remote and path. */
+  location: string;
+  /** The folder beside the Home that every Home starts with. */
+  isThisComputer: boolean;
+  /** True when it survives this computer dying. Cloud storage always does. */
+  offComputer: boolean;
+  lastAttempt: NonNullable<PlaceStatus['lastAttempt']> | null;
+  lastSuccess: NonNullable<PlaceStatus['lastSuccess']> | null;
+  /** This Home's backups there as the last run found them, newest first. */
+  backups: (ListedBackup & { check: BackupCheckRecord | null })[];
+}
+
 export interface BackupOverview {
-  place: string;
-  /** True when backups go to the folder beside the Home, on this computer's own disk. */
-  isDefaultPlace: boolean;
+  places: PlaceOverview[];
+  /** True when no place survives this computer dying. */
+  onlyThisComputer: boolean;
   placeChosen: boolean;
   keep: number;
-  after: string | null;
   running: RunningMark | null;
   lastAttempt: BackupRunRecord | null;
+  /** The last run that reached every place. */
   lastSuccess: BackupRunRecord | null;
   /** When backups have been failing since, while they are. */
   failingSince: string | null;
   nextAt: string;
-  backups: (ListedBackup & { check: BackupCheckRecord | null })[];
   /** False for test homes and `RI_BACKUPS=off`. */
   enabled: boolean;
 }
 
 /**
- * Everything Settings and `ri backup status` show. The server reads small
- * files in the Home only, and shows the backups the last run found. `live`
- * (the CLI) lists the place itself, and records what it found.
+ * Everything Settings and `ri backup status` show, from small files in the
+ * Home only. Each place shows the backups the last run found there: the
+ * server never reads a place itself (a hung drive would freeze it, a bucket
+ * is a network call). `ri backup status` refreshes them first (`run.ts`).
  */
-export function backupOverview(opts: { live?: boolean } = {}): BackupOverview {
+export function backupOverview(): BackupOverview {
   const settings = readBackupSettings();
-  const place = resolvedPlace(settings);
-  if (opts.live) recordListing(place, listBackups(place));
   const status = readBackupStatus();
-  const listed = status.listing && path.resolve(/* turbopackIgnore: true */ status.listing.place) === path.resolve(/* turbopackIgnore: true */ place) ? status.listing.backups : [];
+  const places = settings.places.map((place): PlaceOverview => {
+    const s = status.places?.[place.id];
+    return {
+      id: place.id,
+      kind: place.kind,
+      label: place.label,
+      location: placeLocation(place),
+      isThisComputer: place.kind === 'folder' && place.path === null,
+      offComputer: place.kind === 'cloud' || place.offComputer,
+      lastAttempt: s?.lastAttempt ?? null,
+      lastSuccess: s?.lastSuccess ?? null,
+      backups: (s?.listing?.backups ?? []).map((b) => ({ ...b, check: status.checks?.[checkKey(place.id, b.name)] ?? null })),
+    };
+  });
   return {
-    place,
-    isDefaultPlace: settings.place === null || path.resolve(/* turbopackIgnore: true */ settings.place) === path.resolve(/* turbopackIgnore: true */ defaultPlace()),
+    places,
+    onlyThisComputer: !places.some((p) => p.offComputer),
     placeChosen: settings.placeChosen,
     keep: settings.keep,
-    after: settings.after,
     running: readRunning(),
     lastAttempt: status.lastAttempt ?? null,
     lastSuccess: status.lastSuccess ?? null,
     failingSince: status.failingSince ?? null,
     nextAt: nextBackupAt(status).toISOString(),
-    backups: listed.map((b) => ({ ...b, check: status.checks?.[b.name] ?? null })),
     enabled: scheduledBackupsEnabled(),
   };
 }

@@ -1,16 +1,17 @@
 /**
  * `<app> backup`: this Home's nightly backups (docs/backups.md).
  *
- *   ri backup                     back up now, and wait for it
- *   ri backup status              where they go, how the last went, the backups there
- *   ri backup place <folder>      send them to a folder: a cloud drive, a drive, a share
- *   ri backup place --this-computer   the folder beside the Home (the default)
- *   ri backup keep <n>            how many to keep
- *   ri backup after "<command>"   run a command after each backup, to send it on
- *   ri backup after --clear
- *   ri backup check [name]        read a backup back and prove it would restore
- *   ri backup recovery-key        the key that opens a backup's secrets
- *   ri backup run --scheduled     what the Home's nightly timer starts
+ *   ri backup                        back up now, to every place, and wait for it
+ *   ri backup status                 every place, how the last backup went there, the backups there
+ *   ri backup places                 places Ri can see here, and the rclone remotes set up
+ *   ri backup add <folder>           add a folder: a cloud drive's, another drive, a share
+ *   ri backup add --this-computer    add the folder beside the Home back
+ *   ri backup add --cloud <remote:path>   add cloud storage set up in rclone
+ *   ri backup remove <place>         stop sending backups there (they stay where they are)
+ *   ri backup keep <n>               how many each place keeps
+ *   ri backup check [name]           read a backup back and prove it would restore
+ *   ri backup recovery-key           the key that opens a backup's secrets
+ *   ri backup run --scheduled        what the Home's nightly timer starts
  *
  * Restoring is `ri home import <backup> --recovery-key <key>` in an empty
  * folder, then `ri home claim` and `ri start`.
@@ -28,29 +29,36 @@ function when(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+function fail(message: string): void {
+  console.error(message);
+  process.exitCode = 1;
+}
+
 async function backUpNow(scheduled: boolean): Promise<void> {
   const { runBackup } = await import('@/lib/backups/run');
+  const stamp = () => (scheduled ? `${new Date().toISOString()} ` : '');
   const record = await runBackup({
     by: scheduled ? 'schedule' : 'person',
-    log: (line) => console.log(scheduled ? `${new Date().toISOString()} ${line}` : pc.dim(line)),
+    log: (line) => console.log(scheduled ? `${stamp()}${line}` : pc.dim(line)),
   });
   if (!record) {
-    console.log(scheduled ? `${new Date().toISOString()} A backup or check is already running.` : 'A backup or check is already running. `ri backup status` shows it.');
+    console.log(`${stamp()}A backup or check is already running.${scheduled ? '' : ' `ri backup status` shows it.'}`);
     return;
   }
   if (!record.ok) {
-    console.error(scheduled ? `${record.finishedAt} failed: ${record.error}` : pc.red(record.error ?? 'The backup failed.'));
+    console.error(scheduled ? `${stamp()}failed: ${record.error}` : pc.red(record.error ?? 'The backup failed.'));
     process.exitCode = 1;
     return;
   }
-  const line = `Backed up in ${record.seconds}s, ${bytes(record.bytes)}: ${record.dir}`;
-  console.log(scheduled ? `${record.finishedAt} ${line}` : pc.green(line));
+  const places = (record.places ?? []).map((p) => p.label).join(', ');
+  const line = `Backed up in ${record.seconds}s, ${bytes(record.bytes)}, to ${places}: ${record.name}`;
+  console.log(scheduled ? `${stamp()}${line}` : pc.green(line));
 }
 
 export function registerBackupCommand(program: Command) {
   const backup = program
     .command('backup')
-    .description("Back up this Home now, or see and change where its nightly backups go")
+    .description('Back up this Home now, or see and change where its nightly backups go')
     .action(() => backUpNow(false));
 
   backup
@@ -61,115 +69,122 @@ export function registerBackupCommand(program: Command) {
 
   backup
     .command('status')
-    .description('Where backups go, how the last one went, and the backups there')
+    .description('Every place backups go, how the last backup went there, and the backups there')
     .option('--json', 'print it as JSON')
     .action(async (opts: { json?: boolean }) => {
+      const { refreshListings } = await import('@/lib/backups/run');
       const { backupOverview } = await import('@/lib/backups/schedule');
-      const o = backupOverview({ live: true });
+      const problems = await refreshListings();
+      const o = backupOverview();
       if (opts.json) {
-        console.log(JSON.stringify(o, null, 2));
+        console.log(JSON.stringify({ ...o, listingProblems: problems }, null, 2));
         return;
       }
-      console.log(`Backups go to ${o.place}${o.isDefaultPlace ? pc.yellow(' (this computer only)') : ''}, keeping ${o.keep}.`);
-      if (o.after) console.log(`After each one: ${o.after}`);
       if (!o.enabled) console.log(pc.yellow('Nightly backups are off for this Home.'));
       if (o.running) console.log(pc.cyan(`${o.running.kind === 'check' ? `Checking ${o.running.target}` : 'Backing up'} since ${when(o.running.startedAt)}.`));
-      if (o.lastAttempt && !o.lastAttempt.ok) console.log(pc.red(`Last backup failed ${when(o.lastAttempt.finishedAt)}: ${o.lastAttempt.error}`));
-      console.log(o.lastSuccess ? `Last backup: ${when(o.lastSuccess.finishedAt)}.` : 'No backups yet.');
-      console.log(pc.dim(`Next: ${when(o.nextAt)}.`));
-      for (const b of o.backups) {
-        const check = b.check ? (b.check.ok ? pc.green(' checked') : pc.red(` check failed: ${b.check.problems[0]}`)) : '';
-        console.log(`  ${b.name}  ${bytes(b.totalBytes)}${check}`);
+      if (o.lastAttempt && !o.lastAttempt.ok) console.log(pc.red(`Last backup ${when(o.lastAttempt.finishedAt)}: ${o.lastAttempt.error}`));
+      console.log(o.lastSuccess ? `Last backup everywhere: ${when(o.lastSuccess.finishedAt)}.` : 'No backup has reached every place yet.');
+      console.log(pc.dim(`Next: ${when(o.nextAt)}. Each place keeps ${o.keep}.`));
+      if (o.onlyThisComputer) console.log(pc.yellow("Every place is on this computer, so backups won't survive it dying. Add one with `ri backup add`."));
+      o.places.forEach((p, i) => {
+        console.log('');
+        console.log(`${i + 1}. ${pc.bold(p.label)}${p.location === p.label ? '' : `  ${pc.dim(p.location)}`}`);
+        if (problems[p.id]) console.log(pc.red(`   Couldn't look: ${problems[p.id]}`));
+        else if (p.lastAttempt && !p.lastAttempt.ok) console.log(pc.red(`   Last try ${when(p.lastAttempt.at)}: ${p.lastAttempt.error}`));
+        if (p.backups.length === 0) console.log(pc.dim('   No backups here yet.'));
+        for (const b of p.backups) {
+          const check = b.check ? (b.check.ok ? pc.green('  checked') : pc.red(`  check failed: ${b.check.problems[0]}`)) : '';
+          console.log(`   ${b.name}  ${bytes(b.totalBytes)}${check}`);
+        }
+      });
+    });
+
+  backup
+    .command('places')
+    .description('Places Ri can see on this computer, and the cloud storage rclone has set up')
+    .action(async () => {
+      const { suggestPlaces } = await import('@/lib/backups/places');
+      const { rcloneRemotes } = await import('@/lib/backups/cloud');
+      console.log('Folders:');
+      for (const s of suggestPlaces()) console.log(`  ${s.label.padEnd(24)} ${s.path}${s.offComputer ? '' : pc.dim('  (this computer only)')}`);
+      const rclone = await rcloneRemotes();
+      console.log('');
+      if (!rclone.installed) console.log(pc.dim('Cloud storage: install rclone to add Backblaze, R2, S3 and more (guide: Send backups to cloud storage).'));
+      else if (rclone.remotes.length === 0) console.log(pc.dim('Cloud storage: rclone has no remotes yet. Set one up with `rclone config`.'));
+      else console.log(`Cloud storage in rclone: ${rclone.remotes.join(', ')}`);
+      console.log(pc.dim('Add one with `ri backup add <folder>` or `ri backup add --cloud <remote:path>`.'));
+    });
+
+  backup
+    .command('add [folder]')
+    .description('Add a place backups go: a folder, this computer, or cloud storage set up in rclone')
+    .option('--this-computer', 'the folder beside the Home, on this computer')
+    .option('--cloud <remote>', 'an rclone remote and path, like b2:my-ri-backups')
+    .option('--label <name>', 'what to call it')
+    .action(async (folder: string | undefined, opts: { thisComputer?: boolean; cloud?: string; label?: string }) => {
+      const { PlaceError, addCloudPlace, addFolderPlace } = await import('@/lib/backups/manage');
+      const { placeLocation } = await import('@/lib/backups/state');
+      if (!folder && !opts.thisComputer && !opts.cloud) return fail('Give a folder, --this-computer or --cloud <remote:path>. `ri backup places` lists what Ri can see.');
+      try {
+        const { place, settings } = opts.cloud
+          ? await addCloudPlace(opts.cloud, { label: opts.label })
+          : addFolderPlace(opts.thisComputer ? null : folder!, { label: opts.label });
+        const where = placeLocation(place) === place.label ? place.label : `${place.label} (${placeLocation(place)})`;
+        console.log(pc.green(`Backups go to ${where} too.`), pc.dim(`${settings.places.length} places now. Run \`ri backup\` to make one now.`));
+      } catch (err) {
+        if (!(err instanceof PlaceError)) throw err;
+        fail(err.message);
       }
     });
 
   backup
-    .command('place [folder]')
-    .description('Choose the folder backups go into')
-    .option('--this-computer', 'the folder beside the Home, on this computer (the default)')
-    .action(async (folder: string | undefined, opts: { thisComputer?: boolean }) => {
-      const { updateBackupSettings, defaultPlace } = await import('@/lib/backups/state');
-      const { suggestPlaces, validatePlace } = await import('@/lib/backups/places');
-      if (opts.thisComputer) {
-        updateBackupSettings({ place: null, placeChosen: true });
-        console.log(`Backups go to ${defaultPlace()}, on this computer. They won't survive this computer dying.`);
-        return;
+    .command('remove <place>')
+    .description('Stop sending backups to a place, by its number, name, folder or remote (its backups stay)')
+    .action(async (input: string) => {
+      const { PlaceError, findPlace, removePlace } = await import('@/lib/backups/manage');
+      const place = findPlace(input);
+      if (!place) return fail(`There's no place ${input}. \`ri backup status\` lists them.`);
+      try {
+        removePlace(place.id);
+        console.log(`Backups no longer go to ${place.label}. The ones already there stay.`);
+      } catch (err) {
+        if (!(err instanceof PlaceError)) throw err;
+        fail(err.message);
       }
-      if (!folder) {
-        console.log('Places Ri can see here:');
-        for (const s of suggestPlaces()) console.log(`  ${s.label.padEnd(16)} ${s.path}${s.offComputer ? '' : pc.dim('  (this computer only)')}`);
-        console.log(pc.dim('Choose one with `ri backup place <folder>`.'));
-        return;
-      }
-      const checked = validatePlace(folder);
-      if (!checked.ok) {
-        console.error(checked.reason);
-        process.exitCode = 1;
-        return;
-      }
-      updateBackupSettings({ place: checked.path, placeChosen: true });
-      console.log(pc.green(`Backups go to ${checked.path}.`), pc.dim('Run `ri backup` to make one now.'));
     });
 
   backup
     .command('keep <count>')
-    .description('How many backups to keep (the oldest are removed)')
+    .description('How many backups each place keeps (the oldest are removed)')
     .action(async (count: string) => {
       const { updateBackupSettings, MAX_KEEP } = await import('@/lib/backups/state');
       const n = Number(count);
-      if (!Number.isInteger(n) || n < 1 || n > MAX_KEEP) {
-        console.error(`Give a whole number from 1 to ${MAX_KEEP}.`);
-        process.exitCode = 1;
-        return;
-      }
+      if (!Number.isInteger(n) || n < 1 || n > MAX_KEEP) return fail(`Give a whole number from 1 to ${MAX_KEEP}.`);
       updateBackupSettings({ keep: n });
-      console.log(`Keeping the newest ${n}.`);
-    });
-
-  backup
-    .command('after [command]')
-    .description('Run a command after each backup, to send it to cloud storage')
-    .option('--clear', 'stop running one')
-    .action(async (command: string | undefined, opts: { clear?: boolean }) => {
-      const { readBackupSettings, updateBackupSettings } = await import('@/lib/backups/state');
-      if (opts.clear) {
-        updateBackupSettings({ after: null });
-        console.log('Nothing runs after a backup now.');
-        return;
-      }
-      if (!command) {
-        const current = readBackupSettings().after;
-        console.log(current ? `After each backup: ${current}` : 'Nothing runs after a backup.');
-        console.log(pc.dim('It runs with RI_BACKUP_DIR (the new backup), RI_BACKUP_PLACE (the folder they go to) and RI_BACKUP_NAME set.'));
-        return;
-      }
-      updateBackupSettings({ after: command });
-      console.log(`After each backup: ${command}`);
-      console.log(pc.dim('If it fails, the backup counts as failed and Ri tells you. Run `ri backup` to try it now.'));
+      console.log(`Each place keeps the newest ${n}.`);
     });
 
   backup
     .command('check [name]')
-    .description('Read a backup back and prove it would restore (the newest when no name is given)')
-    .action(async (name: string | undefined) => {
+    .description('Read a backup in a folder back and prove it would restore (the newest when no name is given)')
+    .option('--place <place>', 'which folder place, by number, name or folder (the first folder when not given)')
+    .action(async (name: string | undefined, opts: { place?: string }) => {
+      const { BackupError, refreshListings, runCheck } = await import('@/lib/backups/run');
+      const { findPlace } = await import('@/lib/backups/manage');
       const { backupOverview } = await import('@/lib/backups/schedule');
-      const { runCheck } = await import('@/lib/backups/run');
-      const target = name ?? backupOverview({ live: true }).backups[0]?.name;
-      if (!target) {
-        console.error('There are no backups to check yet. Run `ri backup` first.');
-        process.exitCode = 1;
-        return;
-      }
-      console.log(pc.dim(`Checking ${target}...`));
-      const { BackupError } = await import('@/lib/backups/run');
+      const { readBackupSettings } = await import('@/lib/backups/state');
+      const place = opts.place ? findPlace(opts.place) : readBackupSettings().places.find((p) => p.kind === 'folder') ?? null;
+      if (!place) return fail(opts.place ? `There's no place ${opts.place}.` : 'No place is a folder on this computer, so there is nothing to check here.');
+      await refreshListings();
+      const target = name ?? backupOverview().places.find((p) => p.id === place.id)?.backups[0]?.name;
+      if (!target) return fail(`There are no backups in ${place.label} yet. Run \`ri backup\` first.`);
+      console.log(pc.dim(`Checking ${target} in ${place.label}...`));
       let result: Awaited<ReturnType<typeof runCheck>>;
       try {
-        result = await runCheck(target, { by: 'person' });
+        result = await runCheck(place.id, target, { by: 'person' });
       } catch (err) {
         if (!(err instanceof BackupError)) throw err;
-        console.error(err.message);
-        process.exitCode = 1;
-        return;
+        return fail(err.message);
       }
       if (!result) {
         console.log('A backup or check is already running. `ri backup status` shows it.');

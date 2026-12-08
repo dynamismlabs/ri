@@ -144,3 +144,39 @@ export function validatePlace(input: string, root = getAppRoot()): { ok: true; p
   if (!isDir(path.dirname(resolved))) return { ok: false, reason: `${path.dirname(resolved)} doesn't exist. If it's a drive, connect it first.` };
   return { ok: true, path: resolved };
 }
+
+/**
+ * What to call a folder a person added, and whether it survives this
+ * computer dying: the suggestion it sits in (iCloud Drive, a drive), or else
+ * whether it's on another disk than the Home.
+ */
+export function describeFolder(folder: string, opts: { root?: string; suggestions?: PlaceSuggestion[] } = {}): { label: string; offComputer: boolean } {
+  const root = opts.root ?? getAppRoot();
+  const suggestions = opts.suggestions ?? suggestPlaces({ root });
+  const match = suggestions
+    .filter((s) => s.kind !== 'this-computer')
+    .map((s) => ({ s, base: path.dirname(s.path) }))
+    .filter(({ base }) => folder === base || folder.startsWith(base + path.sep))
+    .sort((a, b) => b.base.length - a.base.length)[0];
+  if (match) return { label: match.s.label, offComputer: true };
+  let offComputer = false;
+  try {
+    let existing = folder;
+    while (!fs.existsSync(/* turbopackIgnore: true */ existing)) existing = path.dirname(existing);
+    offComputer = fs.statSync(/* turbopackIgnore: true */ existing).dev !== fs.statSync(/* turbopackIgnore: true */ root).dev;
+  } catch {
+    // Unknown: count it as this computer, which only makes Ri warn.
+  }
+  return { label: path.basename(folder) || folder, offComputer };
+}
+
+/** An rclone remote and path, like `b2:my-ri-backups`. The remote must be one rclone has set up. */
+export function validateRemote(input: string, remotes: string[]): { ok: true; remote: string } | { ok: false; reason: string } {
+  const remote = input.trim();
+  const m = /^([A-Za-z0-9_][A-Za-z0-9_\-. ]*):(.*)$/.exec(remote);
+  if (!m) return { ok: false, reason: 'Give an rclone remote and a path, like b2:my-ri-backups.' };
+  if (!remotes.includes(`${m[1]}:`)) {
+    return { ok: false, reason: remotes.length > 0 ? `rclone has no remote named ${m[1]}. It has ${remotes.join(', ')}.` : `rclone has no remote named ${m[1]}. Set one up with rclone config first.` };
+  }
+  return { ok: true, remote };
+}

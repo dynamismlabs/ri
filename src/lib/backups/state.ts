@@ -6,48 +6,78 @@
  * so the recovery key is never inside what it locks, and a Home moved to
  * another computer chooses its own place there.
  *
- *   settings.json  the place, how many to keep, the after-backup command, the key
- *   status.json    the last attempt, the last success, a failing streak, checks
+ *   settings.json  the places, how many each keeps, the recovery key
+ *   status.json    the last run, each place's last result and backups, checks
  *   running.json   the backup or check running now, by process id
  *
  * The server only reads these and starts runs. The run itself is a separate
  * `ri backup` process (`schedule.ts`), so all three are files, not memory.
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { atomicWriteFile, withFileLock } from '@/lib/config/atomic-file';
 import { getAppRoot, getConfigDir } from '@/lib/config/paths';
+import { THIS_COMPUTER_ID } from './constants';
 import type { ListedBackup } from './list';
 import { newRecoveryKey, parseRecoveryKey, recoveryKeyId } from './pack';
 
+export { THIS_COMPUTER_ID };
 export const DEFAULT_KEEP = 7;
 export const MAX_KEEP = 60;
 
+/**
+ * A place backups go. A folder is anything that shows up as one: this
+ * computer, another drive, a network share, or a cloud drive's folder
+ * (iCloud Drive, Dropbox, Google Drive, OneDrive). Cloud storage is an rclone
+ * remote and path (`b2:my-ri-backups`), for buckets and servers with no folder
+ * on this computer (`cloud.ts`).
+ */
+export type BackupPlace =
+  | {
+      id: string;
+      kind: 'folder';
+      /** Null means the folder beside the Home (`defaultPlace`). */
+      path: string | null;
+      label: string;
+      /** True when it survives this computer dying: another drive, a share, a cloud drive's folder. */
+      offComputer: boolean;
+    }
+  | { id: string; kind: 'cloud'; remote: string; label: string };
+
 export interface BackupSettings {
-  /** The folder backups go into. Null means the default beside the Home (`defaultPlace`). */
-  place: string | null;
-  /** True once the person has chosen a place, the default included. Get started asks until then. */
+  /** Every backup goes to all of these. Never empty. */
+  places: BackupPlace[];
+  /** True once the person has chosen where backups go, this computer included. Get started asks until then. */
   placeChosen: boolean;
-  /** How many of this Home's backups to keep in the place. */
+  /** How many of this Home's backups each place keeps. */
   keep: number;
-  /** A shell command run after each backup, to send it on (docs: cloud storage). */
-  after: string | null;
   /** Locks the Home's secrets inside each backup (`pack.ts`). */
   recoveryKey: string;
+}
+
+/** How one place did in one run. */
+export interface PlaceResult {
+  id: string;
+  label: string;
+  ok: boolean;
+  error?: string;
 }
 
 export interface BackupRunRecord {
   startedAt: string;
   finishedAt: string;
+  /** True when the backup reached every place. */
   ok: boolean;
   /** What went wrong, in words a person can act on. */
   error?: string;
-  /** The finished backup's folder, when one was written. */
-  dir?: string;
+  /** The backup's name, `ri-<stamp>`, the same in every place. */
+  name?: string;
   bytes?: number;
   seconds?: number;
   by: 'schedule' | 'person';
+  places?: PlaceResult[];
 }
 
 export interface BackupCheckRecord {
@@ -56,31 +86,41 @@ export interface BackupCheckRecord {
   problems: string[];
 }
 
+export interface PlaceStatus {
+  lastAttempt?: { at: string; ok: boolean; error?: string };
+  lastSuccess?: { at: string; name: string };
+  /**
+   * This Home's backups there, as the last run found them. The server shows
+   * this and never reads a place itself: a drive that stopped answering would
+   * hang its one thread, and a bucket is a network call. `ri backup`
+   * processes keep it current.
+   */
+  listing?: { at: string; backups: ListedBackup[] };
+}
+
 export interface BackupStatus {
   /** When this Home first looked at backups. The first nightly backup is the next 03:30 after it. */
   firstSeenAt: string;
   lastAttempt?: BackupRunRecord;
+  /** The last run that reached every place. */
   lastSuccess?: BackupRunRecord;
   /** The first failed attempt since the last success, while backups keep failing. */
   failingSince?: string | null;
   /** The `failingSince` a notification already went out for, so a streak notifies once. */
   notifiedFailingSince?: string | null;
-  /** Checks by backup folder name. Dropped with the backup. */
+  /** Checks of folder backups, by `<place id>/<backup name>`. Dropped with the backup. */
   checks?: Record<string, BackupCheckRecord>;
-  /**
-   * This Home's backups in its place, as the last run found them. The server
-   * shows this and never reads the place itself: a drive that stopped
-   * answering would hang its one thread. `ri backup` processes keep it current.
-   */
-  listing?: { place: string; at: string; backups: ListedBackup[] };
+  places?: Record<string, PlaceStatus>;
 }
+
+export const checkKey = (placeId: string, name: string) => `${placeId}/${name}`;
 
 export interface RunningMark {
   pid: number;
   startedAt: string;
   kind: 'backup' | 'check';
   by: 'schedule' | 'person';
-  /** The backup a check is reading. */
+  /** The backup a check is reading: `<place id>/<backup name>`. */
   target?: string;
 }
 
@@ -92,14 +132,24 @@ const settingsPath = () => path.join(/* turbopackIgnore: true */ backupStateDir(
 const statusPath = () => path.join(/* turbopackIgnore: true */ backupStateDir(), 'status.json');
 const runningPath = () => path.join(/* turbopackIgnore: true */ backupStateDir(), 'running.json');
 
-/** The default place: a folder beside the Home, `~/ri-backups` for `~/ri`. Same disk, so it guards against mistakes, not a dead disk. */
+/** The folder beside the Home, `~/ri-backups` for `~/ri`. Same disk, so it guards against mistakes, not a dead disk. */
 export function defaultPlace(root = getAppRoot()): string {
   const resolved = path.resolve(/* turbopackIgnore: true */ root);
   return path.join(/* turbopackIgnore: true */ path.dirname(resolved), `${path.basename(resolved)}-backups`);
 }
 
-export function resolvedPlace(settings: BackupSettings, root = getAppRoot()): string {
-  return settings.place ?? defaultPlace(root);
+export function thisComputerPlace(): BackupPlace {
+  return { id: THIS_COMPUTER_ID, kind: 'folder', path: null, label: 'This computer', offComputer: false };
+}
+
+/** Where a folder place's backups go on disk. */
+export function folderOf(place: Extract<BackupPlace, { kind: 'folder' }>, root = getAppRoot()): string {
+  return place.path ?? defaultPlace(root);
+}
+
+/** The place as a person reads it in a list: its folder or its remote. */
+export function placeLocation(place: BackupPlace, root = getAppRoot()): string {
+  return place.kind === 'folder' ? folderOf(place, root) : place.remote;
 }
 
 function readJson<T>(file: string): T | null {
@@ -113,36 +163,60 @@ function readJson<T>(file: string): T | null {
   }
 }
 
-function normalizeSettings(raw: Partial<BackupSettings> | null): BackupSettings | null {
+function normalizePlace(raw: unknown): BackupPlace | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.id !== 'string' || !p.id || typeof p.label !== 'string') return null;
+  if (p.kind === 'folder' && (p.path === null || (typeof p.path === 'string' && path.isAbsolute(p.path)))) {
+    return { id: p.id, kind: 'folder', path: p.path as string | null, label: p.label, offComputer: p.offComputer === true };
+  }
+  if (p.kind === 'cloud' && typeof p.remote === 'string' && p.remote.includes(':')) {
+    return { id: p.id, kind: 'cloud', remote: p.remote, label: p.label };
+  }
+  return null;
+}
+
+type StoredSettings = Partial<BackupSettings> & { place?: unknown };
+
+function normalizeSettings(raw: StoredSettings | null): BackupSettings | null {
   if (!raw || typeof raw.recoveryKey !== 'string' || !parseRecoveryKey(raw.recoveryKey)) return null;
   const keep = Number.isInteger(raw.keep) ? Math.min(Math.max(raw.keep!, 1), MAX_KEEP) : DEFAULT_KEEP;
+  const places = Array.isArray(raw.places) ? raw.places.map(normalizePlace).filter((p): p is BackupPlace => !!p) : [];
+  // A single `place` from before places were a list.
+  if (!Array.isArray(raw.places) && typeof raw.place === 'string' && path.isAbsolute(raw.place)) {
+    places.push({ id: newPlaceId(), kind: 'folder', path: raw.place, label: path.basename(raw.place), offComputer: true });
+  }
   return {
-    place: typeof raw.place === 'string' && raw.place ? raw.place : null,
+    places: places.length > 0 ? places : [thisComputerPlace()],
     placeChosen: raw.placeChosen === true,
     keep,
-    after: typeof raw.after === 'string' && raw.after.trim() ? raw.after : null,
     recoveryKey: raw.recoveryKey,
   };
 }
 
+export function newPlaceId(): string {
+  return crypto.randomBytes(4).toString('hex');
+}
+
 /** The settings, made with a new recovery key the first time anything asks. */
 export function readBackupSettings(): BackupSettings {
-  const existing = normalizeSettings(readJson<Partial<BackupSettings>>(settingsPath()));
+  const existing = normalizeSettings(readJson<StoredSettings>(settingsPath()));
   if (existing) return existing;
   return withFileLock(settingsPath(), () => {
-    const again = normalizeSettings(readJson<Partial<BackupSettings>>(settingsPath()));
+    const again = normalizeSettings(readJson<StoredSettings>(settingsPath()));
     if (again) return again;
-    const fresh: BackupSettings = { place: null, placeChosen: false, keep: DEFAULT_KEEP, after: null, recoveryKey: newRecoveryKey() };
+    const fresh: BackupSettings = { places: [thisComputerPlace()], placeChosen: false, keep: DEFAULT_KEEP, recoveryKey: newRecoveryKey() };
     atomicWriteFile(settingsPath(), JSON.stringify(fresh, null, 2) + '\n');
     return fresh;
   });
 }
 
 /** Change some settings. The recovery key never changes here: backups already locked with it would stop opening. */
-export function updateBackupSettings(patch: Partial<Omit<BackupSettings, 'recoveryKey'>>): BackupSettings {
+export function updateBackupSettings(change: Partial<Omit<BackupSettings, 'recoveryKey'>> | ((current: BackupSettings) => Partial<Omit<BackupSettings, 'recoveryKey'>>)): BackupSettings {
   readBackupSettings();
   return withFileLock(settingsPath(), () => {
-    const current = normalizeSettings(readJson<Partial<BackupSettings>>(settingsPath()))!;
+    const current = normalizeSettings(readJson<StoredSettings>(settingsPath()))!;
+    const patch = typeof change === 'function' ? change(current) : change;
     const next = normalizeSettings({ ...current, ...patch, recoveryKey: current.recoveryKey })!;
     atomicWriteFile(settingsPath(), JSON.stringify(next, null, 2) + '\n');
     return next;
@@ -174,31 +248,52 @@ export function updateBackupStatus(change: (status: BackupStatus) => BackupStatu
   });
 }
 
-/** Record a finished attempt: last attempt, last success, and the failing streak. */
+/** Record a finished run: last attempt, last success, each place's result, and the failing streak. */
 export function recordBackupRun(run: BackupRunRecord): BackupStatus {
-  return updateBackupStatus((s) => ({
-    ...s,
-    lastAttempt: run,
-    lastSuccess: run.ok ? run : s.lastSuccess,
-    failingSince: run.ok ? null : (s.failingSince ?? run.startedAt),
-  }));
+  return updateBackupStatus((s) => {
+    const places = { ...s.places };
+    for (const result of run.places ?? []) {
+      const prior = places[result.id] ?? {};
+      places[result.id] = {
+        ...prior,
+        lastAttempt: { at: run.finishedAt, ok: result.ok, ...(result.error ? { error: result.error } : {}) },
+        lastSuccess: result.ok && run.name ? { at: run.finishedAt, name: run.name } : prior.lastSuccess,
+      };
+    }
+    return {
+      ...s,
+      places,
+      lastAttempt: run,
+      lastSuccess: run.ok ? run : s.lastSuccess,
+      failingSince: run.ok ? null : (s.failingSince ?? run.startedAt),
+    };
+  });
 }
 
-export function recordBackupCheck(name: string, check: BackupCheckRecord): BackupStatus {
-  return updateBackupStatus((s) => ({ ...s, checks: { ...s.checks, [name]: check } }));
+export function recordBackupCheck(placeId: string, name: string, check: BackupCheckRecord): BackupStatus {
+  return updateBackupStatus((s) => ({ ...s, checks: { ...s.checks, [checkKey(placeId, name)]: check } }));
 }
 
-/** Record what's in the place now, for the server to show. */
-export function recordListing(place: string, backups: ListedBackup[]): void {
-  updateBackupStatus((s) => ({ ...s, listing: { place, at: new Date().toISOString(), backups } }));
+/** Record what's in a place now, for the server to show, and drop checks of backups no longer there. */
+export function recordListing(placeId: string, backups: ListedBackup[]): void {
+  updateBackupStatus((s) => {
+    const names = new Set(backups.map((b) => checkKey(placeId, b.name)));
+    const checks = Object.fromEntries(
+      Object.entries(s.checks ?? {}).filter(([key]) => !key.startsWith(`${placeId}/`) || names.has(key)),
+    );
+    const places = { ...s.places, [placeId]: { ...s.places?.[placeId], listing: { at: new Date().toISOString(), backups } } };
+    return { ...s, places, checks };
+  });
 }
 
-/** Drop the checks of backups no longer in the place. */
-export function forgetChecks(keepNames: Set<string>): void {
-  updateBackupStatus((s) => ({
-    ...s,
-    checks: Object.fromEntries(Object.entries(s.checks ?? {}).filter(([name]) => keepNames.has(name))),
-  }));
+/** Forget a removed place's status and checks. Its backups stay where they are. */
+export function forgetPlace(placeId: string): void {
+  updateBackupStatus((s) => {
+    const places = { ...s.places };
+    delete places[placeId];
+    const checks = Object.fromEntries(Object.entries(s.checks ?? {}).filter(([key]) => !key.startsWith(`${placeId}/`)));
+    return { ...s, places, checks };
+  });
 }
 
 function alive(pid: number): boolean {

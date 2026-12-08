@@ -1,17 +1,17 @@
 ---
 title: Send backups to cloud storage
-description: On a server, or any computer without a cloud drive app, have Ri send each backup to Backblaze, Cloudflare R2, Amazon S3 or another computer.
+description: Add Backblaze, Cloudflare R2, Amazon S3 or another computer as a place for backups, which works on a server with no cloud drive app.
 ---
 
-A cloud drive app like iCloud or Dropbox is the easiest way to get backups off your computer. See [Back up your Ri](/docs/guides/backups). A server usually has no such app. There, Ri can run a command after each backup to send it on.
+A cloud drive app like iCloud or Dropbox is the easiest way to get backups off your computer. See [Back up your Ri](/docs/guides/backups). A server usually has no such app, and some people want a copy in storage they control. For both, add cloud storage as a place.
 
-This page sets that up with rclone, a free tool that copies files to almost any storage service. It takes about fifteen minutes.
+Ri reaches cloud storage through rclone, a free tool that works with almost every storage service. Setting it up takes about fifteen minutes, and you can add as many as you like.
 
 You can also ask your agent: "Set up my Ri backups to go to Backblaze." It can follow this page with you. You still create the storage account and its keys yourself.
 
 ## How it works
 
-Each night Ri saves a backup to its folder on this computer, then runs your command. The command makes your storage match that folder: new backups go up, and the ones Ri removed come off. If the command fails, the backup counts as failed and Ri tells you, so an upload that stopped working doesn't go unnoticed.
+Each night Ri uploads the backup to your storage along with every other place, and keeps the newest 7 there, removing older ones itself. If an upload fails, the other places still get the backup, and Ri tells you which one missed it and why.
 
 Your recovery key keeps your Connectors and devices locked inside every backup, so the storage service never sees them. To encrypt the rest too, see the last section.
 
@@ -60,23 +60,15 @@ Run `rclone config`. Choose `n` for a new remote, name it `backups`, and pick yo
 
 Paste the keys when it asks, and keep the suggested answers for everything else. Then check it works. `rclone lsd backups:` lists your buckets, or the folders on the other computer.
 
-Keep the keys with your recovery key. To restore on a new computer, you set up rclone there the same way.
+Keep the keys with your recovery key. To restore on a new computer, you set up rclone there the same way. Repeat steps 2 to 4 for each storage service you want backups in.
 
-## 4. Have Ri run it after each backup
+## 4. Add it as a place
 
-Open **Settings**, then **Backups**, then **Cloud storage**. In **Run a command after each backup**, put this, with your bucket's name at the end:
+Open **Settings**, then **Backups**, and click **Add a place**, then **Cloud storage**. Pick the remote you named in step 3, type your bucket's name (or a folder on the other computer), and add it.
 
-```sh
-rclone sync "$RI_BACKUP_PLACE" backups:my-ri-backups
-```
+In a terminal, `ri backup add --cloud backups:my-ri-backups` does the same, with your bucket's name after the colon.
 
-For another computer, put a folder there after the colon, like `backups:ri-backups`. On Windows, write `"%RI_BACKUP_PLACE%"` in place of `"$RI_BACKUP_PLACE"`.
-
-Use a bucket or folder that holds only your backups. The command removes anything there that isn't in your backups folder.
-
-In a terminal, `ri backup after` followed by the command in single quotes does the same.
-
-Now click **Back up now**. When it's done, Settings says the backup worked, or shows what the command printed when it failed. If it says rclone wasn't found, give its full path, which `which rclone` prints, in place of `rclone`.
+Now click **Back up now**. When it's done, the place shows the backup. If the upload failed, it shows what rclone said. Ri only removes its own backups there, so a bucket you also use for other things is safe, though one just for backups is tidier.
 
 ## Restore from cloud storage
 
@@ -94,6 +86,6 @@ Your Connectors and devices are always locked. To encrypt your tasks, notes and 
 
 1. Run `rclone config` again. Make a new remote named `secret`, of type Encrypt/Decrypt a remote, with `backups:my-ri-backups` as the remote to encrypt.
 2. Choose a password, and keep it with your recovery key. Without it, these backups can't be opened.
-3. In the command, write `secret:` in place of `backups:my-ri-backups`.
+3. Add `secret:` as a place, instead of `backups:my-ri-backups`.
 
 To restore, copy from `secret:` the same way, and rclone decrypts it as it copies.

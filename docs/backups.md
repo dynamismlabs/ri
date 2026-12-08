@@ -2,8 +2,9 @@
 
 A Home lives on one computer. `ri commit` and `ri snapshot` keep history on that same disk, so if
 the computer dies, is lost or stolen, the Home goes with it. Every Home now backs itself up each
-night, and the person chooses where those backups go. Guide pages: `guide/guides/backups.md` and
-`guide/guides/cloud-backups.md`.
+night, to every place the person chose: folders on this computer, other drives, cloud drives'
+folders, and cloud storage, as many of each as they like (Trey, 2026-12-07: "local, multiple local,
+cloud, multiple cloud"). Guide pages: `guide/guides/backups.md` and `guide/guides/cloud-backups.md`.
 
 ## The split: what Ri owns, what agents do
 
@@ -18,15 +19,17 @@ Ri owns the parts that have to be right every time and can never fail quietly:
 - **Knowing when it stopped working.** A failure notification and a status in Settings.
 - **Restore.** `ri home import <backup> --recovery-key <key>`, then `ri home claim`.
 
-Where backups end up varies with each person's setup, so Ri meets it with one folder and one command:
+Where backups end up varies with each person's setup, so a place is one of two kinds, and there can be
+any number of each:
 
 - **A folder.** iCloud Drive, Dropbox, Google Drive, OneDrive, Box, external drives and network
   shares are all folders, so Ri offers the ones it finds by name (`places.ts`) and needs no
   provider code.
-- **An after-backup command**, for servers with no cloud drive app. The guide sets it up with
-  rclone (Backblaze B2, Cloudflare R2, Amazon S3, SFTP), and a person's agent can follow that page.
-  The command's exit code is the backup's, so a cloud copy that stopped working is noticed like any
-  other failure.
+- **Cloud storage**, an rclone remote and path (`b2:my-ri-backups`), for buckets and servers with
+  no folder here. rclone reaches B2, R2, S3, GCS, SFTP and dozens more with one set of commands,
+  and its remotes are set up once with `rclone config`. The guide walks through it, and a person's
+  agent can follow that page. Ri uploads, lists and prunes there itself (`cloud.ts`). This replaced
+  an earlier after-backup shell command, which left Ri unable to list, prune or report on the copy.
 
 ## Files
 
@@ -34,9 +37,12 @@ Where backups end up varies with each person's setup, so Ri meets it with one fo
 
 | File | What it does |
 | --- | --- |
-| `state.ts` | `.config/backups/`: `settings.json` (place, keep, after, recovery key), `status.json` (last attempt, last success, failing streak, checks), `running.json` (the backup or check running now, by pid). Machine-local: `CONFIG_MACHINE_LOCAL` keeps the folder out of every backup and every move. |
+| `state.ts` | `.config/backups/`: `settings.json` (places, keep, recovery key), `status.json` (last run, each place's last result and listing, failing streak, checks), `running.json` (the backup or check running now, by pid). Machine-local: `CONFIG_MACHINE_LOCAL` keeps the folder out of every backup and every move. |
 | `pack.ts` | zstd (built into Node, gzip on an older Node), the recovery key, and locking secrets. |
-| `run.ts` | One backup, start to finish. Pruning. Checking a backup. |
+| `run.ts` | One backup, start to finish, to every place. Pruning. Checking a backup. |
+| `cloud.ts` | rclone: find it, list its remotes, upload, list this Home's backups, remove. |
+| `manage.ts` | Adding and removing places, for Settings and the CLI. |
+| `list.ts` | This Home's backups in a folder, from small files only. |
 | `schedule.ts` | When backups are due, the server's timer, the failure notification, and the overview Settings shows. |
 | `places.ts` | Places Ri can see on this computer, and checking a folder a person typed. |
 | `router.ts` | tRPC `backups.*`, `homeOwnerProcedure` only. |
@@ -49,7 +55,7 @@ Also: `src/cli/commands/backup.ts` (`ri backup`), `src/lib/actions/backup-action
 1. `createHomeBackup` into `<work dir>/backup-staging/ri-<stamp>`. The work folder is never
    backed up, so staging there is allowed. The raw database copy needs the space, so there's a
    free-space check first, for staging and for the place.
-2. Packed into `<place>/ri-<stamp>.partial`:
+2. Packed once into `<work dir>/backup-staging/ri-<stamp>.packed`:
    - `data.db.zst`, compressed as it streams.
    - `secrets.enc`: every file under `.config/` that the backup carries (Connector tokens, the
      host token, VAPID keys, team keys), locked with AES-256-GCM. A per-file key comes from the
@@ -60,10 +66,14 @@ Also: `src/cli/commands/backup.ts` (`ri backup`), `src/lib/actions/backup-action
      the key's id.
    - `ri-backup.json`, a small summary (home id, root, size, key id), written first so a partial
      run is known as this Home's.
-3. Renamed to `ri-<stamp>`, then this Home's backups past `keep` are removed. Only folders whose
-   summary names this Home are ever removed, because a place can be shared between Homes or with
-   the person's own files.
-4. The after-backup command runs with `RI_BACKUP_DIR`, `RI_BACKUP_PLACE` and `RI_BACKUP_NAME`.
+3. Sent to each place in turn. A folder gets a copy (cloned file by file where the disk allows)
+   as `ri-<stamp>.partial`, renamed to `ri-<stamp>` when complete. Cloud storage gets it through
+   `rclone copy`, the summary last, so a backup without one was cut short (and is removed after a
+   day). Then that place's backups past `keep` are removed. Only backups whose summary names this
+   Home are ever removed, because a place can be shared between Homes or with the person's files.
+4. A place that fails doesn't stop the others. The run is `ok` only when every place got it, and
+   its error names each place that didn't and why ("Saved to iCloud Drive, but not to Seagate
+   (Can't reach ...)"). Each place's last result and listing go into the status for Settings.
 
 A place whose parent is missing (an unplugged drive, a removed cloud app) is never created.
 Otherwise the backup would land on the computer's own disk under a path that looks like the drive.
@@ -99,9 +109,10 @@ Off for the test home and with `RI_BACKUPS=off`.
 
 ## Telling the person
 
-- **Settings, Backups**: the last backup, any error in plain words, the backups with their checks,
-  Back up now, Check, where they go, how many to keep, the recovery key, and the after-backup
-  command.
+- **Settings, Backups**: the last run, any error in plain words, a warning while every place is
+  on this computer, Back up now, the places with each one's last result and backups (Check and
+  Reveal on folders), Add a place (suggestions, another folder, cloud storage), Remove, how many
+  each place keeps, and the recovery key.
 - **Get started**: "Choose where backups go", done once a place is chosen, the default included.
 - **A notification**, `system.backup_failed`, on the first failure of a streak. The streak's
   start is kept in the status file, so it holds across restarts and never repeats. A success ends
@@ -111,7 +122,8 @@ Off for the test home and with `RI_BACKUPS=off`.
 
 ## Checking a backup
 
-`checkBackup` re-reads every file against its checksum, decompresses the database while hashing
+Checking works on folder places: downloading a whole backup from cloud storage to check it isn't
+worth the time and the bill. `checkBackup` re-reads every file against its checksum, decompresses the database while hashing
 it (nothing written) and compares that with the checksum taken before it was packed, and unlocks
 the secrets with this Home's key and compares each file. It runs as `ri backup check` in its own
 process, like a backup.
@@ -122,9 +134,10 @@ process, like a backup.
   dies, they go with it", with Choose a place and Not now), posted by Ri on a fixed rule once the
   Home has something worth losing. Proposed 2026-12-07. Trey: overengineered for now, since Ri
   doesn't do that kind of thing yet. Get started carries the ask instead.
-- **Built-in cloud storage** (S3-compatible, with restic for dedupe and encryption). It would
-  mean packaging a binary for four platforms. rclone through the after-backup command covers it
-  until people struggle with it.
+- **Shipping rclone with Ri.** Cloud storage needs rclone installed. Packaging it for four
+  platforms waits until installing it is what people struggle with.
+- **Keep per place** (14 on a drive, 3 in iCloud). One number for every place until someone needs
+  two.
 - **Incremental backups.** Each backup is a full copy, which a cloud folder re-uploads nightly.
   zstd output doesn't dedupe, so this would need a chunked store like restic over the raw database.
 - **Encrypting the whole backup.** The guide shows rclone's crypt remote for people who want it.

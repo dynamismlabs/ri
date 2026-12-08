@@ -1,6 +1,7 @@
 /**
  * A whole backup on real files: a small Home with a live WAL database,
- * packed into a place, checked, restored, pruned, and the ways it fails.
+ * packed once and sent to every place (folders, and cloud storage through a
+ * stand-in rclone), checked, restored, pruned, and the ways a place fails.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -9,14 +10,24 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readBackupManifest, restoreHomeBackup } from '@/lib/home/backup';
-import { BACKUP_SUMMARY, checkBackup, listBackups, pruneBackups, runBackup, runCheck } from './run';
+import { BACKUP_SUMMARY, checkBackup, listBackups, pruneBackups, refreshListings, runBackup, runCheck } from './run';
 import { backupOverview } from './schedule';
-import { claimRunning, defaultPlace, readBackupSettings, readBackupStatus, releaseRunning, updateBackupSettings } from './state';
+import {
+  claimRunning,
+  defaultPlace,
+  readBackupSettings,
+  readBackupStatus,
+  releaseRunning,
+  updateBackupSettings,
+  type BackupPlace,
+} from './state';
+
+const FAKE_RCLONE = path.join(__dirname, 'test', 'fake-rclone.mjs');
 
 let tmp: string;
 let root: string;
 let place: string;
-let savedRoot: string | undefined;
+let saved: Record<string, string | undefined>;
 
 function write(rel: string, content: string | Buffer) {
   const p = path.join(root, rel);
@@ -40,56 +51,118 @@ function seedHome(homeId = 'home-1') {
   return db;
 }
 
+const folder = (dir: string, id = 'f1', label = 'Backup Drive'): BackupPlace => ({ id, kind: 'folder', path: dir, label, offComputer: true });
+const cloud = (remote: string, id = 'c1'): BackupPlace => ({ id, kind: 'cloud', remote, label: remote });
+const backupIn = (dir: string, name: string) => path.join(dir, name);
+
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-backup-run-'));
   root = path.join(tmp, 'ri');
   place = path.join(tmp, 'place');
-  savedRoot = process.env.RI_ROOT;
+  saved = { RI_ROOT: process.env.RI_ROOT, RI_RCLONE: process.env.RI_RCLONE, FAKE_RCLONE_ROOT: process.env.FAKE_RCLONE_ROOT, FAKE_RCLONE_REMOTES: process.env.FAKE_RCLONE_REMOTES, FAKE_RCLONE_FAIL: process.env.FAKE_RCLONE_FAIL };
   process.env.RI_ROOT = root;
+  process.env.RI_RCLONE = FAKE_RCLONE;
+  process.env.FAKE_RCLONE_ROOT = path.join(tmp, 'cloud');
+  process.env.FAKE_RCLONE_REMOTES = 'b2,r2';
+  delete process.env.FAKE_RCLONE_FAIL;
 });
 afterEach(() => {
-  process.env.RI_ROOT = savedRoot;
+  for (const [k, v] of Object.entries(saved)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 describe('runBackup', () => {
-  it('packs the Home into its place: database compressed, secrets locked, nothing in the clear', async () => {
+  it('packs the Home: database compressed, secrets locked, nothing in the clear', async () => {
     const db = seedHome();
-    updateBackupSettings({ place, placeChosen: true });
+    updateBackupSettings({ places: [folder(place)], placeChosen: true });
     const record = await runBackup({ by: 'person' });
     db.close();
-    expect(record).toMatchObject({ ok: true, by: 'person' });
+    expect(record).toMatchObject({ ok: true, by: 'person', places: [{ id: 'f1', ok: true }] });
     const [backup] = listBackups(place);
-    expect(backup.dir).toBe(record!.dir);
+    expect(backup.dir).toBe(backupIn(place, record!.name!));
     expect(backup.homeId).toBe('home-1');
 
     const files = fs.readdirSync(backup.dir).sort();
     expect(files).toEqual(expect.arrayContaining(['data.db.zst', 'secrets.enc', 'manifest.json', BACKUP_SUMMARY, 'attachments', 'MEMORY.md']));
     expect(files).not.toContain('data.db');
     expect(files).not.toContain('.config');
-    const everything = fs.readdirSync(backup.dir, { recursive: true }).map(String);
-    for (const f of everything) {
+    for (const f of fs.readdirSync(backup.dir, { recursive: true }).map(String)) {
       const p = path.join(backup.dir, f);
       if (fs.statSync(p).isFile()) expect(fs.readFileSync(p).includes(Buffer.from('ri_live_secret'))).toBe(false);
     }
-
     const manifest = readBackupManifest(backup.dir);
     expect(manifest.format).toBe(2);
     expect(manifest.packed?.secrets?.keyId).toBe(backup.keyId);
     // The backup settings themselves never travel.
     expect(manifest.skipped.find((s) => s.entry === '.config/backups')?.reason).toMatch(/this machine/);
     expect(readBackupStatus()).toMatchObject({ lastSuccess: { ok: true }, failingSince: null });
+    // Nothing is left behind in the work folder.
+    expect(fs.readdirSync(path.join(root, '.work', 'backup-staging'))).toEqual([]);
+  });
+
+  it('sends the same backup to every place: folders, cloud storage, and more than one of each', async () => {
+    seedHome().close();
+    const second = path.join(tmp, 'second');
+    fs.mkdirSync(second);
+    updateBackupSettings({ places: [folder(place), folder(second, 'f2', 'NAS'), cloud('b2:my-ri-backups'), cloud('r2:ri', 'c2')], placeChosen: true });
+    const record = await runBackup({ by: 'schedule' });
+    expect(record).toMatchObject({ ok: true, places: [{ ok: true }, { ok: true }, { ok: true }, { ok: true }] });
+    const name = record!.name!;
+    for (const dir of [place, second, path.join(tmp, 'cloud', 'b2', 'my-ri-backups'), path.join(tmp, 'cloud', 'r2', 'ri')]) {
+      expect(fs.existsSync(path.join(dir, name, 'manifest.json'))).toBe(true);
+      expect(fs.existsSync(path.join(dir, name, BACKUP_SUMMARY))).toBe(true);
+    }
+    // A cloud copy restores like any other.
+    const fromCloud = path.join(tmp, 'restored-from-b2');
+    await expect(restoreHomeBackup({ backupDir: path.join(tmp, 'cloud', 'b2', 'my-ri-backups', name), root: fromCloud, recoveryKey: readBackupSettings().recoveryKey }))
+      .resolves.toMatchObject({ secretsLeftOut: false });
+
+    const overview = backupOverview();
+    expect(overview.places.map((p) => [p.label, p.lastSuccess?.name, p.backups.map((b) => b.name)])).toEqual([
+      ['Backup Drive', name, [name]],
+      ['NAS', name, [name]],
+      ['b2:my-ri-backups', name, [name]],
+      ['r2:ri', name, [name]],
+    ]);
+    expect(overview.onlyThisComputer).toBe(false);
+  });
+
+  it('still saves to the places that work, and says which failed and why', async () => {
+    seedHome().close();
+    const unplugged = path.join(tmp, 'Volumes', 'Seagate', 'Ri Backups');
+    process.env.FAKE_RCLONE_FAIL = 'copy';
+    updateBackupSettings({ places: [folder(place, 'f1', 'iCloud Drive'), folder(unplugged, 'f2', 'Seagate'), cloud('b2:my-ri-backups')], placeChosen: true });
+    const record = await runBackup({ by: 'schedule' });
+    expect(record).toMatchObject({ ok: false, places: [{ ok: true }, { ok: false }, { ok: false }] });
+    expect(record!.error).toMatch(/^Saved to iCloud Drive, but not to Seagate \(Can't reach .*Seagate.*connect it.*\), or b2:my-ri-backups \(Couldn't upload to b2:my-ri-backups: 401 unauthorized\)/);
+    // An unplugged drive's folder is never made on this computer's disk.
+    expect(fs.existsSync(path.dirname(unplugged))).toBe(false);
+    expect(listBackups(place)).toHaveLength(1);
+    const status = readBackupStatus();
+    expect(status.failingSince).toBe(record!.startedAt);
+    expect(status.places?.f1).toMatchObject({ lastAttempt: { ok: true }, lastSuccess: { name: record!.name } });
+    expect(status.places?.f2?.lastAttempt).toMatchObject({ ok: false, error: expect.stringMatching(/Can't reach/) });
+
+    // Plugged back in and signed in again: the streak ends.
+    fs.mkdirSync(path.dirname(unplugged), { recursive: true });
+    delete process.env.FAKE_RCLONE_FAIL;
+    const again = await runBackup({ by: 'schedule', now: new Date(Date.now() + 1000) });
+    expect(again).toMatchObject({ ok: true });
+    expect(readBackupStatus()).toMatchObject({ failingSince: null });
   });
 
   it('checks clean, and restores everything with the key or all but the secrets without it', async () => {
     seedHome().close();
-    updateBackupSettings({ place, placeChosen: true });
+    updateBackupSettings({ places: [folder(place)], placeChosen: true });
     const record = await runBackup({ by: 'person' });
-    const check = await checkBackup(record!.dir!);
-    expect(check).toMatchObject({ ok: true, problems: [], notes: [] });
+    const dir = backupIn(place, record!.name!);
+    expect(await checkBackup(dir)).toMatchObject({ ok: true, problems: [], notes: [] });
 
     const withKey = path.join(tmp, 'restored');
-    await expect(restoreHomeBackup({ backupDir: record!.dir!, root: withKey, recoveryKey: readBackupSettings().recoveryKey }))
+    await expect(restoreHomeBackup({ backupDir: dir, root: withKey, recoveryKey: readBackupSettings().recoveryKey }))
       .resolves.toMatchObject({ secretsLeftOut: false });
     expect(fs.readFileSync(path.join(withKey, '.config/config.json'), 'utf8')).toContain('ri_live_secret');
     const restored = new Database(path.join(withKey, 'data.db'), { readonly: true });
@@ -97,90 +170,60 @@ describe('runBackup', () => {
     restored.close();
 
     const withoutKey = path.join(tmp, 'restored-no-key');
-    await expect(restoreHomeBackup({ backupDir: record!.dir!, root: withoutKey })).resolves.toMatchObject({ secretsLeftOut: true });
+    await expect(restoreHomeBackup({ backupDir: dir, root: withoutKey })).resolves.toMatchObject({ secretsLeftOut: true });
     expect(fs.existsSync(path.join(withoutKey, '.config'))).toBe(false);
     expect(fs.existsSync(path.join(withoutKey, 'data.db'))).toBe(true);
   });
 
   it('refuses another key before writing anything', async () => {
     seedHome().close();
-    updateBackupSettings({ place, placeChosen: true });
+    updateBackupSettings({ places: [folder(place)], placeChosen: true });
     const record = await runBackup({ by: 'person' });
     const target = path.join(tmp, 'restored');
     const other = 'ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567-ABCD-EFGH-IJKL-MNOP-QRST';
-    await expect(restoreHomeBackup({ backupDir: record!.dir!, root: target, recoveryKey: other })).rejects.toThrow(/belongs to different backups/);
-    await expect(restoreHomeBackup({ backupDir: record!.dir!, root: target, recoveryKey: 'nope' })).rejects.toThrow(/isn't a recovery key/);
+    await expect(restoreHomeBackup({ backupDir: backupIn(place, record!.name!), root: target, recoveryKey: other })).rejects.toThrow(/belongs to different backups/);
+    await expect(restoreHomeBackup({ backupDir: backupIn(place, record!.name!), root: target, recoveryKey: 'nope' })).rejects.toThrow(/isn't a recovery key/);
     expect(fs.existsSync(target)).toBe(false);
   });
 
   it('finds a damaged database inside a backup', async () => {
     seedHome().close();
-    updateBackupSettings({ place, placeChosen: true });
+    updateBackupSettings({ places: [folder(place)], placeChosen: true });
     const record = await runBackup({ by: 'person' });
-    const zst = path.join(record!.dir!, 'data.db.zst');
+    const zst = path.join(backupIn(place, record!.name!), 'data.db.zst');
     const bytes = fs.readFileSync(zst);
     bytes[Math.floor(bytes.length / 2)] ^= 0xff;
     fs.writeFileSync(zst, bytes);
-    const check = await checkBackup(record!.dir!);
+    const check = await checkBackup(backupIn(place, record!.name!));
     expect(check.ok).toBe(false);
     expect(check.problems.join('\n')).toMatch(/data\.db\.zst: checksum mismatch/);
   });
 
-  it('records a check by name for Settings', async () => {
+  it('records a check by place and name for Settings, and only checks folders', async () => {
     seedHome().close();
-    updateBackupSettings({ place, placeChosen: true });
+    updateBackupSettings({ places: [folder(place), cloud('b2:bucket')], placeChosen: true });
     const record = await runBackup({ by: 'person' });
-    const name = path.basename(record!.dir!);
-    await expect(runCheck(name, { by: 'person' })).resolves.toMatchObject({ ok: true });
-    expect(readBackupStatus().checks?.[name]).toMatchObject({ ok: true, problems: [] });
-    await expect(runCheck('ri-20200101-000000', { by: 'person' })).rejects.toThrow(/no backup named/);
+    await expect(runCheck('f1', record!.name!, { by: 'person' })).resolves.toMatchObject({ ok: true });
+    expect(backupOverview().places[0].backups[0].check).toMatchObject({ ok: true, problems: [] });
+    await expect(runCheck('f1', 'ri-20200101-000000', { by: 'person' })).rejects.toThrow(/no backup named/);
+    await expect(runCheck('c1', record!.name!, { by: 'person' })).rejects.toThrow(/works on folders/);
   });
 
-  it('goes beside the Home by default, and never inside it', async () => {
+  it('goes beside the Home by default, and a folder inside the Home fails on its own', async () => {
     seedHome().close();
     const record = await runBackup({ by: 'schedule' });
-    expect(record).toMatchObject({ ok: true });
-    expect(path.dirname(record!.dir!)).toBe(defaultPlace(root));
+    expect(record).toMatchObject({ ok: true, places: [{ id: 'this-computer', label: 'This computer', ok: true }] });
+    expect(listBackups(defaultPlace(root))).toHaveLength(1);
+    expect(backupOverview().onlyThisComputer).toBe(true);
 
-    updateBackupSettings({ place: path.join(root, 'backups') });
-    const inside = await runBackup({ by: 'schedule' });
-    expect(inside).toMatchObject({ ok: false, error: expect.stringMatching(/can't go inside the Home/) });
-  });
-
-  it("fails, without making the folder, when a chosen place can't be reached", async () => {
-    seedHome().close();
-    const unplugged = path.join(tmp, 'Volumes', 'Backup Drive', 'Ri Backups');
-    updateBackupSettings({ place: unplugged, placeChosen: true });
-    const record = await runBackup({ by: 'schedule' });
-    expect(record).toMatchObject({ ok: false, error: expect.stringMatching(/Can't reach .*Backup Drive.*connect it/) });
-    expect(fs.existsSync(path.dirname(unplugged))).toBe(false);
-    expect(readBackupStatus()).toMatchObject({ failingSince: record!.startedAt });
-
-    // Plugged back in: the streak ends.
-    fs.mkdirSync(path.dirname(unplugged), { recursive: true });
-    const again = await runBackup({ by: 'schedule', now: new Date(Date.now() + 1000) });
-    expect(again).toMatchObject({ ok: true });
-    expect(readBackupStatus()).toMatchObject({ failingSince: null });
-  });
-
-  it('runs the after-backup command with the new backup, and fails when it does', async () => {
-    seedHome().close();
-    const seen = path.join(tmp, 'seen.txt');
-    updateBackupSettings({ place, placeChosen: true, after: `printf '%s %s' "$RI_BACKUP_NAME" "$RI_BACKUP_PLACE" > '${seen}'` });
-    const record = await runBackup({ by: 'schedule' });
-    expect(record).toMatchObject({ ok: true });
-    expect(fs.readFileSync(seen, 'utf8')).toBe(`${path.basename(record!.dir!)} ${place}`);
-
-    updateBackupSettings({ after: 'echo "bucket not found" >&2; exit 3' });
-    const failed = await runBackup({ by: 'schedule', now: new Date(Date.now() + 2000) });
-    expect(failed).toMatchObject({ ok: false, error: expect.stringMatching(/Saved to .*after-backup command failed \(exit 3\): bucket not found/) });
-    // The local copy is still there.
-    expect(listBackups(place)).toHaveLength(2);
+    updateBackupSettings((s) => ({ places: [...s.places, folder(path.join(root, 'backups'), 'inside', 'Inside')] }));
+    const inside = await runBackup({ by: 'schedule', now: new Date(Date.now() + 1000) });
+    expect(inside).toMatchObject({ ok: false, error: expect.stringMatching(/^Saved to This computer, but not to Inside \(Backups can't go inside the Home/) });
   });
 
   it("doesn't start while another backup or check runs", async () => {
     seedHome().close();
-    expect(claimRunning({ kind: 'check', by: 'person', target: 'x' })).not.toBeNull();
+    expect(claimRunning({ kind: 'check', by: 'person', target: 'f1/x' })).not.toBeNull();
     try {
       await expect(runBackup({ by: 'person' })).resolves.toBeNull();
     } finally {
@@ -190,43 +233,50 @@ describe('runBackup', () => {
 });
 
 describe('backupOverview', () => {
-  it('shows what the last run found, never reading the place, and a new place starts empty until a run or a live look', async () => {
+  it('shows what the last run found in each place, never reading a place itself, until a refresh', async () => {
     seedHome().close();
-    updateBackupSettings({ place, placeChosen: true });
+    updateBackupSettings({ places: [folder(place), cloud('b2:bucket')], placeChosen: true });
     const record = await runBackup({ by: 'person' });
-    expect(backupOverview().backups.map((b) => b.dir)).toEqual([record!.dir]);
+    expect(backupOverview().places.map((p) => p.backups.length)).toEqual([1, 1]);
 
-    // Gone from the place behind Ri's back: the server still shows the last run's list.
-    fs.rmSync(record!.dir!, { recursive: true });
-    expect(backupOverview().backups).toHaveLength(1);
-    expect(backupOverview({ live: true }).backups).toHaveLength(0);
-    expect(backupOverview().backups).toHaveLength(0);
-
-    updateBackupSettings({ place: path.join(tmp, 'elsewhere') });
-    expect(backupOverview().backups).toEqual([]);
+    // Removed behind Ri's back: the server still shows the last run's lists.
+    fs.rmSync(backupIn(place, record!.name!), { recursive: true });
+    fs.rmSync(path.join(tmp, 'cloud', 'b2', 'bucket', record!.name!), { recursive: true });
+    expect(backupOverview().places.map((p) => p.backups.length)).toEqual([1, 1]);
+    await expect(refreshListings()).resolves.toEqual({});
+    expect(backupOverview().places.map((p) => p.backups.length)).toEqual([0, 0]);
   });
 });
 
-describe('pruneBackups', () => {
-  it("keeps the newest of this Home's and never touches anything else in the place", async () => {
+describe('pruning', () => {
+  it("keeps the newest in each place and never touches anything else there", async () => {
     seedHome().close();
-    updateBackupSettings({ place, placeChosen: true, keep: 2 });
+    updateBackupSettings({ places: [folder(place), cloud('b2:bucket')], placeChosen: true, keep: 2 });
     const t0 = Date.now();
     const names: string[] = [];
-    for (let i = 0; i < 3; i++) {
-      const r = await runBackup({ by: 'schedule', now: new Date(t0 + i * 1000) });
-      names.push(path.basename(r!.dir!));
-    }
+    for (let i = 0; i < 3; i++) names.push((await runBackup({ by: 'schedule', now: new Date(t0 + i * 1000) }))!.name!);
+    const bucket = path.join(tmp, 'cloud', 'b2', 'bucket');
+    expect(fs.readdirSync(bucket).sort()).toEqual([names[1], names[2]]);
+    expect(listBackups(place).map((b) => b.name)).toEqual([names[2], names[1]]);
+
     // Another Home's backup and the person's own folders share the place.
     const other = path.join(place, 'ri-20000101-000000');
     fs.mkdirSync(other);
     fs.writeFileSync(path.join(other, BACKUP_SUMMARY), JSON.stringify({ homeId: 'someone-else', root: '/elsewhere', createdAt: '', totalBytes: 0, keyId: null }));
     fs.writeFileSync(path.join(other, 'manifest.json'), '{}');
     fs.mkdirSync(path.join(place, 'photos'));
-
-    expect(listBackups(place).map((b) => b.name)).toEqual([names[2], names[1]]);
-    expect(pruneBackups(place, 1)).toEqual([names[1]]);
+    expect(pruneBackups(place, 1)).toEqual({ kept: [expect.objectContaining({ name: names[2] })], removed: [names[1]] });
     expect(fs.existsSync(other)).toBe(true);
     expect(fs.existsSync(path.join(place, 'photos'))).toBe(true);
+  });
+
+  it('clears an upload to cloud storage that was cut short over a day ago', async () => {
+    seedHome().close();
+    const bucket = path.join(tmp, 'cloud', 'b2', 'bucket');
+    fs.mkdirSync(path.join(bucket, 'ri-20200101-000000'), { recursive: true });
+    fs.writeFileSync(path.join(bucket, 'ri-20200101-000000', 'data.db.zst'), 'half');
+    updateBackupSettings({ places: [cloud('b2:bucket')], placeChosen: true });
+    const record = await runBackup({ by: 'schedule' });
+    expect(fs.readdirSync(bucket)).toEqual([record!.name]);
   });
 });

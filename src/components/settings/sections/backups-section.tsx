@@ -2,7 +2,7 @@
 
 import { useId, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Copy, Eye, EyeOff, FolderOpen } from 'lucide-react';
+import { ChevronRight, Cloud, Copy, Eye, EyeOff, Folder, FolderOpen, Laptop, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/system/button';
 import { Callout } from '@/components/system/callout';
@@ -11,25 +11,37 @@ import { Field } from '@/components/system/field';
 import { InlineAction } from '@/components/system/inline-action';
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/system/select';
 import { SelectField } from '@/components/system/select-field';
-import { StatusBadge } from '@/components/system/status-badge';
 import { Tip } from '@/components/ui/tip';
 import { DOCS_URL } from '@/constants/app';
 import { apiErrorText } from '@/lib/api/client';
 import { clientIsHost } from '@/lib/api/fs';
 import type { PlaceSuggestion } from '@/lib/backups/places';
-import type { BackupOverview } from '@/lib/backups/schedule';
+import type { BackupOverview, PlaceOverview } from '@/lib/backups/schedule';
 import { detectClientPlatform, revealLabel } from '@/lib/client/deep-links';
 import { rpcOptions } from '@/lib/trpc/request-options';
 import { trpc, trpcClient } from '@/lib/trpc/client';
 import { cn } from '@/lib/utils';
-import { backupSize, backupStatusLine, backupWhen, backupWhenTitle, keepChoices, matchingPlace, type BackupTone } from './backups-presentation';
+import {
+  backupCount,
+  backupSize,
+  backupStatusLine,
+  backupWhen,
+  backupWhenTitle,
+  cloudRemote,
+  keepChoices,
+  placeStatusLine,
+  unaddedSuggestions,
+  type BackupTone,
+} from './backups-presentation';
 
 const OTHER = 'other';
+const CLOUD = 'cloud';
 const CLOUD_GUIDE = `${DOCS_URL}/guides/cloud-backups`;
 /** How long to keep looking quickly after starting a run, before its process has marked itself running. */
 const STARTING_MS = 15_000;
 
 type Started = { at: number; kind: 'backup' | 'check' };
+type PlacesData = { suggestions: PlaceSuggestion[]; rclone: { installed: boolean; remotes: string[] } };
 
 /**
  * A run this page started whose process hasn't marked itself running yet,
@@ -40,7 +52,7 @@ function stillStarting(started: Started | null, data: BackupOverview | undefined
   if (!started || !data || data.running || now - started.at > STARTING_MS) return false;
   const since = started.at - 2000;
   if (started.kind === 'backup') return !(data.lastAttempt && Date.parse(data.lastAttempt.startedAt) >= since);
-  return !data.backups.some((b) => b.check && Date.parse(b.check.at) >= since);
+  return !data.places.some((p) => p.backups.some((b) => b.check && Date.parse(b.check.at) >= since));
 }
 
 const TONE_TEXT: Record<BackupTone, string> = {
@@ -50,19 +62,27 @@ const TONE_TEXT: Record<BackupTone, string> = {
   danger: 'text-destructive',
 };
 
+const PLACE_TONE: Record<BackupTone, string> = {
+  neutral: 'text-muted-foreground',
+  success: 'text-muted-foreground',
+  warning: 'text-muted-foreground',
+  danger: 'text-destructive',
+};
+
 /**
- * Settings, Backups (docs/backups.md): whether backups are working, where
- * they go, how many to keep, the recovery key that opens their secrets, the
- * after-backup command for cloud storage, and the backups themselves, each
- * with a check that proves it would restore. The runs happen in their own
- * process on the computer running Ri, so this only reads and starts them.
+ * Settings, Backups (docs/backups.md): whether backups are working, every
+ * place they go (folders and cloud storage) with each one's own result and
+ * backups, how many each keeps, and the recovery key that opens their
+ * secrets. A folder's backups each have a check that proves it would
+ * restore. The runs happen in their own process on the computer running Ri,
+ * so this only reads and starts them.
  */
 export function BackupsSection() {
   const client = useQueryClient();
   const [started, setStarted] = useState<Started | null>(null);
   const overviewKey = trpc.backups.overview.queryKey();
   const overview = useQuery(trpc.backups.overview.queryOptions(undefined, {
-    // Quick while something runs (or was just started), so the line and the list follow it.
+    // Quick while something runs (or was just started), so the line and the lists follow it.
     refetchInterval: (query) => (query.state.data?.running || stillStarting(started, query.state.data) ? 2000 : 30_000),
   }));
   const places = useQuery(trpc.backups.places.queryOptions(undefined, { staleTime: 60_000 }));
@@ -78,26 +98,22 @@ export function BackupsSection() {
 
   return (
     <div className="@container space-y-7 text-sm">
-      <BackupStatus overview={data} places={places.data} starting={starting} onStarted={() => kicked('backup')} onSaved={saved} />
-      <PlacePicker overview={data} places={places.data} onSaved={saved} />
+      <BackupStatus overview={data} starting={starting} onStarted={() => kicked('backup')} onSaved={saved} />
+      <Places overview={data} places={places.data} starting={starting} onSaved={saved} onStarted={() => kicked('check')} />
       <KeepSetting overview={data} onSaved={saved} />
       <RecoveryKey />
-      <CloudStorage overview={data} onSaved={saved} />
-      <BackupList overview={data} starting={starting} onStarted={() => kicked('check')} />
     </div>
   );
 }
 
-function BackupStatus({ overview, places, starting, onStarted, onSaved }: {
+function BackupStatus({ overview, starting, onStarted, onSaved }: {
   overview: BackupOverview;
-  places: PlaceSuggestion[] | undefined;
   starting: Started['kind'] | null;
   onStarted: () => void;
   onSaved: (next: BackupOverview) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const line = backupStatusLine(overview, places);
-  const host = clientIsHost();
+  const line = backupStatusLine(overview);
   const running = !!overview.running || !!starting;
 
   const backUpNow = async () => {
@@ -114,7 +130,7 @@ function BackupStatus({ overview, places, starting, onStarted, onSaved }: {
   const keepHere = async () => {
     setBusy(true);
     try {
-      onSaved(await trpcClient.backups.setPlace.mutate({ folder: null }));
+      onSaved(await trpcClient.backups.confirmPlaces.mutate());
     } catch (error) {
       toast.error(apiErrorText(error));
     } finally {
@@ -125,9 +141,9 @@ function BackupStatus({ overview, places, starting, onStarted, onSaved }: {
   return (
     <div className="space-y-3">
       <p role="status" className={cn('leading-relaxed', TONE_TEXT[line.tone])}>{starting === 'backup' ? 'Starting a backup.' : starting === 'check' ? 'Starting the check.' : line.text}</p>
-      {overview.isDefaultPlace && (
+      {overview.onlyThisComputer && (
         <Callout tone="warning" padding="md" className="space-y-2">
-          <p>Your backups stay on this computer. If its disk dies, they go with it. Choose a place below, like a cloud drive or an external drive.</p>
+          <p>Your backups stay on this computer. If its disk dies, they go with it. Add a place below, like a cloud drive or an external drive.</p>
           {!overview.placeChosen && (
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => void keepHere()}>Keep them on this computer</Button>
           )}
@@ -137,19 +153,18 @@ function BackupStatus({ overview, places, starting, onStarted, onSaved }: {
         <Button variant="primary" size="sm" disabled={busy || running} onClick={() => void backUpNow()}>
           {overview.running?.kind === 'backup' || starting === 'backup' ? 'Backing up…' : 'Back up now'}
         </Button>
-        {host && overview.backups.length > 0 && <RevealButton label={revealLabel(detectClientPlatform())} />}
       </div>
     </div>
   );
 }
 
-/** Opens the place, or one backup there, in the file manager of the computer running Ri. */
-function RevealButton({ name, label, compact }: { name?: string; label: string; compact?: boolean }) {
+/** Opens a folder place, or one backup there, in the file manager of the computer running Ri. */
+function RevealButton({ placeId, name, label, compact }: { placeId: string; name?: string; label: string; compact?: boolean }) {
   const [busy, setBusy] = useState(false);
   const reveal = async () => {
     setBusy(true);
     try {
-      await trpcClient.backups.reveal.mutate(name ? { name } : {}, rpcOptions({ headers: { 'x-ri-host': '1' } }));
+      await trpcClient.backups.reveal.mutate(name ? { placeId, name } : { placeId }, rpcOptions({ headers: { 'x-ri-host': '1' } }));
     } catch (error) {
       toast.error(apiErrorText(error));
     } finally {
@@ -182,30 +197,203 @@ function SectionTitle({ id, title, children }: { id?: string; title: string; chi
   );
 }
 
-function PlacePicker({ overview, places, onSaved }: {
+function Places({ overview, places, starting, onSaved, onStarted }: {
   overview: BackupOverview;
-  places: PlaceSuggestion[] | undefined;
+  places: PlacesData | undefined;
+  starting: Started['kind'] | null;
   onSaved: (next: BackupOverview) => void;
+  onStarted: () => void;
 }) {
   const id = useId();
-  const current = overview.isDefaultPlace ? places?.find((p) => p.kind === 'this-computer') ?? null : matchingPlace(overview.place, places);
-  const savedChoice = current ? current.path : OTHER;
+  const [adding, setAdding] = useState(false);
+  return (
+    <section className="space-y-3" aria-labelledby={`${id}-title`}>
+      <SectionTitle id={`${id}-title`} title="Where backups go">
+        Every backup goes to each place here. Somewhere other than this computer survives it dying: a cloud drive, another drive, a network share or cloud storage.
+      </SectionTitle>
+      <ul aria-labelledby={`${id}-title`} className="divide-y rounded-lg border">
+        {overview.places.map((place) => (
+          <PlaceRow key={place.id} place={place} overview={overview} starting={starting} onSaved={onSaved} onStarted={onStarted} />
+        ))}
+      </ul>
+      {adding ? (
+        <AddPlace overview={overview} places={places} onSaved={onSaved} onDone={() => setAdding(false)} />
+      ) : (
+        <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
+          <Plus aria-hidden />
+          Add a place
+        </Button>
+      )}
+    </section>
+  );
+}
+
+function PlaceIcon({ place }: { place: PlaceOverview }) {
+  const Icon = place.kind === 'cloud' ? Cloud : place.isThisComputer ? Laptop : Folder;
+  const label = place.kind === 'cloud' ? 'Cloud storage' : place.isThisComputer ? 'This computer' : 'Folder';
+  return <Icon aria-label={label} role="img" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />;
+}
+
+function PlaceRow({ place, overview, starting, onSaved, onStarted }: {
+  place: PlaceOverview;
+  overview: BackupOverview;
+  starting: Started['kind'] | null;
+  onSaved: (next: BackupOverview) => void;
+  onStarted: () => void;
+}) {
+  const id = useId();
+  const host = clientIsHost();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const line = placeStatusLine(place);
+  const only = overview.places.length === 1;
+  const reveal = revealLabel(detectClientPlatform());
+
+  const remove = async () => {
+    setBusy(true);
+    try {
+      onSaved(await trpcClient.backups.removePlace.mutate({ id: place.id }));
+      toast.success(`Backups no longer go to ${place.label}. The ones already there stay.`);
+    } catch (error) {
+      toast.error(apiErrorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeButton = (
+    <Button variant="ghost" size="sm" disabled={busy || only} aria-label={`Remove ${place.label}`} onClick={() => void remove()}>
+      Remove
+    </Button>
+  );
+
+  return (
+    <li className="space-y-2 px-3 py-2.5" aria-label={place.label}>
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <div className="flex min-w-0 flex-1 gap-2.5">
+          <PlaceIcon place={place} />
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="font-medium">{place.label}</p>
+            <p className="text-xs text-muted-foreground">
+              <span className="break-all">{place.location}</span>
+              {place.isThisComputer && ", on this computer's own disk"}
+            </p>
+            <p className={cn('text-xs', PLACE_TONE[line.tone])}>{line.text}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1">
+          {host && place.kind === 'folder' && place.backups.length > 0 && <RevealButton placeId={place.id} label={reveal} compact />}
+          {only ? <Tip label="Backups need somewhere to go. Add another place first.">{removeButton}</Tip> : removeButton}
+        </div>
+      </div>
+      {place.backups.length > 0 && (
+        <div className="space-y-2 pl-6.5">
+          <InlineAction
+            type="button"
+            purpose="caption"
+            className="flex items-center gap-1.5"
+            aria-expanded={open}
+            aria-controls={`${id}-backups`}
+            onClick={() => setOpen((v) => !v)}
+          >
+            <ChevronRight aria-hidden className={cn('size-3.5 text-muted-foreground transition-transform', open && 'rotate-90')} />
+            {open ? 'Hide backups' : `Show ${backupCount(place.backups.length)}`}
+          </InlineAction>
+          {open && <BackupList id={`${id}-backups`} place={place} overview={overview} starting={starting} onStarted={onStarted} />}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function BackupList({ id, place, overview, starting, onStarted }: {
+  id: string;
+  place: PlaceOverview;
+  overview: BackupOverview;
+  starting: Started['kind'] | null;
+  onStarted: () => void;
+}) {
+  const host = clientIsHost();
+  const [busy, setBusy] = useState<string | null>(null);
+  const reveal = revealLabel(detectClientPlatform());
+  const check = async (name: string) => {
+    setBusy(name);
+    try {
+      await trpcClient.backups.check.mutate({ placeId: place.id, name });
+      onStarted();
+    } catch (error) {
+      toast.error(apiErrorText(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div id={id} className="space-y-1.5">
+      <p className="text-xs text-muted-foreground">
+        {place.kind === 'folder'
+          ? 'Check reads a backup back and proves it would restore, without changing anything.'
+          : 'Checking reads a whole backup back, so it works on folders. Download one to check it here.'}
+      </p>
+      <ul className="divide-y rounded-md border" aria-label={`Backups in ${place.label}`}>
+        {place.backups.map((backup) => {
+          const checking = overview.running?.kind === 'check' && overview.running.target === `${place.id}/${backup.name}`;
+          return (
+            <li key={backup.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">{backupWhenTitle(backup.createdAt)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {backupSize(backup.totalBytes)}
+                  {backup.check && (backup.check.ok
+                    ? <span className="text-foreground"> · Checked {backupWhen(backup.check.at)}, it would restore</span>
+                    : <span className="text-destructive"> · Check found a problem: {backup.check.problems[0]}</span>)}
+                </p>
+              </div>
+              {place.kind === 'folder' && (
+                <div className="flex items-center gap-1">
+                  {host && <RevealButton placeId={place.id} name={backup.name} label={reveal} compact />}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!!overview.running || !!starting || busy !== null}
+                    onClick={() => void check(backup.name)}
+                  >
+                    {checking ? 'Checking…' : 'Check'}
+                  </Button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function AddPlace({ overview, places, onSaved, onDone }: {
+  overview: BackupOverview;
+  places: PlacesData | undefined;
+  onSaved: (next: BackupOverview) => void;
+  onDone: () => void;
+}) {
+  const id = useId();
   const [choice, setChoice] = useState<string | null>(null);
-  const [folder, setFolder] = useState<string | null>(null);
+  const [folder, setFolder] = useState('');
+  const [remote, setRemote] = useState<string | null>(null);
+  const [cloudPath, setCloudPath] = useState('');
+  const [label, setLabel] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const shown = choice ?? savedChoice;
-  const otherFolder = folder ?? (current ? '' : overview.place);
+  const offered = unaddedSuggestions(places?.suggestions, overview.places);
+  const rclone = places?.rclone;
+  const pickedRemote = remote ?? rclone?.remotes[0] ?? null;
 
-  const save = async (next: string | null, label: string) => {
+  const add = async (run: () => Promise<BackupOverview>, name: string) => {
     setBusy(true);
     setError(null);
     try {
-      const result = await trpcClient.backups.setPlace.mutate({ folder: next });
-      onSaved(result);
-      setChoice(null);
-      setFolder(null);
-      toast.success(`Backups now go to ${label}`);
+      onSaved(await run());
+      toast.success(`Backups go to ${name} too`);
+      onDone();
     } catch (e) {
       setError(apiErrorText(e));
     } finally {
@@ -216,55 +404,56 @@ function PlacePicker({ overview, places, onSaved }: {
   const choose = (value: string) => {
     setChoice(value);
     setError(null);
-    if (value === OTHER) return;
-    const place = places?.find((p) => p.path === value);
-    if (!place || value === savedChoice) {
-      setChoice(null);
-      return;
-    }
-    void save(place.kind === 'this-computer' ? null : place.path, place.kind === 'this-computer' ? 'this computer' : place.label);
+    if (value === OTHER || value === CLOUD) return;
+    const place = offered.find((p) => p.path === value);
+    if (!place) return;
+    const thisComputer = place.kind === 'this-computer';
+    void add(() => trpcClient.backups.addFolder.mutate({ folder: thisComputer ? null : place.path }), thisComputer ? 'this computer' : place.label);
   };
 
   return (
-    <section className="space-y-3" aria-labelledby={`${id}-title`}>
-      <SectionTitle id={`${id}-title`} title="Where backups go">
-        Somewhere other than this computer survives it dying. A cloud drive keeps a copy online, and a drive or a network share works too.
-      </SectionTitle>
+    <div className="space-y-3 rounded-lg border p-3" role="group" aria-labelledby={`${id}-title`}>
+      <div className="flex items-center justify-between gap-2">
+        <h4 id={`${id}-title`} className="text-sm font-medium">Add a place</h4>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={onDone}>Cancel</Button>
+      </div>
       {!places && <p className="text-xs text-muted-foreground">Looking for places…</p>}
       {places && (
-        <ChoiceGroup asChild name="backup-place" value={shown} disabled={busy} onValueChange={choose}>
+        <ChoiceGroup asChild name="backup-add-place" value={choice ?? ''} disabled={busy} onValueChange={choose}>
           <div role="radiogroup" aria-labelledby={`${id}-title`} className="-mx-2 space-y-0.5">
-            {places.map((place) => (
+            {offered.map((place) => (
               <ChoiceRow
                 key={place.path}
                 selection="radio"
                 density="compact"
                 surface="plain"
                 value={place.path}
-                selected={shown === place.path}
+                selected={choice === place.path}
                 title={place.label}
                 description={place.offComputer ? <span className="break-all">{place.path}</span> : "On this computer's own disk. It won't survive this computer dying."}
               />
             ))}
-            <ChoiceRow selection="radio" density="compact" surface="plain" value={OTHER} selected={shown === OTHER} title="Another folder" description="A folder you choose, like a network share." />
+            <ChoiceRow selection="radio" density="compact" surface="plain" value={OTHER} selected={choice === OTHER} title="Another folder" description="A folder you choose, like a network share." />
+            <ChoiceRow selection="radio" density="compact" surface="plain" value={CLOUD} selected={choice === CLOUD} title="Cloud storage" description="Backblaze, Cloudflare R2, Amazon S3 or another computer, through rclone." />
           </div>
         </ChoiceGroup>
       )}
-      {shown === OTHER && (
+
+      {choice === OTHER && (
         <form
           className="space-y-2"
           onSubmit={(event) => {
             event.preventDefault();
-            const next = otherFolder.trim();
+            const next = folder.trim();
             if (!next) {
               setError('Give the full path to a folder.');
               return;
             }
-            void save(next, next);
+            void add(() => trpcClient.backups.addFolder.mutate({ folder: next }), next);
           }}
         >
           <Field
-            value={otherFolder}
+            value={folder}
             onChange={(event) => {
               setFolder(event.target.value);
               setError(null);
@@ -275,11 +464,69 @@ function PlacePicker({ overview, places, onSaved }: {
             description="The full path to a folder on the computer running Ri. Ri makes it if its parent is there."
             error={error ?? undefined}
           />
-          <Button type="submit" variant="secondary" size="sm" disabled={busy || !otherFolder.trim() || otherFolder.trim() === overview.place}>Save</Button>
+          <Button type="submit" variant="secondary" size="sm" disabled={busy || !folder.trim()}>Add</Button>
         </form>
       )}
-      {shown !== OTHER && error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-    </section>
+
+      {choice === CLOUD && rclone && !rclone.installed && (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Cloud storage goes through rclone, a free tool that isn&apos;t on this computer yet.{' '}
+          <a href={CLOUD_GUIDE} target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-2">Send backups to cloud storage</a> walks through it step by step, or ask your agent to set it up.
+        </p>
+      )}
+      {choice === CLOUD && rclone?.installed && rclone.remotes.length === 0 && (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          rclone is here but has no storage set up yet.{' '}
+          <a href={CLOUD_GUIDE} target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-2">Send backups to cloud storage</a> shows how, or ask your agent to set it up.
+        </p>
+      )}
+      {choice === CLOUD && rclone?.installed && pickedRemote && (
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const target = cloudRemote(pickedRemote, cloudPath);
+            void add(() => trpcClient.backups.addCloud.mutate({ remote: target, ...(label.trim() ? { label: label.trim() } : {}) }), label.trim() || target);
+          }}
+        >
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Storage you set up in rclone. <a href={CLOUD_GUIDE} target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-2">Send backups to cloud storage</a> covers adding more.
+          </p>
+          <div className="grid gap-2 @md:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
+            <div className="space-y-1">
+              <label htmlFor={`${id}-remote`} className="text-xs font-medium">Storage</label>
+              <Select value={pickedRemote} onValueChange={(value) => { setRemote(value); setError(null); }} disabled={busy}>
+                <SelectField id={`${id}-remote`} className="w-full">
+                  <SelectValue />
+                </SelectField>
+                <SelectContent>
+                  {rclone.remotes.map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <Field
+              value={cloudPath}
+              onChange={(event) => {
+                setCloudPath(event.target.value);
+                setError(null);
+              }}
+              purpose="code"
+              label="Bucket or folder"
+              placeholder="my-ri-backups"
+            />
+          </div>
+          <Field
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
+            label="Name (optional)"
+            placeholder="Backblaze"
+          />
+          {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+          <Button type="submit" variant="secondary" size="sm" disabled={busy || !cloudPath.trim()}>Add</Button>
+        </form>
+      )}
+      {choice !== OTHER && choice !== CLOUD && error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+    </div>
   );
 }
 
@@ -300,7 +547,7 @@ function KeepSetting({ overview, onSaved }: { overview: BackupOverview; onSaved:
     <section className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0 space-y-1">
         <h3 className="text-sm font-medium"><label htmlFor={`${id}-keep`}>Keep</label></h3>
-        <p id={`${id}-keep-help`} className="text-xs text-muted-foreground">Ri makes one a night and removes the oldest past this many.</p>
+        <p id={`${id}-keep-help`} className="text-xs text-muted-foreground">Ri makes one a night, and each place removes its oldest past this many.</p>
       </div>
       <Select value={String(overview.keep)} onValueChange={(value) => void change(value)} disabled={busy}>
         <SelectField id={`${id}-keep`} aria-describedby={`${id}-keep-help`} className="w-fit">
@@ -348,125 +595,6 @@ function RecoveryKey() {
           </Button>
         </div>
       </div>
-    </section>
-  );
-}
-
-function CloudStorage({ overview, onSaved }: { overview: BackupOverview; onSaved: (next: BackupOverview) => void }) {
-  const id = useId();
-  const [open, setOpen] = useState(!!overview.after);
-  const [command, setCommand] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const value = command ?? overview.after ?? '';
-  const save = async (next: string | null) => {
-    setBusy(true);
-    try {
-      onSaved(await trpcClient.backups.setAfter.mutate({ command: next }));
-      setCommand(null);
-      toast.success(next ? 'Saved. It runs after the next backup.' : 'Nothing runs after a backup now.');
-    } catch (error) {
-      toast.error(apiErrorText(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section className="space-y-3">
-      <InlineAction
-        type="button"
-        purpose="label"
-        className="flex items-center gap-1.5"
-        aria-expanded={open}
-        aria-controls={`${id}-cloud`}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <ChevronRight aria-hidden className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-90')} />
-        Cloud storage
-        {overview.after && <StatusBadge tone="success" className="ml-1">On</StatusBadge>}
-      </InlineAction>
-      {open && (
-        <form
-          id={`${id}-cloud`}
-          className="space-y-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save(value.trim() || null);
-          }}
-        >
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            To send each backup to Backblaze, Cloudflare R2, Amazon S3 or another computer, run a command after it. Ri gives the command the new backup&apos;s folder as <code>{'RI_BACKUP_DIR'}</code>. If it fails, the backup counts as failed and Ri tells you.{' '}
-            <a href={CLOUD_GUIDE} target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-2">Send backups to cloud storage</a> walks through each one, or ask your agent to set it up.
-          </p>
-          <Field
-            value={value}
-            onChange={(event) => setCommand(event.target.value)}
-            purpose="code"
-            label="After each backup, run"
-            placeholder='rclone sync "$RI_BACKUP_PLACE" b2:my-bucket/ri-backups'
-          />
-          <div className="flex gap-2">
-            <Button type="submit" variant="secondary" size="sm" disabled={busy || value.trim() === (overview.after ?? '')}>Save</Button>
-            {overview.after && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void save(null)}>Stop running it</Button>}
-          </div>
-        </form>
-      )}
-    </section>
-  );
-}
-
-function BackupList({ overview, starting, onStarted }: { overview: BackupOverview; starting: Started['kind'] | null; onStarted: () => void }) {
-  const id = useId();
-  const host = clientIsHost();
-  const [busy, setBusy] = useState<string | null>(null);
-  const check = async (name: string) => {
-    setBusy(name);
-    try {
-      await trpcClient.backups.check.mutate({ name });
-      onStarted();
-    } catch (error) {
-      toast.error(apiErrorText(error));
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <section className="space-y-3" aria-labelledby={`${id}-title`}>
-      <SectionTitle id={`${id}-title`} title="Backups">
-        Check reads a backup back and proves it would restore, without changing anything.
-      </SectionTitle>
-      {overview.backups.length === 0 ? (
-        <p className="text-xs text-muted-foreground">None here yet.</p>
-      ) : (
-        <ul className="divide-y rounded-lg border">
-          {overview.backups.map((backup) => {
-            const checking = overview.running?.kind === 'check' && overview.running.target === backup.name;
-            return (
-              <li key={backup.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium">{backupWhenTitle(backup.createdAt)}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {backupSize(backup.totalBytes)}
-                    {backup.check && (backup.check.ok
-                      ? <span className="text-foreground"> · Checked {backupWhen(backup.check.at)}, it would restore</span>
-                      : <span className="text-destructive"> · Check found a problem: {backup.check.problems[0]}</span>)}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1">
-                  {host && <RevealButton name={backup.name} label={revealLabel(detectClientPlatform())} compact />}
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={!!overview.running || !!starting || busy !== null}
-                    onClick={() => void check(backup.name)}
-                  >
-                    {checking ? 'Checking…' : 'Check'}
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
     </section>
   );
 }

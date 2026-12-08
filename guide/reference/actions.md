@@ -101,7 +101,7 @@ ri agent backup_now
 
 ## backup_status
 
-How this Home's nightly backups are going: where they go (and whether that's only this computer), the last attempt and any error, the last success, when the next one runs, and the backups kept there with their checks. Use it before answering whether backups work. The person changes where they go in Settings, Backups.
+How this Home's nightly backups are going: every place they go (folders and cloud storage) with each one's last result and the backups kept there, whether any place survives this computer dying, the last run and any error, and when the next one runs. Use it before answering whether backups work. The person adds and removes places in Settings, Backups.
 
 Reads only.
 

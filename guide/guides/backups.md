@@ -9,23 +9,26 @@ Ri backs up your Home every night at 3:30 in the morning. If the computer is asl
 
 ## Choose where backups go
 
-At first, backups go to a folder next to your Home, on the same computer. That covers mistakes, like something deleted by accident, but not losing the computer. So pick a place that isn't this computer's own disk.
+At first, backups go to a folder next to your Home, on the same computer. That covers mistakes, like something deleted by accident, but not losing the computer. So add at least one place that isn't this computer's own disk.
 
-Open **Settings**, then **Backups**, and choose a place under **Where backups go**. Ri lists the places it finds on this computer:
+Backups can go to as many places as you like, and each one gets every backup. Two places that fail in different ways, like a drive at home and a cloud drive, are safer than one.
+
+Open **Settings**, then **Backups**, and click **Add a place**. Ri lists the places it finds on this computer:
 
 | Place | What to know |
 | --- | --- |
 | iCloud Drive | Backups sync to iCloud. Your iCloud plan needs room for them. See how much below. |
 | Dropbox, Google Drive, OneDrive or Box | Each one shows up when its app is installed and signed in on this computer. |
-| An external drive | Keep it plugged in. If it's unplugged when a backup runs, the backup fails and Ri tells you. |
+| An external drive | Keep it plugged in. If it's unplugged when a backup runs, that place misses it and Ri tells you. |
 | A network drive | A NAS or a shared folder on another computer. It has to be connected when backups run. |
 | Another folder | Type the full path to any folder. |
+| Cloud storage | Backblaze, Cloudflare R2, Amazon S3 or another computer over SSH, through rclone. See [Send backups to cloud storage](/docs/guides/cloud-backups). |
 
-Ri puts the backups in a folder named Ri Backups in the place you choose. Then click **Back up now** to make the first one there.
+In a folder, Ri puts the backups in a folder named Ri Backups. Then click **Back up now** to make one in every place.
 
-In a terminal, `ri backup place` lists the same places, and `ri backup place` followed by a folder chooses one.
+To stop using a place, click **Remove** next to it. The backups already there stay, so delete them yourself if you don't want them. If you keep backups on this computer on purpose, you can remove every other place, but Ri keeps reminding you they won't survive losing the computer.
 
-On a server with no iCloud or Dropbox, send backups to cloud storage instead. See [Send backups to cloud storage](/docs/guides/cloud-backups).
+In a terminal, `ri backup places` lists what Ri can see, `ri backup add` followed by a folder adds one, and `ri backup remove` takes a place away.
 
 ## Save your recovery key
 
@@ -35,19 +38,19 @@ Copy the key from **Settings**, under **Backups**, or run `ri backup recovery-ke
 
 ## See that backups work
 
-**Settings**, under **Backups**, shows when the last backup finished, how big it was and where it went, with the recent backups below.
+**Settings**, under **Backups**, shows when the last backup finished and how big it was. Each place shows its own last backup and the backups kept there.
 
-If a backup fails, Ri says why there and sends you a notification. You hear about it once, until backups work again. Ri tries again a few hours later by itself, so a drive you plug back in the morning is backed up the same day.
+If a place misses a backup, Ri still saves it everywhere else, says which place failed and why, and sends you a notification. You hear about it once, until backups work again. Ri tries again a few hours later by itself, so a drive you plug back in the morning is backed up the same day.
 
-To be sure a backup would restore, click **Check** next to it. Ri reads the whole backup back and confirms every file matches, without changing anything. In a terminal, `ri backup check` checks the newest one.
+To be sure a backup would restore, click **Check** next to it in a folder place. Ri reads the whole backup back and confirms every file matches, without changing anything. In a terminal, `ri backup check` checks the newest one.
 
 You can also ask your main chat whether your backups are working. It can see the same status.
 
 ## How much space backups take
 
-Ri keeps the newest 7 backups and removes older ones. Change how many under **Keep**, or with `ri backup keep` and a number.
+Each place keeps the newest 7 backups, and Ri removes older ones there. Change how many under **Keep**, or with `ri backup keep` and a number. Ri only ever removes its own backups from a place, never anything else in it.
 
-A backup is smaller than your Home, because Ri compresses the database. Files you attached are copied as they are. **Settings** shows the size of each backup, so multiply that by how many you keep to see how much room the place needs.
+A backup is smaller than your Home, because Ri compresses the database. Files you attached are copied as they are. **Settings** shows the size of each backup, so multiply that by how many you keep to see how much room each place needs.
 
 Every backup is a full copy. A cloud folder uploads the whole thing each night, so a slow connection may still be uploading in the morning. That's fine, as long as it finishes before the next one.
 

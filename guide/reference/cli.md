@@ -343,7 +343,7 @@ ri backup run [options]
 
 ### ri backup status
 
-Where backups go, how the last one went, and the backups there.
+Every place backups go, how the last backup went there, and the backups there.
 
 ```sh
 ri backup status [options]
@@ -353,45 +353,55 @@ ri backup status [options]
 | --- | --- |
 | `--json` | print it as JSON |
 
-### ri backup place
+### ri backup places
 
-Choose the folder backups go into.
+Places Ri can see on this computer, and the cloud storage rclone has set up.
 
 ```sh
-ri backup place [options] [folder]
+ri backup places [options]
+```
+
+### ri backup add
+
+Add a place backups go: a folder, this computer, or cloud storage set up in rclone.
+
+```sh
+ri backup add [options] [folder]
 ```
 
 | Option | What it does |
 | --- | --- |
-| `--this-computer` | the folder beside the Home, on this computer (the default) |
+| `--this-computer` | the folder beside the Home, on this computer |
+| `--cloud <remote>` | an rclone remote and path, like b2:my-ri-backups |
+| `--label <name>` | what to call it |
+
+### ri backup remove
+
+Stop sending backups to a place, by its number, name, folder or remote (its backups stay)
+
+```sh
+ri backup remove [options] <place>
+```
 
 ### ri backup keep
 
-How many backups to keep (the oldest are removed)
+How many backups each place keeps (the oldest are removed)
 
 ```sh
 ri backup keep [options] <count>
 ```
 
-### ri backup after
-
-Run a command after each backup, to send it to cloud storage.
-
-```sh
-ri backup after [options] [command]
-```
-
-| Option | What it does |
-| --- | --- |
-| `--clear` | stop running one |
-
 ### ri backup check
 
-Read a backup back and prove it would restore (the newest when no name is given)
+Read a backup in a folder back and prove it would restore (the newest when no name is given)
 
 ```sh
 ri backup check [options] [name]
 ```
+
+| Option | What it does |
+| --- | --- |
+| `--place <place>` | which folder place, by number, name or folder (the first folder when not given) |
 
 ### ri backup recovery-key
 

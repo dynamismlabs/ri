@@ -118,10 +118,10 @@ describe('setup checklist items', () => {
   });
 
   it('counts backups as set up once a place is chosen, this computer included', () => {
-    answers.byPath['backups.overview'] = { placeChosen: false, isDefaultPlace: true };
+    answers.byPath['backups.overview'] = { placeChosen: false, onlyThisComputer: true };
     mount('before');
     expect(latest.before.items.find((i) => i.id === 'backups')?.done).toBe(false);
-    answers.byPath['backups.overview'] = { placeChosen: true, isDefaultPlace: true };
+    answers.byPath['backups.overview'] = { placeChosen: true, onlyThisComputer: true };
     mount('after');
     expect(latest.after.items.find((i) => i.id === 'backups')?.done).toBe(true);
   });

@@ -23,17 +23,17 @@ function personalHomeOnly(ctx: ActionContext): void {
 const backup_status_action = defineAction({
   name: 'backup_status',
   description:
-    "How this Home's nightly backups are going: where they go (and whether that's only this computer), " +
-    'the last attempt and any error, the last success, when the next one runs, and the backups kept there with their checks. ' +
-    'Use it before answering whether backups work. The person changes where they go in Settings, Backups.',
+    "How this Home's nightly backups are going: every place they go (folders and cloud storage) with each one's last result and the backups kept there, " +
+    'whether any place survives this computer dying, the last run and any error, and when the next one runs. ' +
+    'Use it before answering whether backups work. The person adds and removes places in Settings, Backups.',
   params: {},
   handler: (ctx) => {
     personalHomeOnly(ctx);
     const o = backupOverview();
     return {
       ...o,
-      hint: o.isDefaultPlace
-        ? "Backups stay on this computer, so they won't survive it dying. Settings, Backups (or `ri backup place`) sends them to iCloud Drive, Dropbox, a drive or cloud storage."
+      hint: o.onlyThisComputer
+        ? "Backups stay on this computer, so they won't survive it dying. Settings, Backups (or `ri backup add`) adds iCloud Drive, Dropbox, a drive or cloud storage."
         : undefined,
     };
   },

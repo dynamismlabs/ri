@@ -7,20 +7,19 @@
  * 1. A full `createHomeBackup` into a staging folder in the Home's work
  *    folder: a consistent database copy while Ri keeps running, attachments,
  *    persona, skills and config, with a checksum per file.
- * 2. Packed into `<place>/ri-<stamp>.partial`: the database compressed
- *    (`data.db.zst`), the secrets locked with the recovery key
- *    (`secrets.enc`), everything else as it is, and a format-2 manifest.
- * 3. Renamed to `ri-<stamp>` when complete, so a backup cut short is never
- *    taken for one, and only then are this Home's oldest backups past `keep`
- *    removed.
- * 4. The after-backup command, when there is one, sends it on. Its failure
- *    fails the backup, so a cloud copy that stopped working is noticed.
+ * 2. Packed once, beside it: the database compressed (`data.db.zst`), the
+ *    secrets locked with the recovery key (`secrets.enc`), everything else
+ *    as it is, and a format-2 manifest.
+ * 3. Sent to every place, one after another. A folder gets it as
+ *    `ri-<stamp>.partial`, renamed when complete. Cloud storage gets it
+ *    through rclone, its summary last. Then that place's oldest backups past
+ *    `keep` are removed, only ever this Home's.
  *
- * Every step's failure ends as a recorded attempt with a message a person
- * can act on, which the server turns into a notification (`schedule.ts`).
+ * A place that fails doesn't stop the others. The run counts as failed when
+ * any place missed the backup, and its record names which and why, so the
+ * server can tell the person (`schedule.ts`).
  */
 
-import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,23 +34,24 @@ import {
   verifyFilesAgainstManifest,
   type BackupManifest,
 } from '@/lib/home/backup';
-import { untraced } from '@/lib/utils/untraced';
-import { BACKUP_NAME, BACKUP_SUMMARY, PARTIAL_NAME, isOurs, listBackups, readSummary, thisHomeId, type BackupSummary } from './list';
+import { CloudError, listRemoteBackups, removeRemoteBackup, uploadBackup } from './cloud';
+import { BACKUP_NAME, BACKUP_SUMMARY, PARTIAL_NAME, isOurs, listBackups, readSummary, thisHomeId, type BackupSummary, type ListedBackup } from './list';
 import { codecFor, compressFile, decompressFile, lockSecrets, recoveryKeyId, unlockSecrets, writeCodec } from './pack';
 import {
   claimRunning,
   currentKeyId,
-  forgetChecks,
+  folderOf,
   readBackupSettings,
-  recordListing,
-  readBackupStatus,
   recordBackupCheck,
   recordBackupRun,
+  recordListing,
   recoveryKeyBytes,
   releaseRunning,
-  resolvedPlace,
   type BackupCheckRecord,
+  type BackupPlace,
   type BackupRunRecord,
+  type BackupSettings,
+  type PlaceResult,
 } from './state';
 
 const GiB = 1024 ** 3;
@@ -103,7 +103,7 @@ const gib = (bytes: number) => `${(bytes / GiB).toFixed(1)} GB`;
  */
 function ensurePlace(place: string, isDefault: boolean): void {
   if (fs.existsSync(/* turbopackIgnore: true */ place)) {
-    if (!fs.statSync(/* turbopackIgnore: true */ place).isDirectory()) throw new BackupError(`${place} is a file, not a folder. Choose another place in Settings, Backups.`);
+    if (!fs.statSync(/* turbopackIgnore: true */ place).isDirectory()) throw new BackupError(`${place} is a file, not a folder.`);
     return;
   }
   const parent = path.dirname(place);
@@ -143,34 +143,27 @@ function clearStalePartials(place: string, root: string, now: Date): void {
   }
 }
 
-/** Remove all but the newest `keep` of this Home's backups. Returns the names removed. */
-export function pruneBackups(place: string, keep: number, root = getAppRoot()): string[] {
-  const all = listBackups(place, root);
+/** Remove all but the newest `keep` of this Home's backups in a folder. Returns what's kept, newest first. */
+export function pruneBackups(folder: string, keep: number, root = getAppRoot()): { kept: ListedBackup[]; removed: string[] } {
+  const all = listBackups(folder, root);
   const kept = all.slice(0, Math.max(keep, 1));
   const old = all.slice(Math.max(keep, 1));
   for (const backup of old) fs.rmSync(/* turbopackIgnore: true */ backup.dir, { recursive: true, force: true });
-  forgetChecks(new Set(kept.map((b) => b.name)));
-  recordListing(place, kept);
-  return old.map((b) => b.name);
+  return { kept, removed: old.map((b) => b.name) };
 }
 
-/** Run the after-backup command. Resolves with its exit code and the end of what it printed. */
-function runAfter(command: string, env: Record<string, string>): Promise<{ code: number; output: string }> {
-  return new Promise((resolve) => {
-    const child = spawn(untraced(command), {
-      shell: true,
-      env: { ...process.env, ...env },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let output = '';
-    const keep = (chunk: Buffer) => {
-      output = (output + chunk.toString('utf8')).slice(-4000);
-    };
-    child.stdout.on('data', keep);
-    child.stderr.on('data', keep);
-    child.on('error', (err) => resolve({ code: 127, output: err.message }));
-    child.on('close', (code) => resolve({ code: code ?? 1, output }));
-  });
+/** Copy a packed backup folder, cloning file by file where the disk allows it. */
+function copyFolder(src: string, dest: string): void {
+  fs.mkdirSync(/* turbopackIgnore: true */ dest, { recursive: true, mode: 0o700 });
+  for (const e of fs.readdirSync(/* turbopackIgnore: true */ src, { withFileTypes: true })) {
+    const from = path.join(/* turbopackIgnore: true */ src, e.name);
+    const to = path.join(/* turbopackIgnore: true */ dest, e.name);
+    if (e.isDirectory()) copyFolder(from, to);
+    else if (e.isFile()) {
+      fs.copyFileSync(/* turbopackIgnore: true */ from, to, fs.constants.COPYFILE_FICLONE);
+      fs.chmodSync(/* turbopackIgnore: true */ to, 0o600);
+    }
+  }
 }
 
 export interface RunBackupOptions {
@@ -182,9 +175,9 @@ export interface RunBackupOptions {
 }
 
 /**
- * Back up this Home now, record how it went, and return the record. Never
- * throws for an ordinary failure: the record says what went wrong. Returns
- * null when another backup or check is already running.
+ * Back up this Home now, to every place, record how it went, and return the
+ * record. Never throws for an ordinary failure: the record says what went
+ * wrong. Returns null when another backup or check is already running.
  */
 export async function runBackup(opts: RunBackupOptions): Promise<BackupRunRecord | null> {
   const mark = claimRunning({ kind: 'backup', by: opts.by });
@@ -194,7 +187,7 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunRecord
   let record: BackupRunRecord;
   try {
     const result = await backupOnce({ ...opts, now: started, log });
-    record = { startedAt: started.toISOString(), finishedAt: new Date().toISOString(), ok: true, by: opts.by, ...result };
+    record = { startedAt: started.toISOString(), finishedAt: new Date().toISOString(), by: opts.by, ...result };
   } catch (err) {
     const error = err instanceof BackupError ? err.message : `The backup failed: ${err instanceof Error ? err.message : String(err)}`;
     record = { startedAt: started.toISOString(), finishedAt: new Date().toISOString(), ok: false, by: opts.by, error };
@@ -205,95 +198,161 @@ export async function runBackup(opts: RunBackupOptions): Promise<BackupRunRecord
   return record;
 }
 
-async function backupOnce(opts: Required<Pick<RunBackupOptions, 'now' | 'log'>> & RunBackupOptions): Promise<Pick<BackupRunRecord, 'dir' | 'bytes' | 'seconds' | 'error'>> {
+type PackedBackup = { dir: string; name: string; bytes: number };
+
+async function backupOnce(opts: Required<Pick<RunBackupOptions, 'now' | 'log'>> & RunBackupOptions): Promise<Omit<BackupRunRecord, 'startedAt' | 'finishedAt' | 'by'>> {
   const root = path.resolve(/* turbopackIgnore: true */ opts.root ?? getAppRoot());
   const dbPath = path.join(/* turbopackIgnore: true */ root, 'data.db');
   if (!fs.existsSync(/* turbopackIgnore: true */ dbPath)) throw new BackupError(`There's no Home in ${root} to back up.`);
   const settings = readBackupSettings();
-  const place = path.resolve(/* turbopackIgnore: true */ resolvedPlace(settings, root));
-  if (place === root || place.startsWith(root + path.sep)) {
-    throw new BackupError('Backups can\'t go inside the Home they back up. Choose another place in Settings, Backups.');
-  }
-  ensurePlace(place, settings.place === null);
-  clearStalePartials(place, root, opts.now);
 
-  // Room to stage the full copy beside the Home, then to keep the packed one.
+  // Room to stage the full copy and the packed one beside the Home.
   const dbBytes = fs.statSync(/* turbopackIgnore: true */ dbPath).size;
   const attachmentBytes = folderBytes(getAttachmentsDir());
-  const stageNeeds = dbBytes + attachmentBytes + GiB;
+  const stageNeeds = dbBytes * 1.5 + attachmentBytes * 2 + GiB;
   const stagingParent = path.join(/* turbopackIgnore: true */ getWorkDir(), 'backup-staging');
   if (freeBytes(stagingParent) < stageNeeds) {
     throw new BackupError(`Not enough free space on this computer to make a backup: it needs about ${gib(stageNeeds)}. Free up some space, then back up again.`);
   }
-  const last = readBackupStatus().lastSuccess?.bytes;
-  const placeNeeds = (last ?? dbBytes / 2 + attachmentBytes) + GiB / 2;
-  if (freeBytes(place) < placeNeeds) {
-    throw new BackupError(`Not enough free space in ${place}: a backup needs about ${gib(placeNeeds)}. Free some up, or keep fewer backups.`);
-  }
 
   const name = stamp(opts.now);
   const staging = path.join(/* turbopackIgnore: true */ stagingParent, name);
-  const partial = path.join(/* turbopackIgnore: true */ place, `${name}.partial`);
-  const final = path.join(/* turbopackIgnore: true */ place, name);
+  const packedDir = path.join(/* turbopackIgnore: true */ stagingParent, `${name}.packed`);
   fs.rmSync(/* turbopackIgnore: true */ staging, { recursive: true, force: true });
-  fs.rmSync(/* turbopackIgnore: true */ partial, { recursive: true, force: true });
+  fs.rmSync(/* turbopackIgnore: true */ packedDir, { recursive: true, force: true });
   try {
     opts.log('Copying the Home...');
-    const manifest = await createHomeBackup({ root, outDir: staging });
-    if (manifest.database.quickCheck !== 'ok') {
-      throw new BackupError(`The copy of your Home's database failed its integrity check (${manifest.database.quickCheck}). The backups you already have were kept.`);
-    }
+    const packed = await stageAndPack(root, settings, staging, packedDir, name);
+    fs.rmSync(/* turbopackIgnore: true */ staging, { recursive: true, force: true });
 
-    const keyId = currentKeyId(settings);
-    const summary: BackupSummary = { homeId: manifest.database.homeId ?? thisHomeId(), root, createdAt: manifest.createdAt, totalBytes: 0, keyId };
-    fs.mkdirSync(/* turbopackIgnore: true */ partial, { recursive: true, mode: 0o700 });
-    // Written first, so a run cut short leaves a partial this Home knows as its own.
-    fs.writeFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ partial, BACKUP_SUMMARY), JSON.stringify(summary, null, 2) + '\n', { mode: 0o600 });
-
-    opts.log(`Packing it into ${place}...`);
-    const codec = writeCodec();
-    const dbFile = `data.db${codec.ext}`;
-    const db = await compressFile(path.join(/* turbopackIgnore: true */ staging, 'data.db'), path.join(/* turbopackIgnore: true */ partial, dbFile), codec);
-    const packed: NonNullable<BackupManifest['packed']> = { database: { file: dbFile, ...db } };
-
-    const secretEntries = manifest.files.filter((f) => f.path.startsWith(SECRETS_PREFIX));
-    if (secretEntries.length > 0) {
-      const locked = lockSecrets(
-        secretEntries.map((f) => ({ path: f.path, data: fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ staging, ...f.path.split('/'))) })),
-        recoveryKeyBytes(settings),
-      );
-      fs.writeFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ partial, 'secrets.enc'), locked, { mode: 0o600 });
-      packed.secrets = { file: 'secrets.enc', size: locked.length, sha256: crypto.createHash('sha256').update(locked).digest('hex'), keyId };
-    }
-
-    const final_manifest: BackupManifest = { ...manifest, format: PACKED_BACKUP_FORMAT_VERSION, packed };
-    for (const f of manifest.files) {
-      if (isPackedEntry(final_manifest, f.path)) continue;
-      moveInto(path.join(/* turbopackIgnore: true */ staging, ...f.path.split('/')), path.join(/* turbopackIgnore: true */ partial, ...f.path.split('/')));
-    }
-    fs.writeFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ partial, BACKUP_MANIFEST), JSON.stringify(final_manifest, null, 2) + '\n', { mode: 0o600 });
-    summary.totalBytes = folderBytes(partial);
-    fs.writeFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ partial, BACKUP_SUMMARY), JSON.stringify(summary, null, 2) + '\n', { mode: 0o600 });
-    fs.renameSync(/* turbopackIgnore: true */ partial, final);
-
-    const removed = pruneBackups(place, settings.keep, root);
-    if (removed.length > 0) opts.log(`Removed ${removed.join(', ')} (keeping ${settings.keep}).`);
-
-    const seconds = Math.round((Date.now() - opts.now.getTime()) / 1000);
-    const result = { dir: final, bytes: summary.totalBytes, seconds };
-    if (settings.after) {
-      opts.log(`Running the after-backup command...`);
-      const after = await runAfter(settings.after, { RI_BACKUP_DIR: final, RI_BACKUP_PLACE: place, RI_BACKUP_NAME: name });
-      if (after.code !== 0) {
-        const tail = after.output.trim().split('\n').slice(-3).join(' ').slice(-300);
-        throw new BackupError(`Saved to ${place}, but the after-backup command failed (exit ${after.code})${tail ? `: ${tail}` : '.'}`);
+    const places: PlaceResult[] = [];
+    for (const place of settings.places) {
+      opts.log(`Saving to ${place.label}...`);
+      try {
+        const removed = place.kind === 'folder'
+          ? deliverToFolder(packed, place, settings.keep, root, opts.now)
+          : await deliverToCloud(packed, place, settings.keep, root, opts.now);
+        if (removed.length > 0) opts.log(`Removed ${removed.join(', ')} from ${place.label} (keeping ${settings.keep}).`);
+        places.push({ id: place.id, label: place.label, ok: true });
+      } catch (err) {
+        const message = err instanceof BackupError || err instanceof CloudError ? err.message : `It failed: ${err instanceof Error ? err.message : String(err)}`;
+        opts.log(`${place.label}: ${message}`);
+        places.push({ id: place.id, label: place.label, ok: false, error: message });
       }
     }
-    return result;
+
+    const failed = places.filter((p) => !p.ok);
+    const saved = places.filter((p) => p.ok).map((p) => p.label);
+    const error = failed.length === 0
+      ? undefined
+      : `${saved.length > 0 ? `Saved to ${listWords(saved)}, but not to ` : 'Couldn\'t save to '}${failed.map((f) => `${f.label} (${f.error})`).join(', or ')}`;
+    return {
+      ok: failed.length === 0,
+      ...(error ? { error } : {}),
+      name,
+      bytes: packed.bytes,
+      seconds: Math.round((Date.now() - opts.now.getTime()) / 1000),
+      places,
+    };
   } finally {
     fs.rmSync(/* turbopackIgnore: true */ staging, { recursive: true, force: true });
+    fs.rmSync(/* turbopackIgnore: true */ packedDir, { recursive: true, force: true });
+  }
+}
+
+/** "A", "A and B", "A, B and C". */
+function listWords(items: string[]): string {
+  return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+}
+
+/** Copy the Home into `staging`, then pack it into `packedDir`. */
+async function stageAndPack(root: string, settings: BackupSettings, staging: string, packedDir: string, name: string): Promise<PackedBackup> {
+  const manifest = await createHomeBackup({ root, outDir: staging });
+  if (manifest.database.quickCheck !== 'ok') {
+    throw new BackupError(`The copy of your Home's database failed its integrity check (${manifest.database.quickCheck}). The backups you already have were kept.`);
+  }
+  fs.mkdirSync(/* turbopackIgnore: true */ packedDir, { recursive: true, mode: 0o700 });
+
+  const codec = writeCodec();
+  const dbFile = `data.db${codec.ext}`;
+  const db = await compressFile(path.join(/* turbopackIgnore: true */ staging, 'data.db'), path.join(/* turbopackIgnore: true */ packedDir, dbFile), codec);
+  const packed: NonNullable<BackupManifest['packed']> = { database: { file: dbFile, ...db } };
+
+  const keyId = currentKeyId(settings);
+  const secretEntries = manifest.files.filter((f) => f.path.startsWith(SECRETS_PREFIX));
+  if (secretEntries.length > 0) {
+    const locked = lockSecrets(
+      secretEntries.map((f) => ({ path: f.path, data: fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ staging, ...f.path.split('/'))) })),
+      recoveryKeyBytes(settings),
+    );
+    fs.writeFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ packedDir, 'secrets.enc'), locked, { mode: 0o600 });
+    packed.secrets = { file: 'secrets.enc', size: locked.length, sha256: crypto.createHash('sha256').update(locked).digest('hex'), keyId };
+  }
+
+  const finalManifest: BackupManifest = { ...manifest, format: PACKED_BACKUP_FORMAT_VERSION, packed };
+  for (const f of manifest.files) {
+    if (isPackedEntry(finalManifest, f.path)) continue;
+    moveInto(path.join(/* turbopackIgnore: true */ staging, ...f.path.split('/')), path.join(/* turbopackIgnore: true */ packedDir, ...f.path.split('/')));
+  }
+  fs.writeFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ packedDir, BACKUP_MANIFEST), JSON.stringify(finalManifest, null, 2) + '\n', { mode: 0o600 });
+  const summary: BackupSummary = { homeId: manifest.database.homeId ?? thisHomeId(), root, createdAt: manifest.createdAt, totalBytes: 0, keyId };
+  summary.totalBytes = folderBytes(packedDir) + Buffer.byteLength(JSON.stringify(summary, null, 2) + '\n');
+  fs.writeFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ packedDir, BACKUP_SUMMARY), JSON.stringify(summary, null, 2) + '\n', { mode: 0o600 });
+  return { dir: packedDir, name, bytes: summary.totalBytes };
+}
+
+/** Put the packed backup in a folder place, then prune it. Returns the names removed. */
+function deliverToFolder(packed: PackedBackup, place: Extract<BackupPlace, { kind: 'folder' }>, keep: number, root: string, now: Date): string[] {
+  const folder = path.resolve(/* turbopackIgnore: true */ folderOf(place, root));
+  if (folder === root || folder.startsWith(root + path.sep)) {
+    throw new BackupError("Backups can't go inside the Home they back up. Remove this place in Settings, Backups.");
+  }
+  ensurePlace(folder, place.path === null);
+  clearStalePartials(folder, root, now);
+  const needs = packed.bytes + GiB / 2;
+  if (freeBytes(folder) < needs) {
+    throw new BackupError(`Not enough free space in ${folder}: a backup needs about ${gib(needs)}. Free some up, or keep fewer backups.`);
+  }
+  const partial = path.join(/* turbopackIgnore: true */ folder, `${packed.name}.partial`);
+  const final = path.join(/* turbopackIgnore: true */ folder, packed.name);
+  fs.rmSync(/* turbopackIgnore: true */ partial, { recursive: true, force: true });
+  try {
+    copyFolder(packed.dir, partial);
+    fs.renameSync(/* turbopackIgnore: true */ partial, final);
+  } finally {
     fs.rmSync(/* turbopackIgnore: true */ partial, { recursive: true, force: true });
   }
+  const { kept, removed } = pruneBackups(folder, keep, root);
+  recordListing(place.id, kept);
+  return removed;
+}
+
+/** Upload the packed backup to a cloud place, then prune it. Returns the names removed. */
+async function deliverToCloud(packed: PackedBackup, place: Extract<BackupPlace, { kind: 'cloud' }>, keep: number, root: string, now: Date): Promise<string[]> {
+  await uploadBackup(packed.dir, place.remote, packed.name);
+  const listing = await listRemoteBackups(place.remote, thisHomeId(), root, now);
+  const kept = listing.backups.slice(0, Math.max(keep, 1));
+  const old = listing.backups.slice(Math.max(keep, 1)).map((b) => b.name);
+  for (const name of [...old, ...listing.abandoned]) await removeRemoteBackup(place.remote, name);
+  recordListing(place.id, kept);
+  return old;
+}
+
+/**
+ * List every place again and record what's there, for `ri backup status`.
+ * Returns each place's problem, when listing it failed.
+ */
+export async function refreshListings(root = getAppRoot()): Promise<Record<string, string>> {
+  const problems: Record<string, string> = {};
+  for (const place of readBackupSettings().places) {
+    try {
+      if (place.kind === 'folder') recordListing(place.id, listBackups(folderOf(place, root), root));
+      else recordListing(place.id, (await listRemoteBackups(place.remote, thisHomeId(), root)).backups);
+    } catch (err) {
+      problems[place.id] = err instanceof Error ? err.message : String(err);
+    }
+  }
+  return problems;
 }
 
 export interface CheckResult extends BackupCheckRecord {
@@ -349,20 +408,28 @@ export async function checkBackup(dir: string): Promise<CheckResult> {
   return { at: new Date().toISOString(), ok: problems.length === 0, problems, notes };
 }
 
-/** Check a backup in the place by name and record the result for Settings. Null when something else is running. */
-export async function runCheck(name: string, opts: { by: BackupRunRecord['by']; root?: string }): Promise<CheckResult | null> {
+/**
+ * Check a backup in a folder place by name and record the result for
+ * Settings. Null when something else is running. Cloud storage isn't checked
+ * here, since it would mean downloading the whole backup.
+ */
+export async function runCheck(placeId: string, name: string, opts: { by: BackupRunRecord['by']; root?: string }): Promise<CheckResult | null> {
   if (!BACKUP_NAME.test(name)) throw new BackupError(`${name} isn't a backup name.`);
   const root = opts.root ?? getAppRoot();
-  const place = resolvedPlace(readBackupSettings(), root);
-  const all = listBackups(place, root);
-  recordListing(place, all);
+  const place = readBackupSettings().places.find((p) => p.id === placeId);
+  if (!place) throw new BackupError(`There's no place ${placeId} in Settings, Backups.`);
+  if (place.kind !== 'folder') {
+    throw new BackupError(`Checking reads a backup back in full, so it works on folders. To check one in ${place.label}, download it and run \`ri backup check\` on that folder.`);
+  }
+  const all = listBackups(folderOf(place, root), root);
+  recordListing(place.id, all);
   const backup = all.find((b) => b.name === name);
-  if (!backup) throw new BackupError(`There's no backup named ${name} in this Home's backup place.`);
-  const mark = claimRunning({ kind: 'check', by: opts.by, target: name });
+  if (!backup) throw new BackupError(`There's no backup named ${name} in ${place.label}.`);
+  const mark = claimRunning({ kind: 'check', by: opts.by, target: `${place.id}/${name}` });
   if (!mark) return null;
   try {
     const result = await checkBackup(backup.dir);
-    recordBackupCheck(name, { at: result.at, ok: result.ok, problems: result.problems });
+    recordBackupCheck(place.id, name, { at: result.at, ok: result.ok, problems: result.problems });
     return result;
   } finally {
     releaseRunning();
