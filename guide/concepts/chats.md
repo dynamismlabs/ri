@@ -63,10 +63,10 @@ Next to the conversation, a panel shows what the chat is working with:
 
 Phones have less room, so a chat keeps the conversation in focus with one top bar, one row of status pills and a compact message box:
 
-- **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder.
+- **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
 - **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, Notes & tasks, Scratchpad and saved **Results** in a sheet.
 - **One row for status.** Git changes, running background work, **Up next**, active collaboration with other chats, PR suggestions and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Questions, permission prompts and send approvals still open right above the box so you never miss one.
-- **More room while typing.** When you tap into the message box, the status pills and bottom navigation bar tuck away until you dismiss the keyboard. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
+- **More room while typing.** While the keyboard is up, the status pills and the bottom bar step aside, so you can still read the conversation you're answering. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
 
 ## Knowing where it stands
 

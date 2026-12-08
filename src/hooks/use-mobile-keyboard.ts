@@ -4,31 +4,40 @@ import { useEffect, useState } from 'react';
 import { useViewportTier } from './use-viewport-tier';
 
 /**
- * Minimum visual-viewport shrink (in CSS px) that indicates a software keyboard
- * is open on iOS/Android rather than browser chrome expanding or collapsing.
+ * How far the visual viewport has to shrink below the layout viewport (CSS
+ * px) to be a keyboard rather than the browser's toolbars moving. Phone
+ * keyboards take 250px or more.
  */
 const KEYBOARD_SHRINK_PX = 140;
 
-function isComposerEditable(el: Element | null): boolean {
-  if (!el || !(el instanceof HTMLElement)) return false;
-  if (!el.closest('[data-slot="chat-composer-card"]')) return false;
-  return Boolean(
-    el.isContentEditable ||
-      el.closest('[contenteditable="true"]') ||
-      el.tagName === 'TEXTAREA' ||
-      el.tagName === 'INPUT',
-  );
-}
-
-function isVisualViewportShrunk(): boolean {
-  if (typeof window === 'undefined' || !window.visualViewport) return false;
-  return window.innerHeight - window.visualViewport.height > KEYBOARD_SHRINK_PX;
+/** Whether the focused element takes typing, so a keyboard can be up for it. */
+function isTextEntry(el: Element | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  if (el.tagName === 'TEXTAREA') return true;
+  if (el.tagName !== 'INPUT') return false;
+  const type = (el as HTMLInputElement).type;
+  return !['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit'].includes(type);
 }
 
 /**
- * Whether a phone's software keyboard (or active typing inside the chat
- * composer) is open, so secondary chrome like the bottom nav and status pills
- * can tuck away to keep the transcript readable while replying.
+ * A phone's on-screen keyboard shrinks the visual viewport and leaves the
+ * layout viewport alone (`use-visual-viewport-bottom.ts`), so a shrink means
+ * the keyboard, but only while something that takes typing has focus: a
+ * pinch zoom shrinks it too. Focus alone isn't enough either. The composer
+ * focuses itself when a chat opens, and a phone shows no keyboard for focus
+ * a tap didn't cause.
+ */
+export function isKeyboardOpen(): boolean {
+  const viewport = window.visualViewport;
+  if (!viewport) return false;
+  return window.innerHeight - viewport.height > KEYBOARD_SHRINK_PX && isTextEntry(document.activeElement);
+}
+
+/**
+ * Whether the phone's keyboard is up, so secondary chrome (the bottom
+ * navigation, the status pills above the message box) can step aside and
+ * leave the conversation room while you type. Always false above phone size.
  */
 export function useMobileKeyboardOpen(): boolean {
   const tier = useViewportTier();
@@ -36,11 +45,11 @@ export function useMobileKeyboardOpen(): boolean {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    if (!isPhone || typeof window === 'undefined') return;
+    if (!isPhone) return;
 
     let frame = 0;
     const evaluate = () => {
-      const next = isVisualViewportShrunk() || isComposerEditable(document.activeElement);
+      const next = isKeyboardOpen();
       setOpen((prev) => (prev === next ? prev : next));
     };
     const schedule = () => {

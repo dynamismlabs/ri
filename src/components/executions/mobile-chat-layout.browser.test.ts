@@ -236,6 +236,21 @@ async function openPhone(theme: 'light' | 'dark' = 'light'): Promise<Page> {
     isMobile: true,
   });
   testTimeouts(page, 8_000);
+  // A visual viewport the test can shrink, the way an on-screen keyboard does
+  // (mobile-new-chat.browser.test.ts).
+  await page.addInitScript(() => {
+    let keyboard = 0;
+    const viewport = new EventTarget();
+    Object.defineProperties(viewport, {
+      height: { get: () => window.innerHeight - keyboard },
+      width: { get: () => window.innerWidth },
+      offsetTop: { get: () => 0 },
+      offsetLeft: { get: () => 0 },
+      scale: { get: () => 1 },
+    });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => viewport });
+    (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard = (px) => { keyboard = px; viewport.dispatchEvent(new Event('resize')); };
+  });
   await page.goto(`${fixture.url}/?theme=${theme}`);
   await page.locator('[data-slot="mobile-status-shelf"]').waitFor();
   return page;
@@ -288,8 +303,13 @@ it('keeps phone chat chrome compact with ~60%+ transcript height and zero horizo
 it('keeps every control accessible through the title switcher, status pill sheets, and muted mic popover', async () => {
   const page = await openPhone('light');
   try {
-    // 1. Title chat switcher opens sheet with New chat, open chats, and archived chats.
-    await page.getByRole('button', { name: /Switch chat: API Release Blockers/ }).click();
+    // 1. The title is the chat's name, as every list shows it and Rename edits it. With
+    //    two tabs open, line two names the open tab. The title opens the switcher sheet
+    //    with New chat, open chats, and archived chats.
+    const switcher = page.getByRole('button', { name: /^Switch chat: API Infrastructure \/ GEX, API Release Blockers/ });
+    expect(await switcher.textContent()).toContain('API Infrastructure / GEX');
+    expect(await page.locator('header, div').filter({ has: switcher }).last().textContent()).toContain('API Release Blockers');
+    await switcher.click();
     await page.getByRole('button', { name: 'New chat', exact: true }).waitFor();
     expect(await page.getByText('Ball-coach-gex-handover').isVisible()).toBe(true);
     expect(await page.getByText('Legacy SDK audit').isVisible()).toBe(true);
@@ -332,23 +352,38 @@ it('keeps every control accessible through the title switcher, status pill sheet
   }
 });
 
-it('tucks away status pills and bottom nav while typing in the composer, then restores them on blur', async () => {
+it('tucks away status pills and bottom nav while the keyboard is up, and only then', async () => {
   const page = await openPhone('light');
+  const setKeyboard = (px: number) => page.evaluate((h) => (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard(h), px);
   try {
     const shelf = page.locator('[data-slot="mobile-status-shelf"]');
     const nav = page.locator('nav[aria-label="Home"]');
     await shelf.waitFor();
     await nav.waitFor();
 
-    // Focus the composer editor -> keyboard/typing mode hides pills + bottom nav.
+    // The composer focuses itself when a chat opens, and a phone shows no
+    // keyboard for that. Focus with no keyboard keeps both.
     await page.locator('.ProseMirror').click();
+    await page.waitForTimeout(150);
+    expect(await shelf.count()).toBe(1);
+    expect(await nav.count()).toBe(1);
+
+    // The keyboard comes up: pills and bottom nav step aside.
+    await setKeyboard(336);
     await expect.poll(() => shelf.count()).toBe(0);
     await expect.poll(() => nav.count()).toBe(0);
 
-    // Blurring restores both.
-    await page.locator('[data-testid="transcript"]').click();
+    // The keyboard goes down: both come back, even while the box keeps focus.
+    await setKeyboard(0);
     await expect.poll(() => shelf.count()).toBe(1);
     await expect.poll(() => nav.count()).toBe(1);
+
+    // A pinch zoom shrinks the visual viewport too, with nothing to type in.
+    await page.locator('[data-testid="transcript"]').click();
+    await setKeyboard(336);
+    await page.waitForTimeout(150);
+    expect(await shelf.count()).toBe(1);
+    expect(await nav.count()).toBe(1);
   } finally {
     await page.close();
   }

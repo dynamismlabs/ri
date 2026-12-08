@@ -27,29 +27,37 @@ function formatWhen(iso: string | null): string {
 interface MobileChatSwitcherProps {
   sessionId: string;
   executionId: string;
-  /** The workstream title shown as sheet header context. */
-  workstreamLabel: string | null;
-  /** Fallback title when the chat's own label isn't set yet. */
-  chatLabel: string | null;
+  /**
+   * The chat's title: its execution's label, the name every list shows and
+   * Rename edits (`useChatRename`). Stable across the chat's tabs.
+   */
+  title: string | null;
+  /** The agent's name, leading the second line when the title says enough. */
+  agentName?: string | null;
+  /** Status, Live and location, after the lead on the second line. */
+  meta?: ReactNode;
   emoji?: string | null;
   onNewChat?: () => void;
   newChatPending?: boolean;
-  /** Inline rename input when renaming the workstream from the menu. */
+  /** The rename field, in the title's place while the title is renamed. */
   renameInput?: ReactNode;
 }
 
 /**
- * Phone header chat switcher: replaces the horizontal browser-style tab strip
- * on phones so the top of the screen stays one clean bar. Shows the active
- * chat's name, a compact count pill (with an unread dot when another chat on
- * this workstream needs attention) and a chevron; tapping opens a bottom sheet
- * with New chat, open tabs (with close buttons), and all earlier chats.
+ * Phone header title and chat switcher, in place of the desktop tab strip so
+ * the top of the screen stays one bar. Line one is the chat's title (the
+ * same name the lists show), a count of its chats with a dot when another
+ * one is unread or running, and a chevron. Tapping it opens a sheet with New
+ * chat, the open tabs (each closable) and earlier chats. Line two leads with
+ * the open tab's own name when several are open, since the title can't say
+ * which one this is, and with the agent's name otherwise.
  */
 export function MobileChatSwitcher({
   sessionId,
   executionId,
-  workstreamLabel,
-  chatLabel,
+  title: chatTitle,
+  agentName,
+  meta,
   emoji,
   onNewChat,
   newChatPending,
@@ -86,7 +94,12 @@ export function MobileChatSwitcher({
   const otherRunning = entries.some((s) => !s.isCurrent && s.running);
   const totalCount = entries.length;
 
-  const title = currentEntry?.label ?? chatLabel ?? workstreamLabel ?? 'Untitled';
+  const title = chatTitle ?? 'Untitled';
+  // Which tab this is, when the title alone can't tell.
+  const tabLabel = openTabs.length > 1 && currentEntry && currentEntry.label !== chatTitle
+    ? currentEntry.label ?? 'Untitled chat'
+    : null;
+  const lead = tabLabel ?? agentName ?? null;
 
   const handleCloseTab = (entry: ExecutionChatHistoryEntry & { isCurrent: boolean }) => {
     if (entry.isCurrent) {
@@ -97,42 +110,49 @@ export function MobileChatSwitcher({
     closeChat.mutate(entry.id);
   };
 
-  if (renameInput) {
-    return (
-      <div className="flex items-center gap-1.5 min-w-0">
-        {emoji && <span className="text-base flex-shrink-0">{emoji}</span>}
-        {renameInput}
-      </div>
-    );
-  }
-
   return (
     <>
-      <InlineAction
-        purpose="heading"
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={`Switch chat: ${title}${totalCount > 1 ? ` (${totalCount} chats)` : ''}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        className="flex max-w-full min-w-0 items-center gap-1 text-left"
-      >
-        {emoji && <span className="text-base flex-shrink-0">{emoji}</span>}
-        <span className={cn('truncate text-[14.5px] font-semibold leading-tight text-foreground', !currentEntry?.label && !chatLabel && !workstreamLabel && 'italic')}>
-          {title}
-        </span>
-        {totalCount > 1 && (
-          <StatusBadge size="count" className="inline-flex flex-shrink-0 items-center gap-1 tabular-nums">
-            {totalCount}
-            {otherUnread ? (
-              <span aria-hidden className="size-1.5 rounded-full bg-primary" />
-            ) : otherRunning ? (
-              <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
-            ) : null}
-          </StatusBadge>
+      {renameInput ? (
+        <div className="flex items-center gap-1.5 min-w-0">
+          {emoji && <span className="text-base flex-shrink-0">{emoji}</span>}
+          {renameInput}
+        </div>
+      ) : (
+        <InlineAction
+          purpose="heading"
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`Switch chat: ${title}${tabLabel ? `, ${tabLabel}` : ''}${totalCount > 1 ? ` (${totalCount} chats)` : ''}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          className="flex max-w-full min-w-0 items-center gap-1 text-left"
+        >
+          {emoji && <span className="text-base flex-shrink-0">{emoji}</span>}
+          <span className={cn('truncate text-[14.5px] font-semibold leading-tight text-foreground', !chatTitle && 'italic')}>
+            {title}
+          </span>
+          {totalCount > 1 && (
+            <StatusBadge size="count" className="inline-flex flex-shrink-0 items-center gap-1 tabular-nums">
+              {totalCount}
+              {otherUnread ? (
+                <span aria-hidden className="size-1.5 rounded-full bg-primary" />
+              ) : otherRunning ? (
+                <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+              ) : null}
+            </StatusBadge>
+          )}
+          <ChevronDown size={14} aria-hidden className="flex-shrink-0 text-muted-foreground" />
+        </InlineAction>
+      )}
+      <div className="flex items-center gap-1.5 min-w-0 pl-0.5 text-[11px] text-muted-foreground">
+        {lead && (
+          <>
+            <span className={cn('min-w-0 truncate', tabLabel && 'font-medium text-foreground/80')}>{lead}</span>
+            <span aria-hidden className="flex-shrink-0 text-muted-foreground/50">·</span>
+          </>
         )}
-        <ChevronDown size={14} aria-hidden className="flex-shrink-0 text-muted-foreground" />
-      </InlineAction>
+        {meta}
+      </div>
 
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="bottom" showCloseButton={false} padding="md" safeArea className="max-h-[82dvh] flex flex-col">
@@ -142,11 +162,13 @@ export function MobileChatSwitcher({
           <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-border pb-3">
             <div className="min-w-0">
               <div className="truncate text-[15px] font-semibold text-foreground">
-                {workstreamLabel ?? 'Chats'}
+                {chatTitle ?? 'Chats'}
               </div>
-              <div className="text-[12px] text-muted-foreground">
-                {totalCount === 1 ? '1 chat on this worktree' : `${totalCount} chats on this worktree`}
-              </div>
+              {data && (
+                <div className="text-[12px] text-muted-foreground">
+                  {totalCount === 1 ? '1 chat' : `${totalCount} chats`}
+                </div>
+              )}
             </div>
             {onNewChat && (
               <Button

@@ -354,25 +354,19 @@ export function ExecutionHeader({
               <MobileChatSwitcher
                 sessionId={session.id}
                 executionId={session.executionId}
-                workstreamLabel={displayLabel}
-                chatLabel={session.label ?? null}
+                title={displayLabel}
+                agentName={workspace?.name}
+                meta={<>
+                  {session.startedBy && <StartedFromLink startedBy={session.startedBy} compact />}
+                  {statusEl}
+                  {liveBadge}
+                  {locationChip}
+                </>}
                 emoji={workspace?.emoji}
                 onNewChat={onNewChat}
                 newChatPending={newChatPending}
                 renameInput={labelElement}
               />
-              <div className="flex items-center gap-1.5 min-w-0 pl-0.5 text-[11px] text-muted-foreground">
-                {workspace?.name && (
-                  <>
-                    <span className="truncate">{workspace.name}</span>
-                    <span aria-hidden className="flex-shrink-0 text-muted-foreground/50">·</span>
-                  </>
-                )}
-                {session.startedBy && <StartedFromLink startedBy={session.startedBy} compact />}
-                {statusEl}
-                {liveBadge}
-                {locationChip}
-              </div>
             </>
           ) : (
             <>
