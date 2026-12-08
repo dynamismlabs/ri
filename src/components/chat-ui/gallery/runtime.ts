@@ -128,7 +128,10 @@ export class GalleryRuntime {
       const label = id === SENDER_CHAT_ID
         ? this.state === 'long' ? 'Finish bounded full-date GEX runner and dated RUT input verification before the production handoff' : 'Prepare the runner handoff'
         : 'Review date handling';
-      return { id, permissionMode: this.example === 'permissions' && !this.autoMode ? 'ask' : 'auto_all', prePlanMode: null, type: this.example === 'chat-messages' ? 'execution' : 'coordinator', status: this.archived.has(id) ? 'archived' : 'active', harness: 'claude', execution: null, surfaceKind: null, workspaceId: ['chat-messages', 'html', 'add-menu'].includes(this.example) ? RECORD_ID : null, scratchPad: '', userId: 'local', label: this.example === 'chat-messages' ? label : this.example === 'coordination' && id === SENDER_CHAT_ID ? 'Review date handling across every market calendar before the next scheduled run and confirm all source dates against the bounded historical runner' : 'Gallery conversation', createdAt: NOW, updatedAt: NOW };
+      return { id, permissionMode: this.example === 'permissions' && !this.autoMode ? 'ask' : 'auto_all', prePlanMode: null, type: this.example === 'chat-messages' ? 'execution' : 'coordinator', status: this.archived.has(id) ? 'archived' : 'active', harness: 'claude', execution: null, surfaceKind: null, workspaceId: ['chat-messages', 'html', 'add-menu'].includes(this.example) ? RECORD_ID : null, scratchPad: '', userId: 'local',
+        // The background examples' agent ended its turn saying nothing is needed, as its status line would.
+        turnStatus: this.example === 'activity' && (this.state === 'background' || this.state === 'plan') ? { line: 'Waiting on the reviews, nothing needed', needsYou: false, effort: null, unblocks: null, at: NOW } : null,
+        label: this.example === 'chat-messages' ? label : this.example === 'coordination' && id === SENDER_CHAT_ID ? 'Review date handling across every market calendar before the next scheduled run and confirm all source dates against the bounded historical runner' : 'Gallery conversation', createdAt: NOW, updatedAt: NOW };
     }
     if (path === 'sessions.archivePost') {
       const id = String((input.params as { id?: string })?.id);

@@ -79,7 +79,7 @@ You should be able to tell at a glance whether a chat needs you or is still work
 
 - **The plan.** For work with several steps, the agent keeps a to-do list, and the box shows it: what's done, what's under way, and what's still to come. Steps still to come tell you the agent isn't finished.
 - **Subagents** show under the step they're working for, with what each is doing now and how long it has run. Click one to read its steps beside the chat. Without a plan, they're listed under **Waiting on 2 subagents**, or **2 subagents working** while the agent is still busy.
-- **No reply needed.** When the agent has replied but its subagents are still working, and it hasn't asked you anything, the box says so. The agent continues when they finish, and you get a ping if it needs you. So you can leave and come back. The chat's status says **Waiting on 2 subagents** too.
+- **No reply needed.** When the agent has replied, said it needs nothing from you, and its subagents are still working, the box says so. It never says it while a question or approval is waiting. The agent continues when they finish, and you get a ping if it needs you. So you can leave and come back. The chat's status says **Waiting on 2 subagents** too.
 - **Commands it left running**, like a dev server for a preview, sit at the bottom of the box with **Stop**. A command can run for hours, so the chat doesn't wait on it.
 
 When there's no box, nothing the chat started is still going. Each subagent's own steps also stay under the row that started it, and a command the agent left running says how it ended on that row: **in background**, **finished**, **failed** or **stopped**. In Claude Code chats you can stop a task from its details.

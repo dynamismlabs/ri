@@ -16,7 +16,11 @@ export interface PlanBoxModel {
   commands: BackgroundTask[];
   /** Above unclaimed subagents: "Waiting on 2 subagents" once the turn ended, "2 subagents working" during it. */
   heading: string | null;
-  /** Says no reply is needed, only when that's true: the turn ended, a subagent runs, and the agent didn't ask for you. */
+  /**
+   * Says no reply is needed, only when that's true: the turn ended, a subagent
+   * runs, the agent said its turn needs nothing, and no question or approval
+   * is waiting.
+   */
   note: string | null;
 }
 
@@ -38,9 +42,17 @@ export function planBoxModel(input: {
   subagents: readonly BackgroundTask[];
   commands: readonly BackgroundTask[];
   isRunning: boolean;
-  needsYou: boolean;
+  /**
+   * What the agent said about its last turn: `needs_you` true or false, or
+   * null when it said nothing (a main chat, a harness without the status
+   * tool, or a status cleared by a new message).
+   */
+  needsYou: boolean | null;
+  /** A question or approval is waiting in the chat, from the agent or one of its subagents. */
+  pendingInput: boolean;
 }): PlanBoxModel | null {
-  const { plan, isRunning, needsYou } = input;
+  const { plan, isRunning, pendingInput } = input;
+  const needsYou = input.needsYou === true || pendingInput;
   const open = planIsOpen(plan.current);
   if (!open && input.subagents.length === 0 && input.commands.length === 0) return null;
 
@@ -57,6 +69,9 @@ export function planBoxModel(input: {
   }
 
   const waiting = !isRunning && input.subagents.length > 0 && !needsYou;
+  // Saying no reply is needed is a promise, so it takes the agent's own word
+  // for it: silence never does (docs/chat-sessions.md, "Pings at the end of a turn").
+  const nothingNeeded = waiting && input.needsYou === false;
   return {
     steps,
     subagents: loose,
@@ -64,7 +79,7 @@ export function planBoxModel(input: {
     heading: loose.length === 0
       ? null
       : waiting ? `Waiting on ${count(loose.length, 'subagent')}` : `${count(loose.length, 'subagent')} working`,
-    note: waiting
+    note: nothingNeeded
       ? `No reply needed. The agent continues when ${input.subagents.length === 1 ? 'it finishes' : 'they finish'}.`
       : null,
   };

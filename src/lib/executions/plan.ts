@@ -92,15 +92,23 @@ export function planSummary(steps: readonly PlanStep[]): string {
  * step in progress now, else null (listed after the steps).
  */
 export function stepForWork(history: readonly PlanSnapshot[], startedAt: string | undefined, current: PlanSnapshot | null): string | null {
-  const known = new Set(current?.steps.map((step) => step.id) ?? []);
-  if (startedAt) {
+  if (startedAt && current) {
     let atStart: PlanSnapshot | null = null;
     for (const snapshot of history) {
       if (snapshot.at <= startedAt) atStart = snapshot;
       else break;
     }
     const then = atStart?.steps.find((step) => step.status === 'in_progress');
-    if (then && known.has(then.id)) return then.id;
+    // The same step now. Codex and OpenCode number steps by position, so a step
+    // inserted above shifts every id after it: match the title first, then a
+    // stable id with that title, then an id alone (Claude's, when the agent
+    // renamed the step).
+    const now = then && (
+      current.steps.find((step) => step.id === then.id && step.title === then.title)
+      ?? current.steps.find((step) => step.title === then.title)
+      ?? current.steps.find((step) => step.id === then.id)
+    );
+    if (now) return now.id;
   }
   return current?.steps.find((step) => step.status === 'in_progress')?.id ?? null;
 }

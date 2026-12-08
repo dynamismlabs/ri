@@ -7,6 +7,7 @@ import {
   fileTargetPath,
   isSubagentTool,
   isPlumbingTool,
+  isPlanTool,
   toolDisplayName,
 } from './tool-display';
 
@@ -206,12 +207,13 @@ describe('FILE_TOOL_NAMES', () => {
   });
 });
 
-describe('isPlumbingTool', () => {
-  it('counts every harness\'s to-do tools, which the plan box shows instead', () => {
+describe('isPlanTool', () => {
+  it('names every harness\'s to-do tools, apart from PTY plumbing', () => {
     for (const name of ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'update_plan', 'todowrite']) {
-      expect(isPlumbingTool(name)).toBe(true);
+      expect(isPlanTool(name)).toBe(true);
+      expect(isPlumbingTool(name)).toBe(false);
     }
-    expect(isPlumbingTool('Bash')).toBe(false);
-    expect(isPlumbingTool('Task')).toBe(false);
+    expect(isPlanTool('Bash')).toBe(false);
+    expect(isPlanTool('Task')).toBe(false);
   });
 });

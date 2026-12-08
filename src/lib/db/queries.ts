@@ -11636,15 +11636,21 @@ const PLAN_EVENT_LIMIT = 500;
  */
 export function listPlanEvents(sessionId: string): ChatEventRecord[] {
   const db = getDb();
-  const matching = db.select({ rowid: sql<number>`rowid` })
+  // The newest few, chosen through the plan index (SQLite sorts the matching
+  // rows' early columns only), so a chat with thousands of plan updates never
+  // reads every payload. `INDEXED BY` keeps the ORDER BY from pulling in the
+  // session-wide created_at index.
+  const newest = db.select({ rowid: sql<number>`rowid` })
     .from(sql`${chatEvents} INDEXED BY idx_chat_events_plan`)
-    .where(and(eq(chatEvents.sessionId, sessionId), isPlanEvent(chatEvents)));
+    .where(and(eq(chatEvents.sessionId, sessionId), isPlanEvent(chatEvents)))
+    .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
+    .limit(PLAN_EVENT_LIMIT);
   const rows = db.select().from(chatEvents)
-    .where(inArray(sql`${chatEvents}.rowid`, matching))
+    .where(inArray(sql`${chatEvents}.rowid`, newest))
     .all()
     .map((r) => hydrateRow(r));
   rows.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return rows.slice(-PLAN_EVENT_LIMIT);
+  return rows;
 }
 
 export function listBackgroundTaskEvents(sessionId: string, taskIds: readonly string[]): ChatEventRecord[] {

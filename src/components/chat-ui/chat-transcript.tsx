@@ -23,7 +23,8 @@ import { partitionSubagentEvents } from '@/lib/executions/subagent';
 import { placeBackgroundReports } from '@/lib/executions/main-feed';
 import { deriveBackgroundTasks } from '@/hooks/use-background-tasks';
 import { BackgroundTasksByCallContext, tasksByCall } from '@/components/chat-ui/activity/background-task-context';
-import { isPlumbingTool } from '@/lib/executions/tool-display';
+import { isPlanTool, isPlumbingTool } from '@/lib/executions/tool-display';
+import { isPlanRow } from '@/lib/executions/plan';
 import { cn } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
@@ -127,6 +128,9 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
   // render standalone nor inflate counts:
   //   - tool_result rows whose tool_call is present (merged onto the call)
   //   - PTY plumbing calls (Codex write_stdin/read_thread_terminal)
+  //   - to-do calls, in a chat whose plan the plan box shows instead. A chat
+  //     from before plans were stored keeps them: they're its only checklist.
+  const hasPlan = useMemo(() => (rawEvents ?? []).some(isPlanRow), [rawEvents]);
   const renderEvents = useMemo(() => {
     if (density !== 'condensed') return flowEvents;
     const callIds = new Set<string>();
@@ -137,10 +141,10 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
       if (e.source === 'tool_result' && e.externalToolCallId && callIds.has(e.externalToolCallId)) {
         return false;
       }
-      if (e.source === 'tool_call' && isPlumbingTool(e.toolName)) return false;
+      if (e.source === 'tool_call' && (isPlumbingTool(e.toolName) || (hasPlan && isPlanTool(e.toolName)))) return false;
       return true;
     });
-  }, [flowEvents, density]);
+  }, [flowEvents, density, hasPlan]);
 
   // Condensed (default) folds each completed turn's intermediate activity
   // into a collapsible summary; `full` renders every event. Recomputes

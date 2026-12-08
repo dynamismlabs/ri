@@ -37,7 +37,9 @@ beforeAll(async () => {
     const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
     client.setQueryData(['session','chat-a','events'],events);
     client.setQueryData(['session','chat-a','plan'],events.filter(e=>e.content==='plan'));
-    client.setQueryData(['session','chat-a'],{id:'chat-a',harness:'claude',turnStatus:params.has('needs')?{needsYou:true,line:'Pick one',at:ago(1)}:null});
+    const turnStatus=params.has('silent')?null:{needsYou:params.has('needs'),line:params.has('needs')?'Pick one':'Waiting on the reviews, nothing needed',at:ago(1)};
+    client.setQueryData(['session','chat-a'],{id:'chat-a',harness:'claude',turnStatus});
+    client.setQueryData(['session','chat-a','pending-input'],params.has('approval')?[{kind:'permission',requestId:'r',sessionId:'chat-a',toolUseId:'t',toolName:'Bash',input:{},createdAt:ago(0)}]:[]);
     client.setQueryData(trpc.sessions.runtimeStatusGet.queryKey({params:{id:'chat-a'}}),{running:false,backgroundTasks:live.length>0,backgroundTaskIds:live,canStop:true,activeTurnId:null});
     createRoot(document.getElementById('root')).render(
       <QueryClientProvider client={client}><TipProvider>
@@ -105,8 +107,8 @@ it('draws two inks: bright for the step under way and its subagents, muted for t
   }
 });
 
-it('never says no reply is needed while the agent asked you something or is still working', async () => {
-  for (const query of ['needs', 'running']) {
+it('never says no reply is needed unless the agent said so, nor beside an approval or while it works', async () => {
+  for (const query of ['needs', 'running', 'silent', 'approval']) {
     const page = await open(query);
     try {
       await page.locator(box).waitFor();

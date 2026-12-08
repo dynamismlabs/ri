@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Card } from '@/components/system/card';
 import { InlineAction } from '@/components/system/inline-action';
 import type { BackgroundTask } from '@/hooks/use-background-tasks';
-import { useSession } from '@/hooks/use-execution';
+import { usePendingInput, useSession } from '@/hooks/use-execution';
 import { useLiveBackgroundTasks } from '@/hooks/use-live-background-tasks';
 import { usePlan } from '@/hooks/use-plan';
 import type { PlanStep } from '@/lib/executions/plan';
@@ -26,6 +26,7 @@ export function PlanBox({ sessionId, isRunning }: { sessionId: string; isRunning
   const plan = usePlan(sessionId);
   const work = useLiveBackgroundTasks(sessionId);
   const { data: session } = useSession(sessionId);
+  const { data: pending } = usePendingInput(sessionId);
   const [open, setOpen] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
   const now = useNow(work.subagents.length > 0 || work.commands.length > 0);
@@ -35,7 +36,8 @@ export function PlanBox({ sessionId, isRunning }: { sessionId: string; isRunning
     subagents: work.subagents,
     commands: work.commands,
     isRunning,
-    needsYou: !!session?.turnStatus?.needsYou,
+    needsYou: session?.turnStatus ? session.turnStatus.needsYou : null,
+    pendingInput: (pending?.length ?? 0) > 0,
   });
 
   const show = (id: string) => {

@@ -4,8 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import {
+  liveTaskIdsToFetch,
   mergeEventLists,
-  missingLiveTaskIds,
   selectVisibleBackgroundTasks,
   withLivePlaceholders,
 } from '@/components/chat-ui/activity/background-task-visibility';
@@ -55,7 +55,7 @@ export function useLiveBackgroundTasks(sessionId: string): LiveBackgroundWork {
   const runtimeHas = runtime?.backgroundTasks;
   const runtimeIds = runtime?.backgroundTaskIds;
   const pageTasks = useBackgroundTasks(pageEvents);
-  const missing = missingLiveTaskIds(pageTasks, runtimeHas, runtimeIds);
+  const missing = useMemo(() => liveTaskIdsToFetch(pageTasks, runtimeHas, runtimeIds), [pageTasks, runtimeHas, runtimeIds]);
   const { data: olderTaskEvents } = useQuery({
     queryKey: ['session', sessionId, 'background-task-events', missing.join(',')],
     queryFn: () => sessionsApi.backgroundTaskEvents(sessionId, missing),

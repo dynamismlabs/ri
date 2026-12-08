@@ -93,8 +93,27 @@ describe('listPlanEvents', () => {
     expect(sql).toBeDefined();
     const params = Array((sql!.match(/\?/g) ?? []).length).fill('x');
     const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[]).map((r) => r.detail);
-    expect(plan).toContain('SEARCH chat_events USING COVERING INDEX idx_chat_events_plan (session_id=?)');
+    expect(plan.some((line) => /^SEARCH chat_events USING (COVERING )?INDEX idx_chat_events_plan \(session_id=\?\)$/.test(line))).toBe(true);
     expect(plan).toContain('SEARCH chat_events USING INTEGER PRIMARY KEY (rowid=?)');
     expect(plan.some((line) => /SCAN chat_events|idx_chat_events_session/.test(line))).toBe(false);
+  });
+
+  it('keeps the newest plans when a chat has written more than it reads', async () => {
+    const { q, sessionId } = await seed();
+    const { parseStreamEvent } = await import('@/lib/runner/parse');
+    for (let i = 0; i < 505; i++) {
+      const input = parseStreamEvent(sessionId, {
+        type: 'plan', steps: [step(`Step ${i}`, 'pending')], explanation: null,
+        providerType: 'claude', sessionId: 'native', messageId: null, eventId: null, turnId: null, parentToolCallId: null, raw: {},
+        timestamp: `2026-12-08T11:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.000Z`,
+      } as never);
+      q.insertChatEvent(input!);
+    }
+    const rows = q.listPlanEvents(sessionId);
+    expect(rows).toHaveLength(500);
+    const { planSnapshots } = await import('@/lib/executions/plan');
+    const titles = planSnapshots(rows).map((s) => s.steps[0]!.title);
+    expect(titles.at(-1)).toBe('Step 504');
+    expect(titles[0]).toBe('Step 5');
   });
 });

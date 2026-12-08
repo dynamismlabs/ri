@@ -58,6 +58,28 @@ describe('stepForWork', () => {
     expect(stepForWork(history, undefined, current)).toBe('4');
   });
 
+  it('follows the step by title when positional ids shift under it', () => {
+    // Codex and OpenCode number steps by position. The agent inserted a step above the review.
+    const before: PlanSnapshot = { at: '2026-12-08T10:00:00Z', explanation: null, steps: [
+      { id: '1', title: 'Fix it', activeTitle: null, status: 'completed' },
+      { id: '2', title: 'Review the fix', activeTitle: null, status: 'in_progress' },
+      { id: '3', title: 'Hand it over', activeTitle: null, status: 'pending' },
+    ] };
+    const after: PlanSnapshot = { at: '2026-12-08T10:10:00Z', explanation: null, steps: [
+      { id: '1', title: 'Fix it', activeTitle: null, status: 'completed' },
+      { id: '2', title: 'Fix the week view too', activeTitle: null, status: 'in_progress' },
+      { id: '3', title: 'Review the fix', activeTitle: null, status: 'in_progress' },
+      { id: '4', title: 'Hand it over', activeTitle: null, status: 'pending' },
+    ] };
+    expect(stepForWork([before, after], '2026-12-08T10:05:00Z', after)).toBe('3');
+  });
+
+  it('keeps a renamed step by its stable id', () => {
+    const before: PlanSnapshot = { at: '2026-12-08T10:00:00Z', explanation: null, steps: [{ id: '7', title: 'Review', activeTitle: null, status: 'in_progress' }] };
+    const after: PlanSnapshot = { at: '2026-12-08T10:10:00Z', explanation: null, steps: [{ id: '7', title: 'Review the fix carefully', activeTitle: null, status: 'in_progress' }] };
+    expect(stepForWork([before, after], '2026-12-08T10:05:00Z', after)).toBe('7');
+  });
+
   it('is null when no step is under way', () => {
     const done = { at: 't', steps: steps(4), explanation: null };
     expect(stepForWork([done], '2026-12-08T10:06:00Z', done)).toBeNull();
