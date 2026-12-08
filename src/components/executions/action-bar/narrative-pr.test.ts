@@ -7,9 +7,8 @@ const linked: OpenablePr = { number: 7, url: 'https://github.com/o/r/pull/7', cl
 
 describe('narrativePr', () => {
   it("names an open PR state's own PR over the linked one", () => {
-    for (const kind of ['prOpenInSync', 'prMergeable', 'prMerged'] as const) {
-      expect(narrativePr({ kind, prNumber: 402, prUrl: url }, linked)).toEqual({ number: 402, url, closed: false });
-    }
+    expect(narrativePr({ kind: 'prOpenInSync', prNumber: 402, prUrl: url, signal: 'open' }, linked)).toEqual({ number: 402, url, closed: false });
+    expect(narrativePr({ kind: 'prMerged', prNumber: 402, prUrl: url }, linked)).toEqual({ number: 402, url, closed: false });
     expect(narrativePr({ kind: 'prOpenAhead', prNumber: 402, prUrl: url, ahead: 2 }, linked)?.number).toBe(402);
     expect(narrativePr({ kind: 'prOpenBehindBase', prNumber: 402, prUrl: url, behind: 3 }, linked)?.number).toBe(402);
     expect(narrativePr({ kind: 'prConflictingWithBase', prNumber: 402, prUrl: url, behind: 1 }, null)?.number).toBe(402);

@@ -12,7 +12,6 @@ export function narrativePr(state: ActionState, openablePr: OpenablePr | null): 
     case 'prOpenAhead':
     case 'prOpenBehindBase':
     case 'prConflictingWithBase':
-    case 'prMergeable':
     case 'prMerged':
       return { number: state.prNumber, url: state.prUrl, closed: false };
     case 'prClosed':

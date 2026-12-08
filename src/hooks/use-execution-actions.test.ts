@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DiffStats, PrInfo, WorktreeStatus } from '@/lib/api/sessions';
 import type { BranchSync } from '@/lib/workspaces/branch-sync';
-import { baseInfo, deriveActionState } from './use-execution-actions';
+import { baseInfo, deriveActionState, derivePrOpenSignal } from './use-execution-actions';
 
 const clean: WorktreeStatus = { dirty: false, untracked: [], modified: [], staged: [], ahead: 0, behind: 0 } as unknown as WorktreeStatus;
 
@@ -127,5 +127,46 @@ describe('reading the upstream for what it is (BranchSync)', () => {
     // No `sync`: behind wins before a PR, as it always did.
     expect(derive({ ...clean, ahead: 4, behind: 2 } as WorktreeStatus)).toEqual({ kind: 'behindBase', behind: 2 });
     expect(baseInfo({ ...clean, behind: 2 } as WorktreeStatus)).toBeNull();
+  });
+});
+
+describe('open PR signal (prOpenInSync)', () => {
+  const pushed: BranchSync = { upstream: 'origin/feat', upstreamIsBase: false, base: 'origin/main', behindBase: 0 };
+  const inSync = { ...clean, sync: pushed } as WorktreeStatus;
+  const openPr = (extra: Partial<PrInfo> = {}) =>
+    ({
+      number: 402,
+      url: 'https://github.com/o/r/pull/402',
+      state: 'OPEN',
+      isDraft: false,
+      mergeable: 'MERGEABLE',
+      checks: null,
+      reviewDecision: null,
+      outOfDate: false,
+      ...extra,
+    }) as PrInfo;
+  const checks = (state: 'passing' | 'failing' | 'pending') => ({
+    state,
+    total: 3,
+    passed: state === 'passing' ? 3 : 1,
+    failed: state === 'failing' ? 2 : 0,
+    pending: state === 'pending' ? 2 : 0,
+  });
+
+  it('orders draft, review decision, and plain open independently of CI checks', () => {
+    expect(derivePrOpenSignal(openPr({ isDraft: true, reviewDecision: 'changes_requested' }))).toBe('draft');
+    expect(derivePrOpenSignal(openPr({ reviewDecision: 'changes_requested' }))).toBe('changesRequested');
+    expect(derivePrOpenSignal(openPr({ reviewDecision: 'review_required' }))).toBe('needsReview');
+    expect(derivePrOpenSignal(openPr({ reviewDecision: 'approved' }))).toBe('approved');
+    expect(derivePrOpenSignal(openPr({ checks: checks('failing'), reviewDecision: 'approved' }))).toBe('approved');
+    expect(derivePrOpenSignal(openPr({ checks: checks('passing'), reviewDecision: null }))).toBe('open');
+    expect(derivePrOpenSignal(openPr())).toBe('open');
+  });
+
+  it('attaches the signal on both BranchSync and legacy paths', () => {
+    expect(deriveActionState({ ...base, session: here, status: inSync, pr: openPr({ reviewDecision: 'changes_requested' }) }))
+      .toEqual({ kind: 'prOpenInSync', prNumber: 402, prUrl: 'https://github.com/o/r/pull/402', signal: 'changesRequested' });
+    expect(deriveActionState({ ...base, session: here, status: clean, pr: openPr({ isDraft: true }) }))
+      .toEqual({ kind: 'prOpenInSync', prNumber: 402, prUrl: 'https://github.com/o/r/pull/402', signal: 'draft' });
   });
 });

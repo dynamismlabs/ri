@@ -27,6 +27,17 @@ export interface PrContext {
   prUrl: string;
 }
 
+/**
+ * Review/lifecycle status of an open, in-sync PR on GitHub when nothing in
+ * local git blocks it. CI checks render separately as an icon.
+ */
+export type PrOpenSignal =
+  | 'draft'
+  | 'changesRequested'
+  | 'needsReview'
+  | 'approved'
+  | 'open';
+
 export type ActionState =
   | { kind: 'cleanNoBranch' }
   | { kind: 'dirty'; staged: number; unstaged: number; untracked: number; pr?: PrContext }
@@ -47,7 +58,7 @@ export type ActionState =
    *  since after the first push the upstream is the branch's own remote
    *  copy, so it reads the base-relative diff stats instead. */
   | { kind: 'branchNoPr'; files: number }
-  | { kind: 'prOpenInSync'; prNumber: number; prUrl: string }
+  | { kind: 'prOpenInSync'; prNumber: number; prUrl: string; signal: PrOpenSignal }
   | { kind: 'prOpenAhead'; prNumber: number; prUrl: string; ahead: number }
   /** GitHub won't merge it until it has the base's latest commits (the base
    *  requires up-to-date branches). `behind` is the local count, 0 when this
@@ -63,7 +74,6 @@ export type ActionState =
    *  agent to fetch origin, merge, fix markers, then push. Transient —
    *  once resolved the bar reverts to the underlying ahead/PR state. */
   | { kind: 'localDiverged' }
-  | { kind: 'prMergeable'; prNumber: number; prUrl: string }
   | { kind: 'prClosed'; prNumber: number; prUrl: string }
   | { kind: 'prMerged'; prNumber: number; prUrl: string }
   | { kind: 'archived' }
@@ -381,8 +391,8 @@ function legacyCleanState(status: NonNullable<WorktreeStatus>, pr: PrInfo | null
         ahead,
       };
     }
-    // Open and in sync — show Merge.
-    return { kind: 'prOpenInSync', prNumber: pr.number, prUrl: pr.url };
+    // Open and in sync — reflect the PR's GitHub signal.
+    return { kind: 'prOpenInSync', prNumber: pr.number, prUrl: pr.url, signal: derivePrOpenSignal(pr) };
   }
 
   // Clean, no PR — pick the next-step affordance based on
@@ -435,7 +445,7 @@ function cleanState(
     // Bring the base in before pushing, so the update and the work go up as one push.
     if (pr.outOfDate) return { kind: 'prOpenBehindBase', ...ids, behind: behindBase };
     if (ahead > 0) return { kind: 'prOpenAhead', ...ids, ahead };
-    return { kind: 'prOpenInSync', ...ids };
+    return { kind: 'prOpenInSync', ...ids, signal: derivePrOpenSignal(pr) };
   }
 
   if (ahead > 0) return { kind: 'aheadNoPr', ahead };
@@ -443,6 +453,19 @@ function cleanState(
   if (!sync.upstreamIsBase && diffStats && diffStats.files > 0) return { kind: 'branchNoPr', files: diffStats.files };
   if (behindBase > 0) return { kind: 'behindBase', behind: behindBase };
   return { kind: 'cleanNoBranch' };
+}
+
+/**
+ * Picks the PR's lifecycle/review status for an open, in-sync PR:
+ * draft first (GitHub won't merge it), then review decision, else plain open.
+ * CI checks are displayed separately as an icon.
+ */
+export function derivePrOpenSignal(pr: Pick<PrInfo, 'isDraft' | 'reviewDecision'>): PrOpenSignal {
+  if (pr.isDraft) return 'draft';
+  if (pr.reviewDecision === 'changes_requested') return 'changesRequested';
+  if (pr.reviewDecision === 'review_required') return 'needsReview';
+  if (pr.reviewDecision === 'approved') return 'approved';
+  return 'open';
 }
 
 /** `origin` from `origin/feat`. Remote names don't hold slashes in practice. */
