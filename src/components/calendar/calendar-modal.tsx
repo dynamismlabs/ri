@@ -358,7 +358,7 @@ function CalendarBody({ initialView, initialDate }: { initialView: CalendarView;
 
           {!showConnect && <SegmentedList className="shrink-0" ariaLabel="Show" options={tabs} />}
 
-          <Tip label="What you and your agents did: the numbers, a ribbon of work beside your meetings, and the report. Also today's total in the header.">
+          <Tip label="What you and your agents did: the numbers, a ribbon of work beside your meetings, and the report. The top bar's total has its own switch in Settings.">
             <label
               data-slot="calendar-work-toggle"
               className="flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"

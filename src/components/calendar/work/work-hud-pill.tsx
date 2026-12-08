@@ -4,7 +4,7 @@ import { Button } from '@/components/system/button';
 import { Users } from 'lucide-react';
 import { useWorkRange } from '@/hooks/use-work';
 import { openCalendarModal } from '@/lib/client/calendar-modal';
-import { useCalendarWork } from '@/lib/client/calendar-work';
+import { useHudWork } from '@/lib/client/calendar-work';
 import { todayLocalDate } from '@/lib/deck/date';
 import { formatDuration, formatHours, leverage, teamPhrase } from '@/lib/work/equivalents';
 import { Tip } from '@/components/ui/tip';
@@ -16,11 +16,12 @@ const REFRESH_MS = 5 * 60_000;
  * Today's work in the header (docs/work-view.md, "Header"): how many hours of
  * human work your agents and you have done so far, from every view, including the
  * execution you're watching. Hover for what it's made of, click to open the
- * day in the calendar. Follows the calendar's Agent work switch, and stays out of
- * the way until there's something to say.
+ * day in the calendar. Has its own switch in Settings (General, Top bar),
+ * apart from the calendar's Agent work switch, and stays out of the way until
+ * there's something to say.
  */
 export function WorkHudPill() {
-  const { on } = useCalendarWork();
+  const { on } = useHudWork();
   const today = todayLocalDate();
   const { data } = useWorkRange(today, 1, on, REFRESH_MS);
   const day = data?.dayList[0];
