@@ -18,6 +18,8 @@ let work: string;
 beforeEach(() => {
   work = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-search-model-'));
   vi.stubEnv('RI_WORK_DIR', work);
+  // desktop.yml turns downloads off for every step. These tests download from a stand-in.
+  vi.stubEnv('RI_SEARCH_MODEL_DOWNLOAD', '');
 });
 afterEach(() => { vi.unstubAllEnvs(); fs.rmSync(work, { recursive: true, force: true }); });
 
