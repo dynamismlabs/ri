@@ -17,7 +17,7 @@ Download Ri for your computer from [ri.app](https://ri.app) and open it.
 | Windows | 64-bit Windows 10 version 1809 or newer, Intel or AMD | An installer, `Ri-Setup` followed by the version. |
 | Linux | x64 or arm64. Ri is built and tested on Ubuntu 22.04. | A `.deb` for Ubuntu and Debian (`sudo apt install ./` followed by the file name), or an `.AppImage` for other systems. Make the AppImage executable, then open it. |
 
-On Arch Linux and Omarchy, install the `ri-bin` package from the AUR instead, with your AUR helper (`yay -S ri-bin`, for example). It updates with the rest of your system. Open Ri from your app launcher, or run `ri-desktop`.
+On Arch Linux and Omarchy, install the `ri-bin` package from the AUR instead, with your AUR helper (`yay -S ri-bin`, for example). Your AUR helper updates it with the rest of your system (`yay -Syu`, for example). Open Ri from your app launcher, or run `ri-desktop`.
 
 When Ri opens, it asks how to use this computer:
 

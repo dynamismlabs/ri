@@ -1,9 +1,12 @@
 # pacman runs these after installing or upgrading ri-bin (desktop/aur-package.mjs).
 
-# Chromium's sandbox needs its setuid helper only where the kernel won't give an
-# unprivileged user namespaces of its own, as electron-builder's deb decides.
+# Chromium's sandbox needs its setuid helper only where an unprivileged user can't make
+# namespaces of its own. A kernel turns that off in one of two ways: linux-hardened's
+# unprivileged_userns_clone, or a user.max_user_namespaces of 0 on any kernel.
 _ri_sandbox() {
-  if [ -L /proc/self/ns/user ] && [ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo 1)" = 1 ]; then
+  if [ -L /proc/self/ns/user ] \
+    && [ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo 1)" = 1 ] \
+    && [ "$(cat /proc/sys/user/max_user_namespaces 2>/dev/null || echo 1)" != 0 ]; then
     chmod 0755 /opt/Ri/chrome-sandbox
   else
     chmod 4755 /opt/Ri/chrome-sandbox

@@ -4,19 +4,25 @@
  * Electron apps reach Arch. pacman owns the app, and the Ri inside it keeps updating
  * from the feed, exactly as in the deb.
  *
+ *   node desktop/aur-package.mjs decide --event <name> [--version <x.y.z>] [--published <pkgver-pkgrel>]
+ *     prints version=, needed= and reason= lines for the workflow: the requested version,
+ *     or the one the signed stable channel offers
  *   node desktop/aur-package.mjs stable
- *     prints the version the stable channel offers
+ *     prints the version the signed stable channel offers, and "withdrawn" when it is
  *   node desktop/aur-package.mjs render --version <x.y.z> --downloads <downloads.json> --debs <folder> --out <folder> [--current <AUR clone>]
  *     checks both debs against the release's downloads list, writes PKGBUILD and
  *     ri-bin.install, and prints `publish <pkgver>-<pkgrel>` or `skip <reason>`
  *
- * Runs in .github/workflows/aur.yml, which also builds, installs and publishes it.
+ * The stable channel is read from its signed feed entry, checked against the release root
+ * key in RI_RELEASE_PUBLIC_KEY (docs/publishing.md, "Signing keys").
+ * Runs in .github/workflows/aur.yml, which also builds, installs, opens and publishes it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { sha256File } from './release-downloads.mjs';
+import { KEYS_FILE, openEnvelope, openKeys, readKeysFile } from './release-keys.mjs';
 
 export const FEED = 'https://releases.ri.app/';
 export const RELEASES = 'https://github.com/dynamismlabs/ri/releases/download';
@@ -42,14 +48,42 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-/** The version the stable channel offers, from its feed entry. The package doesn't rest
- * on this alone: every deb must match the release's downloads list and its attestation. */
-export function stableVersion(entry) {
-  const release = JSON.parse(Buffer.from(entry.payload, 'base64').toString('utf8'));
-  if (release.channel !== 'stable' || release.platform !== 'linux') throw new Error(`Not the stable Linux feed entry: ${release.channel} ${release.platform}`);
-  if (release.withdrawn) throw new Error(`Stable ${release.version} is withdrawn`);
+/** The online keys allowed to sign the feed: the newer of the checkout's keys file and
+ * the feed's own, each checked against the root key, the way publishing chooses. */
+export function trustedKeys(root, feedKeys, keysFile = KEYS_FILE) {
+  const local = readKeysFile(keysFile, root);
+  const remote = feedKeys ? openKeys(feedKeys, root, "The feed's keys file") : null;
+  return (remote && remote.version > local.version ? remote : local).keys;
+}
+
+/** What the stable channel offers for Linux: its version, and whether it was withdrawn.
+ * A withdraw keeps the signed entry and marks it (desktop/publish-release.mjs). Without
+ * `keys` the entry is read unchecked, which only a pull request's check may do. */
+export function stableRelease(entry, keys) {
+  const release = keys ? openEnvelope(entry, keys, 'The stable feed entry') : JSON.parse(Buffer.from(entry.payload, 'base64').toString('utf8'));
+  if (release?.channel !== 'stable' || release?.platform !== 'linux') throw new Error(`Not the stable Linux feed entry: ${release?.channel} ${release?.platform}`);
   parseVersion(release.version);
-  return release.version;
+  return { version: release.version, withdrawn: release.withdrawn === true };
+}
+
+/**
+ * Whether a run packages anything, and which version. A requested version is used as is.
+ * Otherwise stable's, except that a withdrawn stable publishes nothing (a pull request
+ * still builds it, as a check that can't publish). After a release run (which also comes
+ * weekly, to refresh the feed), nothing is built when the AUR already has stable or newer.
+ * Packaging changes on main still rebuild, to publish the same version's next pkgrel.
+ * @param {{ event: string, requested?: string, stable?: { version: string, withdrawn: boolean }, published?: string }} run
+ */
+export function decide({ event, requested, stable, published }) {
+  if (requested) {
+    parseVersion(requested);
+    return { version: requested, needed: true, reason: `packaging ${requested}, as requested` };
+  }
+  const { version, withdrawn } = stable;
+  if (withdrawn && event !== 'pull_request') return { version, needed: false, reason: `stable ${version} is withdrawn, so nothing publishes until a newer version is promoted` };
+  const onAur = /^(\d+\.\d+\.\d+)-\d+$/.exec(published ?? '')?.[1];
+  if (event === 'workflow_run' && onAur && compareVersions(version, onAur) <= 0) return { version, needed: false, reason: `the AUR already has ${published}` };
+  return { version, needed: true, reason: `packaging stable ${version}${withdrawn ? ' (withdrawn, built as a check)' : ''}${published ? `, the AUR has ${published}` : ''}` };
 }
 
 /** Each architecture's deb from a version's downloads list, with the checksum it promises. */
@@ -102,9 +136,15 @@ export function renderPkgbuild({ version, pkgrel, debs }) {
     'install=ri-bin.install',
     ...ARCHES.map(({ arch, deb }) => `source_${arch}=("${debName('${pkgver}', deb)}::${RELEASES}/v\${pkgver}/${debName('${pkgver}', deb)}")`),
     ...ARCHES.map(({ arch }) => `sha256sums_${arch}=(${q(byArch[arch].sha256)})`),
+    // Read straight from the deb in package(), so a data.tar left by an older build can't get in.
+    `noextract=(${ARCHES.map(({ deb }) => `"${debName('${pkgver}', deb)}"`).join(' ')})`,
     '',
     'package() {',
-    '  bsdtar -xf data.tar.* -C "$pkgdir"',
+    '  local deb',
+    '  case "$CARCH" in',
+    ...ARCHES.map(({ arch, deb }) => `    ${arch}) deb=${deb} ;;`),
+    '  esac',
+    `  bsdtar -xOf "ri-desktop_\${pkgver}_\${deb}.deb" 'data.tar.*' | bsdtar -xf - -C "$pkgdir"`,
     '  # pacman owns this copy, so the app says to update it with the system (desktop/shell-update.ts).',
     `  printf 'pacman\\n' > "$pkgdir/opt/Ri/resources/package-type"`,
     "  # /usr/bin/ri is Ruby's documentation tool (ruby-rdoc). The app is ri-desktop, and",
@@ -120,13 +160,20 @@ export function renderPkgbuild({ version, pkgrel, debs }) {
   return lines.join('\n');
 }
 
-/** The pkgver and pkgrel a package's .SRCINFO declares, or null for a package not on the AUR yet. */
+/**
+ * The pkgver and pkgrel a package's .SRCINFO declares, or null for a package not on the
+ * AUR yet. Anything this script didn't write stops it: an epoch, a pkgrel like 2.1 (a fix
+ * made by hand on the AUR) or another kind of version. Publishing over one could move every
+ * installed copy backwards, so a person decides (docs/publishing.md, "Arch Linux").
+ */
 export function parseSrcinfo(text) {
-  if (!text) return null;
+  if (!text?.trim()) return null;
   const field = name => text.match(new RegExp(`^\\s*${name} = (.+)$`, 'm'))?.[1].trim();
-  const pkgver = field('pkgver');
-  const pkgrel = Number(field('pkgrel'));
-  return pkgver && Number.isInteger(pkgrel) ? { pkgver, pkgrel } : null;
+  const [epoch, pkgver, pkgrel] = ['epoch', 'pkgver', 'pkgrel'].map(field);
+  const handMade = 'which this script never writes. Publish the next version on the AUR by hand, or make .SRCINFO plain again, then run it again.';
+  if (epoch) throw new Error(`The AUR package has epoch ${epoch}, ${handMade}`);
+  if (!/^\d+\.\d+\.\d+$/.test(pkgver ?? '') || !/^[1-9]\d*$/.test(pkgrel ?? '')) throw new Error(`The AUR package is ${pkgver}-${pkgrel}, ${handMade}`);
+  return { pkgver, pkgrel: Number(pkgrel) };
 }
 
 /**
@@ -150,6 +197,21 @@ export function plan({ version, debs, current = {} }) {
 
 const read = file => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined);
 
+async function fetchJson(name) {
+  const response = await fetch(new URL(name, FEED));
+  if (!response.ok) throw new Error(`The feed's ${name} answered ${response.status}`);
+  return response.json();
+}
+
+/** The stable channel, checked against the release root key when one is given. */
+async function readStable({ unchecked = false } = {}) {
+  const root = process.env.RI_RELEASE_PUBLIC_KEY?.trim();
+  if (!root && !unchecked) throw new Error('RI_RELEASE_PUBLIC_KEY is needed to check the stable feed entry (docs/publishing.md, "Signing keys")');
+  if (!root) console.warn('No RI_RELEASE_PUBLIC_KEY: reading the stable feed entry unchecked, which only a check that never publishes may do.');
+  const keys = root ? trustedKeys(root, await fetchJson('keys.json').catch(() => null)) : undefined;
+  return stableRelease(await fetchJson('stable-linux-x64.json'), keys);
+}
+
 const invoked = (() => {
   try { return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1] ?? '')).href; } catch { return false; }
 })();
@@ -157,11 +219,17 @@ if (invoked) {
   const [command] = process.argv.slice(2);
   const { values: v } = parseArgs({ args: process.argv.slice(3), options: {
     version: { type: 'string' }, downloads: { type: 'string' }, debs: { type: 'string' }, out: { type: 'string' }, current: { type: 'string' },
+    event: { type: 'string' }, published: { type: 'string' },
   } });
-  if (command === 'stable') {
-    const response = await fetch(new URL('stable-linux-x64.json', FEED));
-    if (!response.ok) throw new Error(`The stable feed answered ${response.status}`);
-    console.info(stableVersion(await response.json()));
+  if (command === 'decide') {
+    if (!v.event) throw new Error('Missing --event');
+    const requested = v.version?.trim() || undefined;
+    const stable = requested ? undefined : await readStable({ unchecked: v.event === 'pull_request' });
+    const result = decide({ event: v.event, requested, stable, published: v.published?.trim() || undefined });
+    console.info(`version=${result.version}\nneeded=${result.needed}\nreason=${result.reason}`);
+  } else if (command === 'stable') {
+    const stable = await readStable();
+    console.info(`${stable.version}${stable.withdrawn ? ' withdrawn' : ''}`);
   } else if (command === 'render') {
     for (const key of ['version', 'downloads', 'debs', 'out']) if (!v[key]) throw new Error(`Missing --${key}`);
     const debs = debsFromDownloads(JSON.parse(fs.readFileSync(v.downloads, 'utf8')), v.version);
@@ -169,16 +237,10 @@ if (invoked) {
     const current = v.current ? { srcinfo: read(path.join(v.current, '.SRCINFO')), pkgbuild: read(path.join(v.current, 'PKGBUILD')), install: read(path.join(v.current, 'ri-bin.install')) } : {};
     const result = plan({ version: v.version, debs, current });
     fs.mkdirSync(v.out, { recursive: true });
-    if (result.publish) {
-      fs.writeFileSync(path.join(v.out, 'PKGBUILD'), result.pkgbuild);
-      fs.writeFileSync(path.join(v.out, 'ri-bin.install'), result.install);
-      console.info(`publish ${result.pkgver}-${result.pkgrel}`);
-    } else {
-      // The workflow still builds and installs this version's package as a check.
-      const build = plan({ version: v.version, debs });
-      fs.writeFileSync(path.join(v.out, 'PKGBUILD'), build.pkgbuild);
-      fs.writeFileSync(path.join(v.out, 'ri-bin.install'), build.install);
-      console.info(`skip ${result.reason}`);
-    }
-  } else throw new Error('Use stable or render');
+    // Without a publish, the workflow still builds, installs and opens this version's package as a check.
+    const files = result.publish ? result : plan({ version: v.version, debs });
+    fs.writeFileSync(path.join(v.out, 'PKGBUILD'), files.pkgbuild);
+    fs.writeFileSync(path.join(v.out, 'ri-bin.install'), files.install);
+    console.info(result.publish ? `publish ${result.pkgver}-${result.pkgrel}` : `skip ${result.reason}`);
+  } else throw new Error('Use decide, stable or render');
 }

@@ -172,7 +172,7 @@ it('sends a copy installed from the Arch package to the system update instead of
     vi.stubGlobal('process', { ...process, platform: 'linux', env, resourcesPath: resources });
     await updateDesktop(window as unknown as BrowserWindow, vi.fn(), vi.fn());
     expect(mocks.dialog.showMessageBox).toHaveBeenCalledWith(window, expect.objectContaining({
-      message: "This copy of the app can't update itself", detail: expect.stringContaining('updates with the rest of your system, through pacman or your AUR helper'),
+      message: "This copy of the app can't update itself", detail: expect.stringContaining('your AUR helper updates it, as in yay -Syu'),
     }));
     await downloadDesktopUpdateInBackground();
     expect(mocks.checkRelease).not.toHaveBeenCalled();

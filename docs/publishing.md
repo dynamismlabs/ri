@@ -213,22 +213,26 @@ A version can only be published once. To fix a mistake, publish the next one.
 
 ## Arch Linux
 
-Arch and Omarchy get Ri from the AUR as `ri-bin`, which repackages the stable release's deb for x86_64 and aarch64 (`desktop/aur-package.mjs`), the way most Electron apps reach Arch. pacman owns the app, so it never replaces itself and says to update with the system when asked (`desktop/shell-update.ts` reads `resources/package-type`, which the package sets to `pacman`). The runtime inside it updates from the feed exactly as in the deb. The package installs the app in `/opt/Ri`, a `ri-desktop` command and the launcher entry. It leaves `/usr/bin/ri` alone: on Arch that's Ruby's documentation tool (`ruby-rdoc`), and pacman refuses two packages that claim one file. **Add `ri` to Terminal** in Settings puts Ri's own command in `~/.local/bin`, as on any Linux.
+Arch and Omarchy get Ri from the AUR as `ri-bin`, which repackages the stable release's deb for x86_64 and aarch64 (`desktop/aur-package.mjs`), the way most Electron apps reach Arch. pacman owns the app, so it never replaces itself. When asked to update, it says the AUR helper updates it (`desktop/shell-update.ts` reads `resources/package-type`, which the package sets to `pacman`). `pacman -Syu` alone doesn't update AUR packages. The runtime inside it updates from the feed exactly as in the deb. The package installs the app in `/opt/Ri`, a `ri-desktop` command and the launcher entry. It leaves `/usr/bin/ri` alone: on Arch that's Ruby's documentation tool (`ruby-rdoc`), and pacman refuses two packages that claim one file. **Add `ri` to Terminal** in Settings puts Ri's own command in `~/.local/bin`, as on any Linux.
 
-`.github/workflows/aur.yml` keeps it current. After every run of **Publish a release** it reads the stable channel, and when the AUR is behind it:
+`.github/workflows/aur.yml` keeps it current. After every run of **Publish a release** it reads the stable channel from its signed feed entry, checked against the release root key (`RI_RELEASE_PUBLIC_KEY`) and the newer of the two keys files, as installations do. When the AUR is behind, it:
 
-1. downloads both debs and checks that each one's attestation says this version's run of `release.yml` built it, and that its checksum matches the release's `downloads.json`
-2. writes `PKGBUILD` and `ri-bin.install`, builds the package in an Arch container, and lints it with namcap
-3. installs it, checks every library the app and its native modules need is there, runs the app's Electron and Node, installs `ruby-rdoc` beside it and removes it again
-4. pushes `PKGBUILD`, `.SRCINFO` and `ri-bin.install` to the AUR
+1. downloads both debs and checks each one's attestation against its signing certificate, which must name this version's tag and `release.yml` (`--signer-workflow`, `--source-ref`). The attestation's own description is written by the workflow, so it isn't trusted. Each deb's checksum must also match the release's `downloads.json`.
+2. writes `PKGBUILD` and `ri-bin.install`, and builds the package in an Arch container
+3. installs it, checks every library the app, its helpers and its native modules link is there, and lints it with namcap
+4. opens the app's window as an ordinary user through `ri-desktop`, with Chromium's sandbox on, under a virtual X display, and saves a picture of it in the run's `ri-bin` artifact (`desktop/aur/window-smoke.mjs`)
+5. installs `ruby-rdoc` beside it and removes the package again
+6. from main only, in the protected `aur` environment, pushes `PKGBUILD`, `.SRCINFO` and `ri-bin.install` to the AUR. It refuses if the AUR changed since step 2 read it.
 
-A new version starts at pkgrel 1. A change to the packaging, once it reaches main, publishes the same version with the next pkgrel. The AUR never moves back to an older version: after a withdraw it waits for the next release. Pull requests that change the packaging run steps 1 to 3 and never publish. Run it by hand with `gh workflow run aur.yml`, with `-f version=<x.y.z>` to package a version other than stable's.
+A new version starts at pkgrel 1. A change to the packaging, once it reaches main, publishes the same version with the next pkgrel. The AUR never moves back to an older version. A withdrawn stable publishes nothing, and the AUR keeps its version until the next promote. If the shell itself has to be pulled, publish a fixed version. Anything on the AUR the script didn't write, an epoch or a pkgrel like `2.1`, stops it with an error instead of publishing over it: make the next release by hand, or put `.SRCINFO` back to a plain version. Pull requests that change the packaging run steps 1 to 5 and never publish, and neither does a run by hand from another branch. Run it by hand with `gh workflow run aur.yml`, with `-f version=<x.y.z>` to package a version other than stable's.
+
+What the checks don't cover: the aarch64 package is built and checked by hash but never installed, since GitHub has no Arch ARM container, and the window opens under X, not Wayland. Before the first publish, build the package with `makepkg -si` from a run's `ri-bin` artifact on a real Arch or Omarchy computer, such as the Try Omarchy VM, and open Ri from the launcher.
 
 Publishing needs the AUR account that maintains `ri-bin` and an SSH key:
 
 1. Make a key for CI only: `ssh-keygen -t ed25519 -N '' -C ri-bin -f aur`.
 2. Create an account at [aur.archlinux.org](https://aur.archlinux.org) and paste `aur.pub` into **My Account**, under SSH Public Key.
-3. Add the contents of `aur` to the repository as the secret `AUR_SSH_PRIVATE_KEY`, then delete both files.
+3. Add the contents of `aur` as the secret `AUR_SSH_PRIVATE_KEY` of the `aur` environment, which only main may use: `gh secret set AUR_SSH_PRIVATE_KEY --env aur < aur`. Then delete both files.
 4. Run `gh workflow run aur.yml`. The first push creates the package.
 
 Without the secret, the workflow builds and checks the package, then warns that nothing was published.

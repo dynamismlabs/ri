@@ -27,7 +27,7 @@ function linuxPackageType() {
 const cantReplaceItself = () => process.platform !== 'linux'
   ? 'macOS only lets an app signed by its developer replace itself. Ri itself still updates. To get a newer app, install a new copy from its dmg.'
   : linuxPackageType() === 'pacman'
-    ? 'This copy updates with the rest of your system, through pacman or your AUR helper. Ri itself still updates, and so do the pages the app shows.'
+    ? 'This copy is the AUR package, so your AUR helper updates it, as in yay -Syu. Ri itself still updates, and so do the pages the app shows.'
     : 'A copy installed from a .deb updates when you install the newer .deb. Ri itself still updates, and so do the pages the app shows.';
 
 function installedAppPart() {

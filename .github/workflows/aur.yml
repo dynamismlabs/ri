@@ -1,11 +1,12 @@
 name: Arch Linux package
 # docs/publishing.md, "Arch Linux". Packages the stable release's deb as ri-bin on the AUR.
 # It runs after every Publish a release run (a promote moves stable), when the packaging
-# changes on main, and by hand. Pull requests that change the packaging build and install
-# it in Arch as a check, and never publish.
+# changes on main, and by hand. Every run builds, installs and opens the package in Arch.
+# Only main publishes, from the protected `aur` environment that holds the AUR key.
+# Pull requests that change the packaging run the same checks and never publish.
 on:
   pull_request:
-    paths: ['desktop/aur-package.mjs', 'desktop/aur/**', '.github/workflows/aur.yml']
+    paths: ['desktop/aur-package.mjs', 'desktop/aur/**', 'desktop/release-keys.mjs', '.github/workflows/aur.yml']
   push:
     branches: [main]
     paths: ['desktop/aur-package.mjs', 'desktop/aur/**', '.github/workflows/aur.yml']
@@ -31,40 +32,44 @@ jobs:
     name: Choose the version
     runs-on: ubuntu-24.04
     outputs:
-      version: ${{ steps.version.outputs.version }}
-      needed: ${{ steps.version.outputs.needed }}
+      version: ${{ steps.decide.outputs.version }}
+      needed: ${{ steps.decide.outputs.needed }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - id: version
+      - id: decide
         env:
           REQUESTED: ${{ inputs.version }}
           EVENT: ${{ github.event_name }}
+          # The release root key, to check the signed stable feed entry.
+          RI_RELEASE_PUBLIC_KEY: ${{ vars.RI_RELEASE_PUBLIC_KEY }}
         run: |
-          version="${REQUESTED:-$(node desktop/aur-package.mjs stable)}"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          # Publish a release also runs weekly to refresh the feed. When the AUR already has
-          # stable, there's nothing to build. Packaging changes come through main or by hand.
-          published="$(curl -fsS 'https://aur.archlinux.org/rpc/v5/info?arg%5B%5D=ri-bin' | jq -r '.results[0].Version // empty')"
-          if [ "$EVENT" = workflow_run ] && [ "${published%-*}" = "$version" ]; then
-            echo "The AUR already has $published"
-            echo "needed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "Packaging $version (the AUR has ${published:-nothing yet})"
-            echo "needed=true" >> "$GITHUB_OUTPUT"
+          published=''
+          # Only a release run skips by what the AUR has: Publish a release also runs weekly to
+          # refresh the feed. Packaging changes on main rebuild the same version.
+          if [ "$EVENT" = workflow_run ]; then
+            published="$(curl -fsS --retry 3 --retry-all-errors 'https://aur.archlinux.org/rpc/v5/info?arg%5B%5D=ri-bin' | jq -r '.results[0].Version // empty')"
           fi
+          node desktop/aur-package.mjs decide --event "$EVENT" --version "$REQUESTED" --published "$published" | tee -a "$GITHUB_OUTPUT"
 
   package:
     needs: decide
     if: needs.decide.outputs.needed == 'true'
-    name: Build, install and publish ri-bin
+    name: Build, install and open ri-bin
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    container: archlinux:base-devel
+    container:
+      image: archlinux:base-devel
+      # Opening the window runs Chromium's sandbox as an ordinary user, which needs the
+      # user namespaces an Arch desktop has. Docker's defaults withhold them.
+      options: --privileged
     env:
       VERSION: ${{ needs.decide.outputs.version }}
+    outputs:
+      result: ${{ steps.render.outputs.result }}
+      aur_head: ${{ steps.aur.outputs.head }}
     steps:
       - name: Install the tools
-        run: pacman -Syu --noconfirm --needed git nodejs github-cli openssh namcap
+        run: pacman -Syu --noconfirm --needed git nodejs github-cli namcap xorg-server-xvfb xorg-xauth ttf-dejavu
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Download the debs and check the build that made them
         env:
@@ -72,15 +77,18 @@ jobs:
         run: |
           mkdir debs
           gh release download "v$VERSION" --repo dynamismlabs/ri --dir debs --pattern 'ri-desktop_*.deb' --pattern downloads.json
+          # The signing certificate, not the attestation's own claims, must say this version's
+          # run of Publish a release built each deb.
           for deb in debs/*.deb; do
-            built="$(gh attestation verify "$deb" --repo dynamismlabs/ri --format json --jq '.[0].verificationResult.statement.predicate.buildDefinition.externalParameters.workflow | "\(.path) at \(.ref)"')"
-            echo "$deb was built by $built"
-            # Only this version's run of Publish a release may have made it.
-            [ "$built" = ".github/workflows/release.yml at refs/tags/v$VERSION" ] || { echo "$deb wasn't built by the v$VERSION release"; exit 1; }
+            gh attestation verify "$deb" --repo dynamismlabs/ri --signer-workflow dynamismlabs/ri/.github/workflows/release.yml --source-ref "refs/tags/v$VERSION" > /dev/null
+            echo "$deb was built by release.yml for v$VERSION"
           done
       - name: Read what the AUR has
+        id: aur
         # A package that isn't there yet clones as an empty repository.
-        run: git clone https://aur.archlinux.org/ri-bin.git aur
+        run: |
+          git clone https://aur.archlinux.org/ri-bin.git aur
+          echo "head=$(git -C aur rev-parse -q --verify HEAD || true)" >> "$GITHUB_OUTPUT"
       - name: Write the PKGBUILD
         id: render
         run: |
@@ -94,54 +102,83 @@ jobs:
           cp debs/*.deb pkg/
           chown -R builder pkg
           su builder -c 'cd pkg && makepkg --nodeps --noconfirm && makepkg --printsrcinfo > .SRCINFO'
-      - name: Lint it
-        # Advice, not a gate: namcap flags things that are right for a prebuilt Electron app.
-        run: namcap pkg/PKGBUILD pkg/ri-bin-*.pkg.tar.zst || true
       - name: Install it and check it runs
         run: |
           pacman -U --noconfirm pkg/ri-bin-*.pkg.tar.zst
           test "$(readlink /usr/bin/ri-desktop)" = /opt/Ri/ri
           test "$(cat /opt/Ri/resources/package-type)" = pacman
-          # Every library the app and its native modules link is on the system.
-          if { ldd /opt/Ri/ri; find /opt/Ri/resources -name '*.node' -exec ldd {} +; } | grep 'not found'; then exit 1; fi
+          # Every library the app, its helpers, its libraries and its native modules link is on the system.
+          if find /opt/Ri -type f \( -name ri -o -name chrome_crashpad_handler -o -name '*.so' -o -name '*.so.*' -o -name '*.node' \) -exec ldd {} + 2>/dev/null | grep 'not found'; then exit 1; fi
           ELECTRON_RUN_AS_NODE=1 /opt/Ri/ri -e 'console.log("Electron " + process.versions.electron)'
           /opt/Ri/resources/node/bin/node --version
-          # Ruby's documentation tool installs beside it, since the package leaves /usr/bin/ri alone.
+      - name: Lint it
+        # After installing, so namcap sees the dependencies. Advice, not a gate: it flags
+        # things that are right for a prebuilt Electron app.
+        run: namcap pkg/PKGBUILD pkg/ri-bin-*.pkg.tar.zst || true
+      - name: Open the app's window
+        run: |
+          # An Arch desktop lets an ordinary user make namespaces. The runner's Ubuntu restricts it.
+          sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          useradd --create-home tester
+          /opt/Ri/resources/node/bin/npm install --prefix /tmp/playwright --no-save --no-audit --no-fund playwright-core@1.62.1
+          mkdir -p shots && chown tester shots
+          su tester -c 'PLAYWRIGHT_DIR=/tmp/playwright/node_modules/playwright-core dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" node desktop/aur/window-smoke.mjs shots/ri-on-arch.png'
+      - name: Check Ruby's ri installs beside it, then remove it
+        run: |
           pacman -S --noconfirm ruby-rdoc
           test "$(pacman -Qoq /usr/bin/ri)" = ruby-rdoc
           pacman -R --noconfirm ri-bin
           test ! -e /opt/Ri/ri
-      - name: Keep the package files
+      - name: Keep the package files and the window's picture
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ri-bin
           include-hidden-files: true
+          if-no-files-found: error
           path: |
             pkg/PKGBUILD
             pkg/.SRCINFO
             pkg/ri-bin.install
-      - name: Publish to the AUR
-        if: github.event_name != 'pull_request' && github.repository == 'dynamismlabs/ri' && startsWith(steps.render.outputs.result, 'publish ')
+            shots/ri-on-arch.png
+
+  publish:
+    needs: [decide, package]
+    if: github.event_name != 'pull_request' && github.repository == 'dynamismlabs/ri' && github.ref == 'refs/heads/main' && startsWith(needs.package.outputs.result, 'publish ')
+    name: Publish ri-bin to the AUR
+    runs-on: ubuntu-24.04
+    # Holds AUR_SSH_PRIVATE_KEY, and only main may use it.
+    environment: aur
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ri-bin
+          path: built
+      - name: Push to the AUR
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-          RESULT: ${{ steps.render.outputs.result }}
+          RESULT: ${{ needs.package.outputs.result }}
+          PLANNED_HEAD: ${{ needs.package.outputs.aur_head }}
         run: |
           if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
-            echo "::warning::AUR_SSH_PRIVATE_KEY isn't set, so nothing was published (docs/publishing.md, Arch Linux)."
+            echo "::warning::The aur environment has no AUR_SSH_PRIVATE_KEY, so nothing was published (docs/publishing.md, Arch Linux)."
             exit 0
           fi
           install -d -m 700 "$HOME/.ssh"
           printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$HOME/.ssh/aur"
           chmod 600 "$HOME/.ssh/aur"
-          # Trust only the host key the AUR publishes on https://aur.archlinux.org.
-          ssh-keyscan -t ed25519 aur.archlinux.org > "$HOME/.ssh/known_hosts" 2>/dev/null
-          ssh-keygen -lf "$HOME/.ssh/known_hosts" | grep -q 'SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4' || { echo "The AUR's host key isn't the published one"; exit 1; }
+          # The AUR's host key, whose fingerprint aur.archlinux.org publishes
+          # (SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4).
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > "$HOME/.ssh/known_hosts"
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
-          cp pkg/PKGBUILD pkg/.SRCINFO pkg/ri-bin.install aur/
+          git clone ssh://aur@aur.archlinux.org/ri-bin.git aur
+          # The package was planned against what the AUR had then. A push since would be overwritten.
+          head="$(git -C aur rev-parse -q --verify HEAD || true)"
+          [ "$head" = "$PLANNED_HEAD" ] || { echo "The AUR changed since this run planned its package (was ${PLANNED_HEAD:-empty}, now ${head:-empty}). Run it again."; exit 1; }
+          cp built/pkg/PKGBUILD built/pkg/.SRCINFO built/pkg/ri-bin.install aur/
           cd aur
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add PKGBUILD .SRCINFO ri-bin.install
           git commit -m "Update to ${RESULT#publish }"
-          git push ssh://aur@aur.archlinux.org/ri-bin.git HEAD:master
+          git push origin HEAD:master
           echo "Published ri-bin ${RESULT#publish }: https://aur.archlinux.org/packages/ri-bin"
