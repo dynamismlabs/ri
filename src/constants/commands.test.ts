@@ -46,6 +46,16 @@ describe('matchesHotkey', () => {
     expect(matchesHotkey(key({ key: 'k', ctrlKey: true, altKey: true }), HOTKEYS.search)).toBe(false);
   });
 
+  it('tells the two Board keys apart by Shift', () => {
+    expect(matchesHotkey(key({ key: 'b', code: 'KeyB', metaKey: true }), HOTKEYS.agentBoard)).toBe(true);
+    expect(matchesHotkey(key({ key: 'b', code: 'KeyB', metaKey: true }), HOTKEYS.taskBoard)).toBe(false);
+    expect(matchesHotkey(key({ key: 'B', code: 'KeyB', metaKey: true, shiftKey: true }), HOTKEYS.taskBoard)).toBe(true);
+    expect(matchesHotkey(key({ key: 'B', code: 'KeyB', metaKey: true, shiftKey: true }), HOTKEYS.agentBoard)).toBe(false);
+    expect(matchesHotkey(key({ key: 'b', code: 'KeyB', ctrlKey: true }), HOTKEYS.agentBoard)).toBe(true);
+    expect(matchesHotkey(key({ key: '∫', code: 'KeyB', metaKey: true, altKey: true }), HOTKEYS.agentBoard)).toBe(false);
+    expect(matchesHotkey(key({ key: 'b', code: 'KeyB' }), HOTKEYS.agentBoard)).toBe(false);
+  });
+
   it('zooms a preview in with + whether the keyboard types it with Shift or not, and with =', () => {
     const zoomIn = (event: KeyboardEvent) => matchesHotkey(event, HOTKEYS.previewZoomIn) || matchesHotkey(event, HOTKEYS.previewZoomInEquals);
     // US Shift+=, a German keyboard's own + key, the number pad, and = alone.

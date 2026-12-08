@@ -29,6 +29,12 @@ export const HOTKEYS = {
   scratchpad: { key: 'j', meta: true, shift: true, label: '\u2318\u21E7J' },
   // Closes the scratchpad beside the page while focus is in it.
   scratchpadClose: { key: 'Escape', label: 'Esc' },
+  // The Board, on one view or the other: open it there, switch to it, or
+  // close it when that view is already showing (`toggleBoard`). A note's
+  // editor keeps them for bold and quote, the terminal keeps Ctrl, and a
+  // Mac asks for the real \u2318 (`boardKeyBlocked`).
+  agentBoard: { key: 'b', meta: true, label: '\u2318B' },
+  taskBoard: { key: 'b', meta: true, shift: true, label: '\u2318\u21E7B' },
   submitCapture: { key: 'Enter', label: 'Enter' },
   submitCaptureModified: { key: 'Enter', meta: true, label: '\u2318\u21A9' },
   // Sending from a chat composer or any box that takes more than one line.
@@ -171,7 +177,8 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   { id: 'search-chats', label: 'Search chats', keywords: 'search find chat chats execution transcript history conversation', icon: 'TextSearch', group: 'navigate' },
   { id: 'go-deck', label: 'Go to Deck', keywords: 'navigate deck dashboard', icon: 'LayoutDashboard', group: 'navigate' },
   { id: 'go-tasks', label: 'Go to Tasks', keywords: 'navigate tasks list', icon: 'ListTodo', group: 'navigate' },
-  { id: 'open-board', label: 'Open Board', keywords: 'board agent activity kanban tasks lanes columns progress', icon: 'SquareKanban', group: 'navigate' },
+  { id: 'open-board', label: 'Open Board: Agent Activity', keywords: 'board agent agents activity chats kanban lanes columns progress working waiting', icon: 'SquareKanban', shortcut: HOTKEYS.agentBoard.label, group: 'navigate' },
+  { id: 'open-task-board', label: 'Open Board: Tasks', keywords: 'board tasks kanban lanes columns lifecycle progress', icon: 'SquareKanban', shortcut: HOTKEYS.taskBoard.label, group: 'navigate' },
   { id: 'go-notes', label: 'Go to Notes', keywords: 'navigate notes', icon: 'FileText', group: 'navigate' },
   { id: 'go-stream', label: 'Go to Stream', keywords: 'navigate stream capture', icon: 'Radio', group: 'navigate' },
   { id: 'go-chat', label: 'Go to Chat', keywords: 'navigate chat ai', icon: 'MessagesSquare', group: 'navigate' },

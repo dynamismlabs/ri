@@ -20,7 +20,7 @@ export function EntitySheet({ open, label, onClose, onCloseAll = onClose, width 
 }) {
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onCloseAll()}>
-      <SheetContent padding="none" side="right" ref={contentRef} showCloseButton={showCloseButton}
+      <SheetContent padding="none" side="right" data-kind="slideout" ref={contentRef} showCloseButton={showCloseButton}
         className="flex-row gap-0 overflow-y-auto data-[side=right]:sm:max-w-none"
         style={{ width: fullWidth ? '100vw' : `min(${width}px, 100vw)` }}
         onOpenAutoFocus={onOpenAutoFocus}

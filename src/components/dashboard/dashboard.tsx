@@ -41,6 +41,8 @@ import { MobileAgentsView } from '@/components/mobile/mobile-agents-view';
 import { TeamSearch } from '@/components/team/team-search';
 import { ScratchpadColumn, ScratchpadSheet, ScratchpadShortcut } from '@/components/scratchpad/scratchpad-host';
 import { DeckContainer } from '@/components/deck/deck-container';
+import { boardKeyBlocked, toggleBoard } from '@/lib/client/task-board';
+import { detectIsMac } from '@/lib/terminal/keymap';
 
 export function DashboardShell() {
   const team = useHomeContext().home.kind === 'team';
@@ -86,10 +88,19 @@ export function DashboardShell() {
   useEffect(() => { latestExecutionIdRef.current = latestExecutionId; }, [latestExecutionId]);
 
   // Global hotkeys: voice chat (⌘J), quick capture (⌘⇧K), rail toggle (⌘\)
+  // and the Board (⌘B on Agent Activity, ⌘⇧B on Tasks).
   // ⌘\ toggles the current view's rail override, or the global preference
   // on Home and agent views.
   useEffect(() => {
+    const mac = detectIsMac();
     const handleKeyDown = (e: KeyboardEvent) => {
+      const boardView = matchesHotkey(e, HOTKEYS.agentBoard) ? 'activity' : matchesHotkey(e, HOTKEYS.taskBoard) ? 'tasks' : null;
+      if (!team && boardView) {
+        if (boardKeyBlocked(e, mac)) return;
+        e.preventDefault();
+        toggleBoard(boardView);
+        return;
+      }
       if (!team && matchesHotkey(e, HOTKEYS.voiceChat)) {
         e.preventDefault();
         triggerVoiceChat();

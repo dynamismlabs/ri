@@ -182,8 +182,9 @@ export function SearchOverlay() {
         openChatSearch();
         break;
       case 'open-board':
+      case 'open-task-board':
         setOpen(false);
-        openBoard();
+        openBoard({ view: cmd.id === 'open-task-board' ? 'tasks' : 'activity' });
         break;
       case 'open-calendar':
         setOpen(false);

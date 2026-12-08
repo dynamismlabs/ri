@@ -59,7 +59,7 @@ In a team, search has **Chats** in place of **Stream**.
 
 ## Other ways to see your work
 
-- **Board**, in the rail: your tasks in columns by state, or what your agents are doing.
+- **Board**, in the rail: your tasks in columns by state, or what your agents are doing. ⌘B opens it on your agents and ⌘⇧B on your tasks.
 - **Calendar**, in the rail: your week or day, with your agents' work beside your events.
 - **Tasks** and **Notes**, on your Home: the full lists, with filters.
 

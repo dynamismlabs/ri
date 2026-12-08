@@ -61,14 +61,16 @@ export function TeamSearch() {
     switch (command.id) {
       case 'create-task': void create.task(); break;
       case 'create-note': void create.note(); break;
-      case 'go-tasks': case 'open-board': nav.show('board'); break;
+      case 'go-tasks': case 'open-task-board': nav.show('board'); break;
       case 'go-notes': nav.show('notes'); break;
       case 'go-chat': nav.show('chat'); break;
       case 'open-settings': nav.openPanel('settings'); break;
       case 'send-feedback': openFeedback(); break;
     }
   };
-  const commands = PALETTE_COMMANDS.filter(command => ['create-task', 'create-note', 'go-tasks', 'open-board', 'go-notes', 'go-chat', 'open-settings', 'send-feedback'].includes(command.id));
+  // A team's board is its Tasks view. The Board keys are off in a team, so no shortcut shows.
+  const commands = PALETTE_COMMANDS.filter(command => ['create-task', 'create-note', 'go-tasks', 'open-task-board', 'go-notes', 'go-chat', 'open-settings', 'send-feedback'].includes(command.id))
+    .map(command => command.id === 'open-task-board' ? { ...command, shortcut: undefined } : command);
   const fetching = (searchesRecords && results.isFetching) || (searchesChats && chats.isFetching);
   const hint = filter === 'all' ? 'Type to search across tasks, notes, and chats' : SEARCH_FILTERS[filter].hint;
   return <SearchPalette inputRef={inputRef} open={open} onOpenChange={next => { if (!next) close(); }} query={query} onQueryChange={palette.type}

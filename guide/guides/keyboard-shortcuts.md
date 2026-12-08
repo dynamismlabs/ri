@@ -16,8 +16,10 @@ On Windows and Linux, use Ctrl wherever this page says ⌘. Shortcuts that say C
 | ⌘I | Put the cursor in the chat box. |
 | ⌘E | Close the agent or chat you're in and go back to your Home. From your Home, reopen your latest chat. |
 | ⌘\ | Show or hide the rail. |
+| ⌘B | Open the Board on what your agents are doing. Press it again to close the Board. |
+| ⌘⇧B | Open the Board on your tasks. Press it again to close the Board. |
 
-In a team, ⌘J and ⌘⇧K are off.
+In a team, ⌘J, ⌘⇧K, ⌘B and ⌘⇧B are off. In a note or task you're writing, ⌘B and ⌘⇧B make text bold or a quote instead.
 
 ## Search
 
