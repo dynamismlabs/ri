@@ -72,7 +72,12 @@ jobs:
         run: |
           mkdir debs
           gh release download "v$VERSION" --repo dynamismlabs/ri --dir debs --pattern 'ri-desktop_*.deb' --pattern downloads.json
-          for deb in debs/*.deb; do gh attestation verify "$deb" --repo dynamismlabs/ri; done
+          for deb in debs/*.deb; do
+            built="$(gh attestation verify "$deb" --repo dynamismlabs/ri --format json --jq '.[0].verificationResult.statement.predicate.buildDefinition.externalParameters.workflow | "\(.path) at \(.ref)"')"
+            echo "$deb was built by $built"
+            # Only this version's run of Publish a release may have made it.
+            [ "$built" = ".github/workflows/release.yml at refs/tags/v$VERSION" ] || { echo "$deb wasn't built by the v$VERSION release"; exit 1; }
+          done
       - name: Read what the AUR has
         # A package that isn't there yet clones as an empty repository.
         run: git clone https://aur.archlinux.org/ri-bin.git aur

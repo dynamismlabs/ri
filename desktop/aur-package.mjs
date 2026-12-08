@@ -90,8 +90,9 @@ export function renderPkgbuild({ version, pkgrel, debs }) {
     "url='https://ri.app'",
     // The repository has no license file yet. The deb says "unknown" too.
     "license=('LicenseRef-unknown')",
-    // electron-builder's deb dependencies, in Arch's names.
-    "depends=('alsa-lib' 'at-spi2-core' 'gtk3' 'libnotify' 'libsecret' 'libxss' 'libxtst' 'nss' 'util-linux-libs' 'xdg-utils')",
+    // electron-builder's deb dependencies in Arch's names, and what namcap finds the app
+    // links beyond them: dbus (Electron), libatomic (the bundled Node), the icon theme.
+    "depends=('alsa-lib' 'at-spi2-core' 'dbus' 'gtk3' 'hicolor-icon-theme' 'libatomic' 'libnotify' 'libsecret' 'libxss' 'libxtst' 'nss' 'util-linux-libs' 'xdg-utils')",
     "optdepends=('git: for agents working in git folders'",
     "            'chromium: the agent browser, or any Chromium-based browser'",
     "            'libappindicator-gtk3: the tray icon on desktops that need it')",

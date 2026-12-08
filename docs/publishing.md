@@ -217,7 +217,7 @@ Arch and Omarchy get Ri from the AUR as `ri-bin`, which repackages the stable re
 
 `.github/workflows/aur.yml` keeps it current. After every run of **Publish a release** it reads the stable channel, and when the AUR is behind it:
 
-1. downloads both debs and checks each one's attestation and its checksum in the release's `downloads.json`
+1. downloads both debs and checks that each one's attestation says this version's run of `release.yml` built it, and that its checksum matches the release's `downloads.json`
 2. writes `PKGBUILD` and `ri-bin.install`, builds the package in an Arch container, and lints it with namcap
 3. installs it, checks every library the app and its native modules need is there, runs the app's Electron and Node, installs `ruby-rdoc` beside it and removes it again
 4. pushes `PKGBUILD`, `.SRCINFO` and `ri-bin.install` to the AUR
