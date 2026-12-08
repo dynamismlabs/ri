@@ -18,6 +18,7 @@ import { openSchedulesWindow } from '@/lib/client/schedules-window';
 import {
 	HOTKEYS, matchesHotkey,
 	PALETTE_COMMANDS,
+	appsAliasCommands,
 	THEME_COMMANDS,
 	SEARCH_FILTERS,
 	type PaletteCommand,
@@ -258,7 +259,7 @@ export function SearchOverlay() {
 
           {/* ── Apps: every connected app under Apps, or the ones a search names under All ── */}
           {filter === 'app' && <CommandSearchItems commands={appCommands} query={searchQuery} heading="Apps" empty="No matching apps" onSelect={executeCommand}/>}
-          {filter === 'all' && hasQuery && <CommandSearchItems commands={appCommands} query={searchQuery} heading="Apps" empty={null} onSelect={executeCommand}/>}
+          {filter === 'all' && hasQuery && <CommandSearchItems commands={[...appsAliasCommands(searchQuery), ...appCommands]} query={searchQuery} heading="Apps" empty={null} onSelect={executeCommand}/>}
 
           {/* ── Recent items of this filter (empty query) ── */}
           {searchesRecords && searchQuery.length === 0 && recentItems.length > 0 && (

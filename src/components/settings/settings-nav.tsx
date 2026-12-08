@@ -89,7 +89,7 @@ export function SettingsNavigation<Id extends string>({
   );
 }
 
-/** Personal settings link Plugins to the Apps library. */
+/** Personal settings link Apps (the `plugins` section) to the Apps library. */
 export function SettingsNav({ active, onSelect }: {
   active: SectionId;
   onSelect: (id: SectionId) => void;
