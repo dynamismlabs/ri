@@ -479,6 +479,32 @@ for (const theme of ['light', 'dark']) {
       await page.close();
     }
   });
+  it(`focuses task and note titles by click or Tab without a focus ring (${theme})`, async () => {
+    const page = await fixture.browser.newPage();
+    try {
+      await page.goto(`${fixture.url}/?theme=${theme}`);
+      const form = page.getByRole('textbox', { name: 'Form title', exact: true });
+      const ringless = async (name: string) => {
+        const title = page.getByRole('textbox', { name, exact: true });
+        // A text field matches :focus-visible on a click too, so the caret is its only focus mark.
+        expect(await title.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+        expect(await title.evaluate((el) => getComputedStyle(el).outlineWidth)).toBe('0px');
+        expect(await title.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none');
+      };
+      await form.focus();
+      expect(await form.evaluate((el) => getComputedStyle(el).outlineWidth)).toBe('2px');
+      for (const name of ['Document title', 'Task title']) {
+        await page.keyboard.press('Tab');
+        await ringless(name);
+      }
+      for (const name of ['Document title', 'Task title']) {
+        await page.getByRole('textbox', { name, exact: true }).click();
+        await ringless(name);
+      }
+    } finally {
+      await page.close();
+    }
+  });
   it(`keeps textarea autosizing when native field sizing is unavailable (${theme})`, async () => {
     const page = await fixture.browser.newPage();
     try {
