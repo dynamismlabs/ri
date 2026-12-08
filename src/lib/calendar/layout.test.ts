@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { normalizeGoogleEvent } from './events';
 import {
   FULL_DAY_BOUNDS,
+  eventTitleLines,
   eventWindowOnDate,
+  eventWordsMinutes,
   hourMarks,
   minutePct,
   packColumns,
@@ -157,6 +159,60 @@ describe('packColumns', () => {
     expect(packed.overflow[0].events.map((e) => e.id).sort()).toEqual(['c', 'd']);
   });
 
+  it('an event spreads across the columns free for its whole time', () => {
+    // a holds column 0 all morning; b and c are short; d starts after both
+    // ended, so it takes column 1 and spreads over the free column 2.
+    const packed = packColumns(
+      [
+        ev('a', `${DATE}T09:00:00`, `${DATE}T12:00:00`),
+        ev('b', `${DATE}T09:00:00`, `${DATE}T09:30:00`),
+        ev('c', `${DATE}T09:00:00`, `${DATE}T09:15:00`),
+        ev('d', `${DATE}T10:00:00`, `${DATE}T11:00:00`),
+      ],
+      DATE,
+    );
+    expect(packed.placed.map((p) => [p.event.id, p.column, p.columns, p.span])).toEqual([
+      ['a', 0, 3, 1],
+      ['b', 1, 3, 1],
+      ['c', 2, 3, 1],
+      ['d', 1, 3, 2],
+    ]);
+  });
+
+  it('a long block after a brief crowd spreads over the columns the crowd left', () => {
+    // Two 15-minute meetings beside a half-hour one make the cluster three
+    // wide. The block that starts as they end takes column 1 and, with
+    // column 2 free for all of its time, spreads over it too.
+    const packed = packColumns(
+      [
+        ev('a', `${DATE}T09:00:00`, `${DATE}T09:15:00`),
+        ev('b', `${DATE}T09:00:00`, `${DATE}T09:15:00`),
+        ev('half', `${DATE}T09:00:00`, `${DATE}T09:30:00`),
+        ev('block', `${DATE}T09:15:00`, `${DATE}T12:00:00`),
+      ],
+      DATE,
+    );
+    expect(packed.placed.find((p) => p.event.id === 'block')).toMatchObject({ column: 1, columns: 3, span: 2 });
+    expect(packed.placed.find((p) => p.event.id === 'half')).toMatchObject({ column: 0, span: 1 });
+  });
+
+  it('never spreads into the column the +N chip holds', () => {
+    const packed = packColumns(
+      [
+        ev('a', `${DATE}T09:00:00`, `${DATE}T10:00:00`),
+        ev('b', `${DATE}T09:00:00`, `${DATE}T10:00:00`),
+        ev('c', `${DATE}T09:00:00`, `${DATE}T10:00:00`),
+        ev('d', `${DATE}T09:15:00`, `${DATE}T10:00:00`),
+      ],
+      DATE,
+    );
+    // c and d fold into the chip, which keeps column 2 from 9:00 to 10:00.
+    expect(packed.placed.map((p) => [p.event.id, p.column, p.span])).toEqual([
+      ['a', 0, 1],
+      ['b', 1, 1],
+    ]);
+  });
+
   it('a later separate cluster resets column packing', () => {
     const packed = packColumns(
       [
@@ -168,6 +224,104 @@ describe('packColumns', () => {
     );
     const c = packed.placed.find((p) => p.event.id === 'c')!;
     expect([c.column, c.columns]).toEqual([0, 1]);
+  });
+});
+
+describe('packColumns drawing a later meeting over an earlier one', () => {
+  // The week grid's hour (2.75rem): an hour-long card's title and time fill its top 45 minutes.
+  const WEEK = 2.75;
+  const at = (events: CalendarEvent[]) => packColumns(events, DATE, WEEK);
+  const find = (packed: ReturnType<typeof at>, id: string) => packed.placed.find((p) => p.event.id === id)!;
+
+  it('knows how far down a card its words reach', () => {
+    expect(eventWordsMinutes(180, WEEK)).toBeCloseTo(45);
+    expect(eventWordsMinutes(30, WEEK)).toBeCloseTo(20.45, 1);
+  });
+
+  it('draws a meeting an hour into a long block over it, a step in, at full width', () => {
+    const packed = at([ev('block', `${DATE}T09:00:00`, `${DATE}T12:00:00`), ev('meet', `${DATE}T10:00:00`, `${DATE}T11:00:00`)]);
+    expect(find(packed, 'block')).toMatchObject({ column: 0, columns: 1, span: 1, depth: 0, coveredFrom: 10 * 60 });
+    expect(find(packed, 'meet')).toMatchObject({ column: 0, columns: 1, span: 1, depth: 1, coveredFrom: null });
+  });
+
+  it('only ever covers a card below its words', () => {
+    // Wherever nesting is allowed, the part left in view holds the covered
+    // card's words: a title line and its time, or a short card's one line.
+    for (let minutes = 15; minutes <= 600; minutes += 5) {
+      const words = eventWordsMinutes(minutes, WEEK);
+      const twoLines = eventTitleLines(minutes, WEEK) > 0;
+      const shownLines = eventTitleLines(Math.ceil(words), WEEK, { covered: true });
+      if (twoLines) expect(shownLines, `${minutes} minutes`).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('keeps meetings that start together side by side, so neither title is covered', () => {
+    const packed = at([ev('a', `${DATE}T09:00:00`, `${DATE}T12:00:00`), ev('b', `${DATE}T09:00:00`, `${DATE}T09:30:00`)]);
+    expect(packed.placed.map((p) => [p.event.id, p.column, p.columns, p.depth])).toEqual([
+      ['a', 0, 2, 0],
+      ['b', 1, 2, 0],
+    ]);
+  });
+
+  it('keeps a meeting beside a block when it would start over the block\'s words', () => {
+    const packed = at([ev('block', `${DATE}T09:00:00`, `${DATE}T12:00:00`), ev('early', `${DATE}T09:30:00`, `${DATE}T10:00:00`)]);
+    expect(find(packed, 'early')).toMatchObject({ column: 1, columns: 2, depth: 0 });
+  });
+
+  it('nests a step deeper inside a meeting that is itself drawn over a block', () => {
+    const packed = at([
+      ev('school', `${DATE}T08:00:00`, `${DATE}T15:00:00`),
+      ev('blocked', `${DATE}T09:00:00`, `${DATE}T12:00:00`),
+      ev('sync', `${DATE}T10:00:00`, `${DATE}T11:00:00`),
+    ]);
+    expect(packed.placed.map((p) => [p.event.id, p.column, p.depth])).toEqual([
+      ['school', 0, 0],
+      ['blocked', 0, 1],
+      ['sync', 0, 2],
+    ]);
+  });
+
+  it('draws a meeting over the block it happens during, never over a neighbor', () => {
+    // In Day, Blocked sits in the middle column. The meetings inside it go in
+    // its column a step in, so its bar stays in view down to noon, and
+    // spread only into the column that is empty for their time.
+    const DAY = 3;
+    const packed = packColumns(
+      [
+        ev('eng', `${DATE}T08:00:00`, `${DATE}T08:30:00`),
+        ev('medium', `${DATE}T08:20:00`, `${DATE}T09:20:00`),
+        ev('blocked', `${DATE}T09:00:00`, `${DATE}T12:00:00`),
+        ev('bounce', `${DATE}T09:00:00`, `${DATE}T09:15:00`),
+        ev('insider', `${DATE}T10:00:00`, `${DATE}T11:15:00`),
+      ],
+      DATE,
+      DAY,
+    );
+    const blocked = find(packed, 'blocked');
+    const insider = find(packed, 'insider');
+    expect(insider).toMatchObject({ column: blocked.column, depth: blocked.depth + 1 });
+    expect(insider.column + insider.span).toBe(3);
+    expect(blocked.coveredFrom).toBe(10 * 60);
+  });
+
+  it('lets a meeting drawn over a narrow block spread across the free columns', () => {
+    // The crowded Wednesday morning: Blocked is a third wide because of the
+    // meetings beside its start, and the later meetings inside it no longer are.
+    const packed = at([
+      ev('eng', `${DATE}T08:00:00`, `${DATE}T08:30:00`),
+      ev('medium', `${DATE}T08:20:00`, `${DATE}T09:20:00`),
+      ev('blocked', `${DATE}T09:00:00`, `${DATE}T12:00:00`),
+      ev('bounce', `${DATE}T09:00:00`, `${DATE}T09:15:00`),
+      ev('insider', `${DATE}T10:00:00`, `${DATE}T11:15:00`),
+      ev('emails', `${DATE}T11:15:00`, `${DATE}T12:15:00`),
+    ]);
+    expect(find(packed, 'blocked')).toMatchObject({ column: 0, columns: 3, span: 1, depth: 0 });
+    expect(find(packed, 'insider')).toMatchObject({ column: 0, span: 3, depth: 1 });
+    expect(find(packed, 'emails')).toMatchObject({ column: 0, span: 3, depth: 1 });
+    expect(find(packed, 'bounce')).toMatchObject({ column: 2, depth: 0 });
+    // Drawn after what it covers, so it lands on top.
+    const order = packed.placed.map((p) => p.event.id);
+    expect(order.indexOf('insider')).toBeGreaterThan(order.indexOf('blocked'));
   });
 });
 

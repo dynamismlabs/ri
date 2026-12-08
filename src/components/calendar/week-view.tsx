@@ -1,7 +1,4 @@
 "use client";
-import { StatusBadge } from '@/components/system/status-badge';
-
-import { Button } from '@/components/system/button';
 /**
  * The dense week: seven real columns of facts. Per day — a slim capacity
  * header (from actual busy time), all-day chips, deadline markers (tasks
@@ -13,18 +10,17 @@ import { Button } from '@/components/system/button';
  * calendar is day-only.
  */
 
-import { Flag } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatMinutes, minutesToLabel, parseHhMm } from '@/lib/deck/calendar';
 import { eventWindowOnDate } from '@/lib/calendar/layout';
 import { formatDayLabel } from '@/lib/calendar/dates';
 import type { CalendarDay, CalendarEvent } from '@/lib/calendar/types';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
-import { stripeStyle } from './event-color';
+import { eventColorStyle } from './event-color';
+import { AllDayChip, DeadlineChip } from './event-card';
 import { EventPopoverContent } from './event-popover';
 import { WorkWorth } from './work/work-worth';
 import type { WorkLayer } from './work/work-style';
-import { Tip } from '@/components/ui/tip';
 
 export interface DeadlineMarker {
   taskId: string;
@@ -95,31 +91,12 @@ export function WeekView({ days, workday, today, deadlinesByDate, onSelectDay, o
 
             {/* All-day chips */}
             {day.allDay.map((e) => (
-              <Tip key={e.id} label={e.calendar ? `${e.title} (${e.calendar.name})` : e.title}>
-                <StatusBadge
-                  className="truncate shrink-0"
-                  style={stripeStyle(e.color, 2)}
-                >
-                  {e.title}
-                </StatusBadge>
-              </Tip>
+              <AllDayChip key={e.id} event={e} />
             ))}
 
             {/* Deadline markers — obligations landing on this day */}
             {deadlines.map((d) => (
-              <Tip key={d.taskId} label={`Due: ${d.title}`}>
-                <Button
-                  type="button"
-                  onClick={() => onOpenTask(d.taskId)}
-                  variant="secondary"
-                  size="sm"
-                  tone="warning"
-                  className="flex items-center gap-1 shrink-0"
-                >
-                  <Flag size={9} className="shrink-0" />
-                  <span className="truncate">{d.title}</span>
-                </Button>
-              </Tip>
+              <DeadlineChip key={d.taskId} title={d.title} onOpen={() => onOpenTask(d.taskId)} />
             ))}
 
             {/* Timed events, compact agenda rows */}
@@ -127,21 +104,17 @@ export function WeekView({ days, workday, today, deadlinesByDate, onSelectDay, o
               <Popover key={`${event.id}-${startMinute}`}>
                 <PopoverTrigger asChild>
                   <button data-slot="calendar-event"
+                    data-counted={event.countsAsBusy ? undefined : 'false'}
                     type="button"
-                    className={cn(
-                      'flex flex-col rounded-md border border-border bg-muted py-1 pr-1.5 text-left shrink-0',
-                      event.color ? 'pl-2.5' : 'pl-1.5',
-                      'hover:border-muted-foreground/40 transition-colors',
-                      !event.countsAsBusy && 'opacity-40',
-                    )}
-                    style={stripeStyle(event.color)}
+                    className="flex shrink-0 flex-col px-1.5 py-1 text-left transition-colors"
+                    style={eventColorStyle(event.color)}
                   >
-                    <span className="text-[9px] tabular-nums text-muted-foreground">
+                    <span className="text-[10px] tabular-nums opacity-75">
                       {minutesToLabel(startMinute)}
                     </span>
                     <span
                       className={cn(
-                        'text-[10px] text-foreground truncate leading-tight',
+                        'truncate text-[11px] font-medium leading-tight',
                         event.rsvp === 'declined' && 'line-through',
                       )}
                     >

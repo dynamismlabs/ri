@@ -804,9 +804,11 @@ Ri used to read one calendar per account, the primary, and drop every color. Now
 
 **Which calendars.** On each Google account, the primary calendar and every calendar checked in Google Calendar's sidebar that isn't hidden (`list_calendars`: `selected`, `hidden`). There is no Ri setting: check or uncheck a calendar in Google and Ri follows within five minutes (each connection's list is cached that long). Outlook has no notion of a checked calendar, so it reads the default calendar, now named and colored. If a connection's list can't be read, it falls back to the primary calendar, unnamed, as before.
 
-**Colors.** Each meeting wears its calendar's color (`backgroundColor`, the color you picked), or its own color when it has one (`colorId`, mapped to the shades Google Calendar shows today in `GOOGLE_EVENT_COLORS`, since the API's palette is an older, paler set). Calendar colors come as the API gives them, which for Google's preset colors is also that older shade. The color is a stripe down the meeting's left edge (`stripeStyle`, `src/components/calendar/event-color.ts`) on a neutral card, in the week grid, Day, both Lists, all-day chips and the header peek. Fills stay neutral on purpose: in the same view agents' work owns the filled colors (docs/work-view.md, "Colors"), so a blue meeting must never read as an agent. The popover names the calendar with its color.
+**Colors.** Each meeting wears its calendar's color (`backgroundColor`, the color you picked), or its own color when it has one (`colorId`, mapped to the shades Google Calendar shows today in `GOOGLE_EVENT_COLORS`, since the API's palette is an older, paler set). Calendar colors come as the API gives them, which for Google's preset colors is also that older shade. The color draws the whole card (`eventColorStyle` in `src/components/calendar/event-color.ts`, drawn by `calendar-event.css`): a tint of it as the fill, a fine outline and a 3px bar down the left edge in it, and the words in a deep shade of the same hue (a pale one in dark mode), at 4px corners so the bar stays a straight line. One shape everywhere: the week grid, Day, both Lists, all-day chips, deadline chips (in the warning colors) and the header peek. The popover names the calendar with its color.
 
-**Whose time.** Only your own calendars take your time: the primary calendar and calendars you own (`accessRole: owner`) count as busy, calendars shared with you (a colleague's, a family calendar, a holiday feed) show dimmed and say "Not counted as busy" (`calendarCountsTime`). Without that, adding the checked calendars would have filled the gap math with other people's meetings. Strikethrough now means declined only. Free and not-counted events are dimmed, not struck.
+Until 2026-12-08 the color was only a stripe on a neutral card, kept neutral so a blue meeting would never read as an agent's work. That cost the main way people read a calendar (which calendar is this, at a glance), and on a dark pane every meeting looked the same. Agents' work has its own lane now (the ribbon beside the week, lanes in Day, docs/work-view.md) as solid bars without words, so a tinted card with a title and a time doesn't read as one.
+
+**Whose time.** Only your own calendars take your time: the primary calendar and calendars you own (`accessRole: owner`) count as busy, calendars shared with you (a colleague's, a family calendar, a holiday feed) show dimmed and say "Not counted as busy" (`calendarCountsTime`). Without that, adding the checked calendars would have filled the gap math with other people's meetings. Strikethrough now means declined only. Free and not-counted events are dimmed, not struck: the same card with a faint fill, outline and ink (`data-counted="false"`), never a see-through one, so they stay readable.
 
 **Duplicates.** The same meeting reaches Ri more than once: a calendar shared with another of your accounts is listed on both, and an invite to two of your addresses lands on both calendars. Two layers, both at read time and never stored:
 
@@ -818,12 +820,15 @@ Doing it on every read rather than storing a merged copy is what keeps it honest
 **Agents** reading `get_day_shape` see each event's calendar by name, and a `notBusy` list per day of what's on a calendar without taking the user's time, with why (`declined`, `shows_as_free`, `shared_calendar`). The free gaps already exclude them.
 
 **Geometry rule (learned the hard way):** time surfaces contain no pixel math
-in JS. Columns are real CSS grid tracks (`grid-cols-[2.5rem_repeat(7,1fr)]`),
+in JS. Columns are real CSS grid tracks (`grid-cols-[3rem_repeat(7,1fr)]`),
 vertical positions are percentages of the track (`minutePct`/`windowPct` in
 `layout.ts`), and each surface sets its hour scale once as a rem CSS variable
 (`--hour-h`) with the track height `calc(hours * var(--hour-h))`. Intra-day
 overlap columns are percentages of their day cell. JS reasons in minutes;
-CSS owns every length.
+CSS owns every length. The one exception (2026-12-08) is a card's line clamp:
+`eventTitleLines` turns a meeting's minutes and the surface's `--hour-h` (in
+rem, a constant beside the grid) into how many lines of title fit above its
+time, since a clamp needs a count.
 
 **Follow-up 3 (copy + viewport):** HUD states say "scheduled," not
 "meetings" (events aren't all meetings), and phrase as status, never
@@ -863,3 +868,17 @@ declining the invitation anywhere (HUD popover or deck strip X) hides it
 everywhere, permanently, with a window event syncing mounted surfaces.
 After dismissal the connect paths remain: onboarding, the calendar tab CTA,
 and Settings.
+
+### Reading the week (2026-12-08)
+
+Trey asked why Notion Calendar felt cleaner and more usable than ours. The layout was the same. The difference was what the cards carried and how the eye found its way, so the fix changed only the drawing, never the layout:
+
+- **Titles at the top edge, with the time.** A card was a `<button>`, which centers its words, so a ten-hour block's title sat at its middle. Cards are a top-aligned column now (`EventCard`, `src/components/calendar/event-card.tsx`, shared by the week grid and Day): the title at 12px, wrapped over as many lines as the card holds (`eventTitleLines`), then the time ("9 to 10 AM", `formatTimeRange`). A meeting too short for two lines puts its start time after the title on one line. It used to be one 9px line with no time at all.
+- **Color on the card** (see "Calendars and colors" above), with small corners. Trey found the old 8px corners too round, and the inset stripe followed them into a curved "(" on every card.
+- **Overlaps spread.** `packWindows` gives each meeting a `span`: the columns to its right that no other meeting (nor the "+N" chip) uses during its time. A fifteen-minute meeting two columns over no longer keeps a three-hour block a third wide for its whole length. Google Calendar and Notion Calendar draw it the same way.
+- **Meetings inside a block are drawn over it.** The most common overlap is a long hold (focus time, school, a workday) with short meetings inside it. Side by side, the hold and the meeting each got half the width. Now a meeting that starts below a block's words (`eventWordsMinutes`: its title and time line, or a short card's one line) goes into that block's column, a step in (`depth`, 10px, so the block's bar stays in view down to its end), drawn on top with a ring in the pane's color, and spreads across the columns empty for its time. The covered card keeps its words to the part above (`coveredFrom`), so nothing shows half cut. Meetings that start together, or close enough that one would cover the other's title, stay side by side. That is where we part from Google and Notion, which slide such cards over each other and clip titles ("Rile School", "Insider Fin e T Me" in Trey's Notion screenshot). A meeting only ever covers the one it happens inside, never a neighbor in another column, whose edge would vanish beneath it.
+- **Now in red.** Today's date is a red badge in its header ("Tue 8", the month is in the toolbar), and now is a red line across today with a faint one across the week and the time in the gutter (`NowLine`, `NowAcross`, `NowTime`). Hour labels near it step aside. One red, `--calendar-now`, in both themes.
+- **Quieter header.** "9h open" moved to its own small line under the date. Deadlines are chips the size of all-day chips (`DeadlineChip`), not warning buttons larger than any meeting. Hour labels are 11px and sit against the grid. The toolbar's date is the heading, and **Today** stays clickable on the current week instead of looking disabled.
+
+`src/components/calendar/week-grid.browser.test.tsx` renders the real grid with a busy synthetic week in both themes and holds each of these.
+
