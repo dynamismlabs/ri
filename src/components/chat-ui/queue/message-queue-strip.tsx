@@ -19,6 +19,8 @@ import { Tip } from '@/components/ui/tip';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { InlineAction } from '@/components/system/inline-action';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
+import { Sheet, SheetContent, SheetTitle } from '@/components/system/sheet';
+import { StatusShelfPill } from '@/components/chat-ui/mobile-status-shelf';
 import type { HarnessId } from '@/lib/harness/registry';
 import { SendLaterPicker } from './send-later-picker';
 import { queuedMessagePreview } from './queue-preview';
@@ -170,6 +172,7 @@ export function MessageQueueStrip({
   onDeleteSchedule,
   onMoveCheckIn,
   limit,
+  presentation = 'strip',
 }: {
   messages: readonly QueueStripMessage[];
   /** Schedules that send into this chat. */
@@ -200,6 +203,8 @@ export function MessageQueueStrip({
    * resets". While it waits, the queue isn't paused: it waits for the reset.
    */
   limit?: { harness: HarnessId; resumeAt: string | null; limit: string | null } | null;
+  /** Phone layout renders a compact pill that opens the full list in a bottom sheet. */
+  presentation?: 'strip' | 'pill';
 }) {
   const held = usePaused(working);
   // A held queue is worth saying only with a message that waits on it, and
@@ -209,8 +214,10 @@ export function MessageQueueStrip({
   const touch = useTouchFirst();
   const size = touch ? 'touch' : 'xs';
   const [open, setOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const items = upNextItems(messages, schedules);
   if (items.length === 0) return null;
+  const isPill = presentation === 'pill';
   const folds = items.length > UP_NEXT_SHOWN;
   const shown = folds && !open ? items.slice(0, UP_NEXT_SHOWN) : items;
   // The pure queue looks as it always did. Anything timed, a schedule or a
@@ -251,7 +258,17 @@ export function MessageQueueStrip({
               <span className="hidden @md/queue:inline">Send now</span>
             </Button>
           </Tip>
-          <IconButton type="button" size={size} label="Edit queued message" tooltip="Edit in the message box" disabled={busy} onClick={() => onEdit(message)}>
+          <IconButton
+            type="button"
+            size={size}
+            label="Edit queued message"
+            tooltip="Edit in the message box"
+            disabled={busy}
+            onClick={() => {
+              setSheetOpen(false);
+              onEdit(message);
+            }}
+          >
             <Pencil className="size-3" />
           </IconButton>
           <IconButton type="button" size={size} label="Delete queued message" tooltip="Remove from the queue" disabled={busy} onClick={() => onDelete(message)}>
@@ -290,7 +307,7 @@ export function MessageQueueStrip({
           <Tip label={preview} onlyWhenTextHidden>
             <span className="min-w-0 truncate">{preview}</span>
           </Tip>
-          {!repeat && <span className="text-[11px] text-(--t3)">A scheduled check-in</span>}
+          {!repeat && !isPill && <span className="text-[11px] text-(--t3)">A scheduled check-in</span>}
           {timeButton(false)}
         </span>
         <span className="flex shrink-0 items-center gap-0.5">
@@ -302,7 +319,16 @@ export function MessageQueueStrip({
             </Button>
           )}
           {onEditSchedule && (
-            <IconButton type="button" size={size} label="Edit schedule" tooltip="Edit in Schedules" onClick={() => onEditSchedule(schedule)}>
+            <IconButton
+              type="button"
+              size={size}
+              label="Edit schedule"
+              tooltip="Edit in Schedules"
+              onClick={() => {
+                setSheetOpen(false);
+                onEditSchedule(schedule);
+              }}
+            >
               <Pencil className="size-3" />
             </IconButton>
           )}
@@ -315,6 +341,55 @@ export function MessageQueueStrip({
       </li>
     );
   };
+
+  if (isPill) {
+    const queuedNow = items.filter((item) => item.kind === 'message' && (!item.at || item.message.waitsForLimit)).length;
+    const scheduled = items.length - queuedNow;
+    const pillLabel = queuedNow > 0 && scheduled > 0
+      ? `${queuedNow} queued · ${scheduled} later`
+      : queuedNow > 0
+        ? `${queuedNow} queued`
+        : `${scheduled} up next`;
+    const tone = queuedNow > 0 ? (paused ? 'warning' : 'working') : 'neutral';
+    return (
+      <>
+        <StatusShelfPill
+          tone={tone}
+          onClick={() => setSheetOpen(true)}
+          aria-label={`Up next: ${pillLabel}`}
+          aria-haspopup="dialog"
+          aria-expanded={sheetOpen}
+        >
+          {queuedNow > 0 ? <ListEnd size={12} aria-hidden /> : <AlarmClock size={12} aria-hidden />}
+          <span>{pillLabel}</span>
+        </StatusShelfPill>
+        <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+          <SheetContent side="bottom" showCloseButton={false} padding="md" safeArea className="max-h-[82dvh] flex flex-col">
+            <SheetTitle className="sr-only">Up next</SheetTitle>
+            <div aria-hidden className="mx-auto mb-3 h-1 w-9 flex-shrink-0 rounded-full bg-muted-foreground/30" />
+            <div className="flex flex-shrink-0 items-baseline justify-between gap-2 border-b border-border pb-2.5">
+              <div>
+                <div className="text-[15px] font-semibold text-foreground">Up next</div>
+                <div className="text-[12px] text-muted-foreground">
+                  {items.length === 1 ? '1 upcoming item for this chat' : `${items.length} upcoming items for this chat`}
+                </div>
+              </div>
+            </div>
+            {paused && (
+              <p role="status" className="pt-2 text-[12px] text-muted-foreground">
+                Paused. Send one now, and the rest follow.
+              </p>
+            )}
+            <div className="@container/queue min-h-0 flex-1 overflow-y-auto pt-1">
+              <ol className="divide-y divide-border">
+                {items.map((item) => item.kind === 'message' ? messageRow(item.message) : scheduleRow(item.schedule))}
+              </ol>
+            </div>
+          </SheetContent>
+        </Sheet>
+      </>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-3xl px-5">

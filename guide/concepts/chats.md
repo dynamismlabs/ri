@@ -59,6 +59,15 @@ Next to the conversation, a panel shows what the chat is working with:
 
 **Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
 
+## On your phone
+
+Phones have less room, so a chat keeps the conversation in focus with one top bar, one row of status pills and a compact message box:
+
+- **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
+- **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, Notes & tasks, Scratchpad and saved **Results** in a sheet.
+- **One row for status.** Git changes, running background work, **Up next**, active collaboration with other chats, PR suggestions and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Questions, permission prompts and send approvals still open right above the box so you never miss one.
+- **More room while typing.** While the keyboard is up, the status pills and the bottom bar step aside, so you can still read the conversation you're answering. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
+
 ## Knowing where it stands
 
 While a chat works, it writes you short notes as it goes: what it found and what it will do next. The notes stay in the conversation after the turn ends, and the steps between them fold into one line you can open. Click a file the chat read to look at it, beside the chat or large. Click a file it changed to see the change in **Files**.
@@ -141,7 +150,7 @@ Each time it goes, the message arrives marked with the schedule that sent it. Fo
 
 ### Up next
 
-Everything a chat is going to receive shows above the message box, in the order it goes. That's queued messages, messages you sent later, the Continue after a usage limit, and schedules that send into this chat, including the ones your agents set up to check back. The next two show, and the rest fold into one line that says how many more there are and when the next one goes.
+Everything a chat is going to receive shows above the message box, in the order it goes. That's queued messages, messages you sent later, the Continue after a usage limit, and schedules that send into this chat, including the ones your agents set up to check back. The next two show, and the rest fold into one line that says how many more there are and when the next one goes. On a phone, **Up next** collapses into a single pill above the message box and opens the full list in a sheet.
 
 On a repeat's row you can change how often it goes, pause it, open it in Schedules or delete it. A paused repeat leaves Up next, since it won't send anything. Resume it in Schedules.
 

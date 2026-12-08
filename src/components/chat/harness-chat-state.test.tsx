@@ -6,6 +6,7 @@ import { parseHTML } from 'linkedom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('@/hooks/use-session-stream', () => ({ useSessionStream: () => {} }));
+vi.mock('@/hooks/use-viewport-tier', () => ({ useViewportTier: () => 'desktop' }));
 
 const h = vi.hoisted(() => ({
   url: new URL('http://team.test/'), listeners: new Set<() => void>(), calls: [] as string[], pointer: 'X' as string | null, running: false, closeUnconfirmed: false,

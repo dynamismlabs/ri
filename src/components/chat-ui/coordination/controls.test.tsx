@@ -63,3 +63,26 @@ it.each([CoordinationControls, CoordinationSettings])('keeps an old pending appr
   expect(html).not.toContain('Incoming agent messages waiting');
   cache.clear();
 });
+
+it('separates inline approvals from the phone collaboration pill', () => {
+  const cache = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  cache.setQueryData(coordinationKey('chat'), {
+    unrestricted: false, policy: 'ask', source: 'chat', levels: [{ source: 'chat', value: 'ask' }],
+    scopes: { chat: 'chat', execution: null, agent: null, global: '1' }, heldAt: null,
+    active: { starting: false, chatIds: ['a', 'b', 'c'], assignmentsWaiting: 0 }, pending: 0,
+    approvals: [{ ...coordinationDeliveryExample('approval'), targetSessionId: null, targetAddress: 'agent:research', destinationName: 'Research', launchOptions: null }],
+  });
+  const approvalsHtml = renderToStaticMarkup(
+    <QueryClientProvider client={cache}><TipProvider><CoordinationControls sessionId="chat" presentation="approvals-only" /></TipProvider></QueryClientProvider>,
+  );
+  expect(approvalsHtml).toContain('aria-label="Pending coordination approvals"');
+  expect(approvalsHtml).not.toContain('Working with 3 chats');
+
+  const pillHtml = renderToStaticMarkup(
+    <QueryClientProvider client={cache}><TipProvider><CoordinationControls sessionId="chat" presentation="pill" /></TipProvider></QueryClientProvider>,
+  );
+  expect(pillHtml).toContain('aria-label="Chat collaboration: 3 chats"');
+  expect(pillHtml).toContain('>3 chats<');
+  expect(pillHtml).not.toContain('Pending coordination approvals');
+  cache.clear();
+});

@@ -24,6 +24,7 @@ import {
 import { useSessionStream } from '@/hooks/use-session-stream';
 import { useSessionReconcile } from '@/hooks/use-session-reconcile';
 import { useWorkspace } from '@/hooks/use-workspaces';
+import { useViewportTier } from '@/hooks/use-viewport-tier';
 import type { EffortLevel } from '@/db/types';
 import type { HarnessId } from '@/lib/harness/registry';
 import { preparedFolder } from '@/lib/executions/location';
@@ -196,6 +197,8 @@ export function ExecutionChatColumn({
   composerDisabledReason,
   notice,
   placeholder,
+  mobileShelfStart,
+  mobileShelfEnd,
   onSwitchProvider,
   switchingProvider,
 }: {
@@ -213,10 +216,15 @@ export function ExecutionChatColumn({
   notice?: ReactNode;
   /** The composer's placeholder, where the default doesn't fit the place. */
   placeholder?: string;
+  /** Phone status shelf items placed before Up next / collaboration pills. */
+  mobileShelfStart?: ReactNode;
+  /** Phone status shelf items placed after Up next / collaboration pills. */
+  mobileShelfEnd?: ReactNode;
   onSwitchProvider?: (next: ProviderChoice, draft?: EditorSnapshot | null) => void;
   switchingProvider?: boolean;
 }) {
   const { workspace, runtime, isRunning, reconciling, folder, isSettingUp } = chat;
+  const isPhone = useViewportTier() === 'phone';
   // Rendered once the chat's row has loaded.
   const session = chat.session!;
   const sendMessage = useSendMessage(session.id);
@@ -310,16 +318,30 @@ export function ExecutionChatColumn({
               cwd={workspace?.cwd ?? null}
             />
           )}
-          <BackgroundTasksBar
-            sessionId={session.id}
-            runtimeHasBackgroundTasks={runtime?.backgroundTasks}
-            runtimeBackgroundTaskIds={runtime?.backgroundTaskIds}
-          />
+          {!isPhone && (
+            <BackgroundTasksBar
+              sessionId={session.id}
+              runtimeHasBackgroundTasks={runtime?.backgroundTasks}
+              runtimeBackgroundTaskIds={runtime?.backgroundTaskIds}
+            />
+          )}
           <ExecutionComposer
             ref={composerRef}
             sessionId={session.id}
             autoFocus={autoFocus}
             placeholder={placeholder}
+            mobileShelfStart={isPhone ? (
+              <>
+                {mobileShelfStart}
+                <BackgroundTasksBar
+                  sessionId={session.id}
+                  runtimeHasBackgroundTasks={runtime?.backgroundTasks}
+                  runtimeBackgroundTaskIds={runtime?.backgroundTaskIds}
+                  presentation="pill"
+                />
+              </>
+            ) : undefined}
+            mobileShelfEnd={isPhone ? mobileShelfEnd : undefined}
             permissionMode={session.permissionMode}
             model={session.model}
             modelVariant={session.modelVariant}

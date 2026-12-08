@@ -16,6 +16,7 @@ vi.mock('@/components/executions/execution-transcript', async () => {
   } };
 });
 vi.mock('@/hooks/use-session-stream', () => ({ useSessionStream: () => {} }));
+vi.mock('@/hooks/use-viewport-tier', () => ({ useViewportTier: () => 'desktop' }));
 vi.mock('@/components/system/popover', () => import('@/test/fixtures/inline-popover'));
 
 const h = vi.hoisted(() => ({

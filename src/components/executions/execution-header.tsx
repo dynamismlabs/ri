@@ -51,6 +51,7 @@ import { LocationMenu, MoveActions } from './transfer/location-menu';
 import { Tip } from '@/components/ui/tip';
 import { CoordinationSettings } from '@/components/chat-ui/coordination/controls';
 import { ExecutionResultsShortcut } from '@/components/results/execution-results-shortcut';
+import { MobileChatSwitcher } from './mobile-chat-switcher';
 import { WorkbenchToggles } from './workbench/workbench-toggles';
 
 interface ExecutionHeaderProps {
@@ -75,6 +76,9 @@ interface ExecutionHeaderProps {
   onOpenTools?: () => void;
   /** A small status dot for the phone's Tools button (the app is running, failed…). */
   toolsBadgeClass?: string | null;
+  /** Phone chat switcher: starts a new chat on this execution's worktree. */
+  onNewChat?: () => void;
+  newChatPending?: boolean;
 }
 
 /**
@@ -96,7 +100,11 @@ export function ExecutionHeader({
   workbench,
   onOpenTools,
   toolsBadgeClass,
+  onNewChat,
+  newChatPending,
 }: ExecutionHeaderProps) {
+  const tier = useViewportTier();
+  const isPhone = tier === 'phone';
   const { openAgent } = useWorkNavigation();
   const prSuggestions = usePrSuggestions(session, !!workspace?.isGit);
   const prSuggestion = <PrSuggestion prs={prSuggestions.prs} onLink={prSuggestions.link} onDismiss={prSuggestions.dismiss} pending={prSuggestions.pending} error={prSuggestions.error} />;
@@ -121,7 +129,7 @@ export function ExecutionHeader({
 
   // The selected chat's status in words.
   const chatStatus = useChatStatus({ session, workspace, isRunning, hasBackgroundTasks });
-  const statusEl = <ChatStatusText status={chatStatus} />;
+  const statusEl = <ChatStatusText status={chatStatus} className={isPhone ? 'flex-shrink-0 text-[11px]' : undefined} />;
 
   const handleArchive = () => {
     void archive({
@@ -328,8 +336,8 @@ export function ExecutionHeader({
 
   return (
     <div className="flex-shrink-0 border-b border-border bg-background">
-      {/* ─── Phone header (under lg) ────────────────────────── */}
-      <div className="lg:hidden flex items-center gap-1 px-2 py-2">
+      {/* ─── Phone / tablet header (under lg) ────────────────────────── */}
+      <div className={cn('lg:hidden flex items-center gap-1 px-2', isPhone ? 'py-1.5 min-h-[52px]' : 'py-2')}>
         <IconButton
           onClick={onClose}
           label="Back"
@@ -341,36 +349,59 @@ export function ExecutionHeader({
         </IconButton>
 
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            {workspace?.emoji && <span className="text-base flex-shrink-0">{workspace.emoji}</span>}
-            {labelElement ?? (
-              <Tip label="Rename">
-                <InlineAction purpose="heading"
-                  type="button"
-                  onClick={rename.begin}
-                  className={cn("truncate text-left", "cursor-text", displayLabel
-    ? "" : "italic")}
-                >
-                  {displayLabel ?? 'Untitled'}
-                </InlineAction>
-              </Tip>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5 min-w-0 pl-0.5">
-            {session.startedBy && <StartedFromLink startedBy={session.startedBy} compact />}
-            {statusEl}
-            {liveBadge}
-            {locationChip}
-          </div>
+          {isPhone && session.executionId ? (
+            <>
+              <MobileChatSwitcher
+                sessionId={session.id}
+                executionId={session.executionId}
+                title={displayLabel}
+                agentName={workspace?.name}
+                meta={<>
+                  {session.startedBy && <StartedFromLink startedBy={session.startedBy} compact />}
+                  {statusEl}
+                  {liveBadge}
+                  {locationChip}
+                </>}
+                emoji={workspace?.emoji}
+                onNewChat={onNewChat}
+                newChatPending={newChatPending}
+                renameInput={labelElement}
+              />
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5 min-w-0">
+                {workspace?.emoji && <span className="text-base flex-shrink-0">{workspace.emoji}</span>}
+                {labelElement ?? (
+                  <Tip label="Rename">
+                    <InlineAction purpose="heading"
+                      type="button"
+                      onClick={rename.begin}
+                      className={cn("truncate text-left", "cursor-text", displayLabel
+        ? "" : "italic")}
+                    >
+                      {displayLabel ?? 'Untitled'}
+                    </InlineAction>
+                  </Tip>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 min-w-0 pl-0.5">
+                {session.startedBy && <StartedFromLink startedBy={session.startedBy} compact />}
+                {statusEl}
+                {liveBadge}
+                {locationChip}
+              </div>
+            </>
+          )}
         </div>
 
-        {session.executionId && <ExecutionResultsShortcut size="touch" executionId={session.executionId} />}
+        {!isPhone && session.executionId && <ExecutionResultsShortcut size="touch" executionId={session.executionId} />}
         {onOpenTools && (
           <Button
             type="button"
             onClick={onOpenTools}
             variant="secondary"
-            size="touch"
+            size={isPhone ? 'md' : 'touch'}
             className="relative flex flex-shrink-0 items-center gap-1.5"
           >
             Tools
@@ -447,9 +478,9 @@ export function ExecutionHeader({
           </div>
         )}
       </div>
-      <div className="lg:hidden flex justify-end px-3 empty:hidden">{prSuggestion}</div>
-      {/* What this workstream is working — one task or several. */}
-      {session.executionId && <ExecutionTaskChips executionId={session.executionId} />}
+      <div className="hidden md:flex lg:hidden justify-end px-3 empty:hidden">{prSuggestion}</div>
+      {/* What this workstream is working — one task or several. On phones this lives on the status pill shelf. */}
+      {session.executionId && <div className="hidden md:block empty:hidden"><ExecutionTaskChips executionId={session.executionId} /></div>}
     </div>
   );
 }
@@ -492,7 +523,7 @@ function LiveBadge({ branch }: { branch: string | null }) {
     <Tooltip>
       <TooltipTrigger asChild>
         <StatusBadge tone={"warning"}
-          className={cn("inline-flex items-center gap-1", "cursor-default")}
+          className={cn("inline-flex flex-shrink-0 items-center gap-1", "cursor-default")}
         >
           <Zap size={9} />
           Live

@@ -1,1 +1,4 @@
-.ri-phone-create { border-radius: 999px; }
+.ri-phone-create { position: relative; border-radius: 999px; }
+/* A 36px circle sits flush in the bar. The tap target reaches 44px past
+   its edge, the touch minimum, without making the bar taller. */
+.ri-phone-create::before { content: ""; position: absolute; inset: -4px; border-radius: 999px; }

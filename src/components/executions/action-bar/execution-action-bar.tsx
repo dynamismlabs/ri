@@ -424,6 +424,11 @@ const PR_SIGNAL_UI: Record<PrOpenSignal, { label: string; theme: ChipTheme; canM
   },
 };
 
+/** What GitHub reports for an open, in-sync PR, in the chip's words (the phone's git pill says the same). */
+export function prSignalLabel(signal: PrOpenSignal): string {
+  return PR_SIGNAL_UI[signal].label;
+}
+
 const THEME_BY_STATE: Record<Exclude<ActionState['kind'], 'prOpenInSync'>, ChipTheme | null> = {
   noWorktree: null,
   cleanNoBranch: null,
