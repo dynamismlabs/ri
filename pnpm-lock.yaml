@@ -190,8 +190,8 @@ importers:
   .:
     dependencies:
       '@agentex/agent':
-        specifier: ^0.0.56
-        version: 0.0.56(zod@3.25.76)
+        specifier: ^0.0.57
+        version: 0.0.57(zod@3.25.76)
       '@agentex/github':
         specifier: ^0.0.3
         version: 0.0.3
@@ -722,8 +722,8 @@ packages:
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
 
-  '@agentex/agent@0.0.56':
-    resolution: {integrity: sha512-7K+p48MkLMRwJ8IrrM9ZCLtFm6QaXoeJJPH7QBub0eH5S4TMxGJAC1aeCLchxzJ95x9eZjnlAdZAXeoZnz+Dmw==}
+  '@agentex/agent@0.0.57':
+    resolution: {integrity: sha512-Cjf1MxmgmbCGxTZpj9Iu+VrGI+FSvSJvyk5GKHF71PiCD6sjKWiZhzezEmoLOSWy15MpEN2Rs8CnyUFvA3NbjA==}
     engines: {node: '>=20.19.0'}
 
   '@agentex/github@0.0.3':
@@ -9592,7 +9592,7 @@ snapshots:
     dependencies:
       zod: 3.25.76
 
-  '@agentex/agent@0.0.56(zod@3.25.76)':
+  '@agentex/agent@0.0.57(zod@3.25.76)':
     dependencies:
       '@agentclientprotocol/sdk': 1.8.0(zod@3.25.76)
     transitivePeerDependencies:
