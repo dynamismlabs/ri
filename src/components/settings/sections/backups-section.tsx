@@ -333,7 +333,7 @@ function PlaceKeep({ place, overview, onSaved }: {
     <div className="flex items-center gap-2 pt-1">
       <label htmlFor={`${id}-keep`} className="text-xs text-muted-foreground">Keeps</label>
       <Select value={place.ownKeep ? String(place.keep) : SAME} onValueChange={(value) => void change(value)} disabled={busy}>
-        <SelectField id={`${id}-keep`} size="sm" className="w-fit" aria-label={`How many backups ${place.label} keeps`}>
+        <SelectField id={`${id}-keep`} className="w-fit" aria-label={`How many backups ${place.label} keeps`}>
           <SelectValue />
         </SelectField>
         <SelectContent>
