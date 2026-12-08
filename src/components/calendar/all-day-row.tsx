@@ -8,10 +8,9 @@ import { Button } from '@/components/system/button';
  */
 
 import { useState } from 'react';
-import { cn } from '@/lib/utils';
 import type { CalendarEvent } from '@/lib/calendar/types';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
-import { stripeStyle } from './event-color';
+import { eventColorStyle } from './event-color';
 import { EventPopoverContent } from './event-popover';
 
 const VISIBLE = 3;
@@ -29,14 +28,13 @@ export function AllDayRow({ events }: { events: CalendarEvent[] }) {
         <Popover key={e.id}>
           <PopoverTrigger asChild>
             <button
+              data-slot="calendar-event"
+              data-counted={e.countsAsBusy ? undefined : 'false'}
               type="button"
-              className={cn(
-                'px-1.5 py-0.5 rounded bg-muted text-[10px] text-muted-foreground truncate max-w-[160px]',
-                'hover:text-foreground transition-colors',
-              )}
-              style={stripeStyle(e.color, 2)}
+              className="flex h-5 max-w-[200px] min-w-0 items-center px-1.5 text-left text-[11px] font-medium transition-colors"
+              style={eventColorStyle(e.color)}
             >
-              {e.title}
+              <span className="truncate">{e.title}</span>
             </button>
           </PopoverTrigger>
           <PopoverContent padding="none" side="bottom" align="start" className="w-auto">

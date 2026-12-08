@@ -1,5 +1,4 @@
 "use client";
-import { StatusBadge } from '@/components/system/status-badge';
 
 import { Button } from '@/components/system/button';
 /**
@@ -14,7 +13,7 @@ import { formatMinutes, minutesToLabel } from '@/lib/deck/calendar';
 import { eventWindowOnDate } from '@/lib/calendar/layout';
 import type { CalendarEvent, CalendarRangeResult } from '@/lib/calendar/types';
 import { DayShapeStrip } from './day-shape-strip';
-import { stripeStyle } from './event-color';
+import { eventColorStyle } from './event-color';
 
 interface AgendaRow {
   key: string;
@@ -69,13 +68,15 @@ export function HudDayPeek({
         {day && day.allDay.length > 0 && (
           <div className="flex flex-wrap gap-1 px-3 py-1.5">
             {day.allDay.map((e: CalendarEvent) => (
-              <StatusBadge
+              <span
                 key={e.id}
-                className="truncate max-w-36"
-                style={stripeStyle(e.color, 2)}
+                data-slot="calendar-event"
+                data-counted={e.countsAsBusy ? undefined : 'false'}
+                className="flex h-5 max-w-36 min-w-0 items-center px-1.5 text-[11px] font-medium"
+                style={eventColorStyle(e.color)}
               >
-                {e.title}
-              </StatusBadge>
+                <span className="truncate">{e.title}</span>
+              </span>
             ))}
           </div>
         )}

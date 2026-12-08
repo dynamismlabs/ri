@@ -157,6 +157,60 @@ describe('packColumns', () => {
     expect(packed.overflow[0].events.map((e) => e.id).sort()).toEqual(['c', 'd']);
   });
 
+  it('an event spreads across the columns free for its whole time', () => {
+    // a holds column 0 all morning; b and c are short; d starts after both
+    // ended, so it takes column 1 and spreads over the free column 2.
+    const packed = packColumns(
+      [
+        ev('a', `${DATE}T09:00:00`, `${DATE}T12:00:00`),
+        ev('b', `${DATE}T09:00:00`, `${DATE}T09:30:00`),
+        ev('c', `${DATE}T09:00:00`, `${DATE}T09:15:00`),
+        ev('d', `${DATE}T10:00:00`, `${DATE}T11:00:00`),
+      ],
+      DATE,
+    );
+    expect(packed.placed.map((p) => [p.event.id, p.column, p.columns, p.span])).toEqual([
+      ['a', 0, 3, 1],
+      ['b', 1, 3, 1],
+      ['c', 2, 3, 1],
+      ['d', 1, 3, 2],
+    ]);
+  });
+
+  it('a long block after a brief crowd spreads over the columns the crowd left', () => {
+    // Two 15-minute meetings beside a half-hour one make the cluster three
+    // wide. The block that starts as they end takes column 1 and, with
+    // column 2 free for all of its time, spreads over it too.
+    const packed = packColumns(
+      [
+        ev('a', `${DATE}T09:00:00`, `${DATE}T09:15:00`),
+        ev('b', `${DATE}T09:00:00`, `${DATE}T09:15:00`),
+        ev('half', `${DATE}T09:00:00`, `${DATE}T09:30:00`),
+        ev('block', `${DATE}T09:15:00`, `${DATE}T12:00:00`),
+      ],
+      DATE,
+    );
+    expect(packed.placed.find((p) => p.event.id === 'block')).toMatchObject({ column: 1, columns: 3, span: 2 });
+    expect(packed.placed.find((p) => p.event.id === 'half')).toMatchObject({ column: 0, span: 1 });
+  });
+
+  it('never spreads into the column the +N chip holds', () => {
+    const packed = packColumns(
+      [
+        ev('a', `${DATE}T09:00:00`, `${DATE}T10:00:00`),
+        ev('b', `${DATE}T09:00:00`, `${DATE}T10:00:00`),
+        ev('c', `${DATE}T09:00:00`, `${DATE}T10:00:00`),
+        ev('d', `${DATE}T09:15:00`, `${DATE}T10:00:00`),
+      ],
+      DATE,
+    );
+    // c and d fold into the chip, which keeps column 2 from 9:00 to 10:00.
+    expect(packed.placed.map((p) => [p.event.id, p.column, p.span])).toEqual([
+      ['a', 0, 1],
+      ['b', 1, 1],
+    ]);
+  });
+
   it('a later separate cluster resets column packing', () => {
     const packed = packColumns(
       [

@@ -255,7 +255,6 @@ function CalendarBody({ initialView, initialDate }: { initialView: CalendarView;
   ];
 
   const step = (dir: -1 | 1) => setAnchor((a) => addDaysLocal(a, dir * (view === 'day' ? 1 : 7)));
-  const showingToday = view === 'day' ? anchor === today : monday === mondayOf(today);
 
   const openDay = (date: string) => {
     setAnchor(date);
@@ -319,7 +318,6 @@ function CalendarBody({ initialView, initialDate }: { initialView: CalendarView;
                 <Button
                   type="button"
                   onClick={() => setAnchor(today)}
-                  disabled={showingToday}
                   variant="secondary"
                   size="sm"
                 >
@@ -336,7 +334,7 @@ function CalendarBody({ initialView, initialDate }: { initialView: CalendarView;
                 </IconButton>
               </div>
 
-              <span data-slot="calendar-date" className="truncate text-sm font-medium text-foreground">
+              <span data-slot="calendar-date" className="truncate text-[15px] font-semibold text-foreground">
                 {view === "day" ? formatDayLabel(anchor) : formatWeekLabel(monday)}
               </span>
             </>

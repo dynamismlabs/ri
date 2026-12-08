@@ -83,6 +83,8 @@ export interface PlacedEvent {
   column: number;
   /** Total rendered columns in the cluster (≤ MAX_EVENT_COLUMNS). */
   columns: number;
+  /** Columns it fills from its own: 1, or more when the ones to its right are free for its whole time. */
+  span: number;
 }
 
 export interface OverflowGroup {
@@ -96,18 +98,33 @@ export interface PackedDay {
   overflow: OverflowGroup[];
 }
 
+/** One item as `packWindows` places it. */
+export interface PlacedWindow<T> {
+  item: T;
+  startMinute: number;
+  endMinute: number;
+  column: number;
+  columns: number;
+  span: number;
+}
+
 /**
  * Greedy interval packing: sort by start, place each item in the first
  * column free at its start. Clusters (connected overlap components) wider
  * than `maxColumns` collapse their extra items into one overflow group
  * (rendered as a "+N" chip in the last column). Generic over the item, so
  * any timed thing can pack the same way.
+ *
+ * Each item then spreads right across the columns nobody else uses during
+ * its time (`span`), the way Google Calendar and Notion Calendar draw a
+ * week. Without it a three-hour meeting stays a third wide for its whole
+ * length because a fifteen-minute one once sat two columns over.
  */
 export function packWindows<T>(
   entries: ReadonlyArray<{ item: T; window: MinuteWindow }>,
   maxColumns = MAX_EVENT_COLUMNS,
 ): {
-  placed: Array<{ item: T; startMinute: number; endMinute: number; column: number; columns: number }>;
+  placed: Array<PlacedWindow<T>>;
   overflow: Array<{ startMinute: number; endMinute: number; items: T[] }>;
 } {
   const windows = [...entries].sort(
@@ -146,7 +163,7 @@ export function packWindows<T>(
     working.push({ item, window, column, cluster: clusterId });
   }
 
-  const placed: Array<{ item: T; startMinute: number; endMinute: number; column: number; columns: number }> = [];
+  const placed: Array<PlacedWindow<T>> = [];
   const overflow: Array<{ startMinute: number; endMinute: number; items: T[] }> = [];
   const byCluster = new Map<number, Working[]>();
   for (const w of working) {
@@ -157,23 +174,32 @@ export function packWindows<T>(
 
   for (const members of byCluster.values()) {
     const totalColumns = Math.max(...members.map((m) => m.column)) + 1;
-    if (totalColumns <= maxColumns) {
-      for (const m of members) {
-        placed.push({ item: m.item, startMinute: m.window.startMinute, endMinute: m.window.endMinute, column: m.column, columns: totalColumns });
-      }
-      continue;
+    const columns = Math.min(totalColumns, maxColumns);
+    // Overflowing cluster: all but the last column render, the rest collapse
+    // into one "+N" chip, which then holds the last column for its window.
+    const fits = totalColumns <= maxColumns;
+    const visible = fits ? members : members.filter((m) => m.column < maxColumns - 1);
+    const hidden = fits ? [] : members.filter((m) => m.column >= maxColumns - 1);
+    const occupants = visible.map((m) => ({ column: m.column, ...m.window }));
+    if (hidden.length > 0) {
+      const group = {
+        startMinute: Math.min(...hidden.map((m) => m.window.startMinute)),
+        endMinute: Math.max(...hidden.map((m) => m.window.endMinute)),
+      };
+      overflow.push({ ...group, items: hidden.map((m) => m.item) });
+      occupants.push({ column: maxColumns - 1, ...group });
     }
-    // Overflowing cluster: all but the last column render, the rest collapse.
-    const visible = members.filter((m) => m.column < maxColumns - 1);
-    const hidden = members.filter((m) => m.column >= maxColumns - 1);
     for (const m of visible) {
-      placed.push({ item: m.item, startMinute: m.window.startMinute, endMinute: m.window.endMinute, column: m.column, columns: maxColumns });
+      let span = 1;
+      for (let c = m.column + 1; c < columns; c++) {
+        const taken = occupants.some(
+          (o) => o.column === c && o.startMinute < m.window.endMinute && m.window.startMinute < o.endMinute,
+        );
+        if (taken) break;
+        span += 1;
+      }
+      placed.push({ item: m.item, startMinute: m.window.startMinute, endMinute: m.window.endMinute, column: m.column, columns, span });
     }
-    overflow.push({
-      startMinute: Math.min(...hidden.map((m) => m.window.startMinute)),
-      endMinute: Math.max(...hidden.map((m) => m.window.endMinute)),
-      items: hidden.map((m) => m.item),
-    });
   }
 
   placed.sort((a, b) => a.startMinute - b.startMinute || a.column - b.column);
@@ -191,6 +217,26 @@ export function packColumns(events: CalendarEvent[], date: string): PackedDay {
     placed: placed.map(({ item, ...rest }) => ({ event: item, ...rest })),
     overflow: overflow.map(({ items, ...rest }) => ({ events: items, ...rest })),
   };
+}
+
+// ─── Event cards ────────────────────────────────────────────────
+
+/** A card's title line and time line (12px and 11px type). */
+const TITLE_LINE_PX = 15;
+const TIME_LINE_PX = 14;
+/** Its outline and padding, top and bottom, and the gap below it. */
+const CARD_CHROME_PX = 10;
+
+/**
+ * How many lines of title a meeting's card holds above its time line on an
+ * hour grid, from its length and the grid's hour height (`--hour-h`, in rem).
+ * 0 when two lines don't fit: the title and start time then share one. A
+ * line clamp needs a count, so this is the one place the cards meet pixels.
+ */
+export function eventTitleLines(minutes: number, hourRem: number, remPx = 16): number {
+  const inner = (minutes / 60) * hourRem * remPx - CARD_CHROME_PX;
+  if (inner < TITLE_LINE_PX + TIME_LINE_PX) return 0;
+  return Math.max(1, Math.floor((inner - TIME_LINE_PX) / TITLE_LINE_PX));
 }
 
 /** A span of instants as a minute window on a local date, clamped to the day. */

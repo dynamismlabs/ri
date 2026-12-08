@@ -98,7 +98,7 @@ import {IconButton} from '@/components/system/icon-button';
           <div data-case="tail" className="flex w-72 flex-col items-start gap-3">
             <Card as="button" data-tail-focus className="w-full" shadow>A saved reference<br/>With a description</Card>
             <button data-tail-focus data-slot="image-picker" aria-label="Choose image" className="size-16 rounded-xl border-2 border-dashed border-border">Image</button>
-            <button data-tail-focus data-slot="calendar-event" className="w-full rounded-md border bg-muted p-2 text-left" style={{boxShadow:'inset 3px 0 0 rgb(30, 120, 200)'}}>Design review</button>
+            <button data-tail-focus data-slot="calendar-event" className="w-full p-2 text-left" style={{'--event-color':'rgb(30, 120, 200)'} as React.CSSProperties}>Design review</button>
             <MenuAction data-tail-focus density="compact" separator className="w-full">Do not repeat</MenuAction>
             <button data-tail-focus data-slot="completion-control" aria-label="Complete task" className="size-4 rounded-full border border-border" />
             <Field data-tail-focus data-case="invalid-field" aria-invalid="true" aria-label="Invalid value" />
@@ -478,15 +478,16 @@ for (const theme of ['light', 'dark'] as const) {
         await control.focus();
         const state = await control.evaluate(el => {
           const s = getComputedStyle(el);
-          return { slot: el.getAttribute('data-slot'), radius: s.borderRadius, outline: s.outlineStyle, width: s.outlineWidth, shadow: s.boxShadow };
+          return { slot: el.getAttribute('data-slot'), radius: s.borderRadius, outline: s.outlineStyle, width: s.outlineWidth, shadow: s.boxShadow, bar: `${s.borderLeftWidth} ${s.borderLeftColor}`, fill: s.backgroundColor };
         });
         expect(state.outline, state.slot!).toBe('solid');
         expect(state.width, state.slot!).toBe('2px');
         if (state.slot === 'card' || state.slot === 'image-picker') expect(state.radius).toBe('14px');
         if (state.slot === 'calendar-event') {
-          expect(state.radius).toBe('8px');
-          expect(state.shadow).toContain('inset');
-          expect(state.shadow).toContain('30, 120, 200');
+          // Small corners, a straight bar in the event's color, and a tint of it as the fill.
+          expect(state.radius).toBe('4px');
+          expect(state.bar).toBe('3px rgb(30, 120, 200)');
+          expect(state.fill).not.toBe('rgba(0, 0, 0, 0)');
         }
         if (state.slot === 'field-control') expect(state.shadow).toBe('none');
         if (state.slot === 'completion-control') expect(parseFloat(state.radius)).toBeGreaterThan(100);

@@ -240,8 +240,8 @@ export const uiSystemAllowlist = [
     "reason": "Calendar date, event or proportional time target retains its geometry."
   },
   {
-    "id": "day-view-EventCard-button-19",
-    "file": "src/components/calendar/day-view.tsx",
+    "id": "event-card-EventCard-button",
+    "file": "src/components/calendar/event-card.tsx",
     "owner": "EventCard",
     "elements": [
       "button"
@@ -251,7 +251,21 @@ export const uiSystemAllowlist = [
     },
     "maxMatches": 1,
     "category": "visualization",
-    "reason": "Calendar date, event or proportional time target retains its geometry."
+    "reason": "A meeting on an hour grid keeps its proportional time geometry and calendar color."
+  },
+  {
+    "id": "event-card-DeadlineChip-button",
+    "file": "src/components/calendar/event-card.tsx",
+    "owner": "DeadlineChip",
+    "elements": [
+      "button"
+    ],
+    "attributes": {
+      "data-slot": "calendar-event"
+    },
+    "maxMatches": 1,
+    "category": "visualization",
+    "reason": "A deadline in a calendar day's header shares the calendar items' shape."
   },
   {
     "id": "week-grid-WeekGrid-button-20",
@@ -261,20 +275,6 @@ export const uiSystemAllowlist = [
       "button"
     ],
     "maxMatches": 2,
-    "category": "visualization",
-    "reason": "Calendar date, event or proportional time target retains its geometry."
-  },
-  {
-    "id": "week-grid-GridEvent-button-21",
-    "file": "src/components/calendar/week-grid.tsx",
-    "owner": "GridEvent",
-    "elements": [
-      "button"
-    ],
-    "attributes": {
-      "data-slot": "calendar-event"
-    },
-    "maxMatches": 1,
     "category": "visualization",
     "reason": "Calendar date, event or proportional time target retains its geometry."
   },

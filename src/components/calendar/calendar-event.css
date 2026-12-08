@@ -1,6 +1,59 @@
-html:root [data-slot="calendar-event"] { border-color: transparent; border-radius: 8px; background-color: var(--raised); }
-html:root [data-slot="calendar-event"]:hover { background-color: var(--selected); }
+/* Now, wherever the calendar marks it: the today badge, the now line and its
+   time in the gutter. One red in both themes, the color calendars use for now. */
+:root { --calendar-now: oklch(0.6 0.2 27); }
+
+/* A calendar item (docs/calendar-view-spec.md, "Calendars and colors"): a
+   tint of its color with a fine outline in it, a bar down the left edge, and
+   its words in a deep shade of the same hue. Small corners keep the bar a
+   straight line. --event-color comes from eventColorStyle, gray without one.
+   Fills mix in oklab, as theme.css explains. */
+html:root [data-slot="calendar-event"] {
+  --event: var(--event-color, var(--t4));
+  --event-fill: color-mix(in oklab, var(--event) 15%, var(--pane));
+  --event-fill-hover: color-mix(in oklab, var(--event) 23%, var(--pane));
+  --event-line: color-mix(in oklab, var(--event) 32%, var(--pane));
+  --event-ink: color-mix(in oklab, var(--event) 42%, var(--t1));
+  border: 1px solid var(--event-line);
+  border-left: 3px solid var(--event);
+  border-radius: 4px;
+  background-color: var(--event-fill);
+  color: var(--event-ink);
+}
+html:root.dark [data-slot="calendar-event"] {
+  --event-fill: color-mix(in oklab, var(--event) 24%, var(--pane));
+  --event-fill-hover: color-mix(in oklab, var(--event) 32%, var(--pane));
+  --event-line: color-mix(in oklab, var(--event) 40%, var(--pane));
+  --event-ink: color-mix(in oklab, var(--event) 22%, var(--t1));
+}
+
+/* On a calendar that doesn't take your time (a colleague's, a holiday feed):
+   the same card, faint, and still readable. */
+html:root [data-slot="calendar-event"][data-counted="false"] {
+  --event-fill: color-mix(in oklab, var(--event) 6%, var(--pane));
+  --event-fill-hover: color-mix(in oklab, var(--event) 12%, var(--pane));
+  --event-line: color-mix(in oklab, var(--event) 18%, var(--pane));
+  --event-ink: var(--t3);
+  border-left-color: color-mix(in oklab, var(--event) 55%, var(--pane));
+}
+html:root.dark [data-slot="calendar-event"][data-counted="false"] {
+  --event-fill: color-mix(in oklab, var(--event) 10%, var(--pane));
+  --event-fill-hover: color-mix(in oklab, var(--event) 16%, var(--pane));
+  --event-line: color-mix(in oklab, var(--event) 22%, var(--pane));
+}
+
+/* A task due that day: the same shape in the warning colors. */
+html:root [data-slot="calendar-event"][data-kind="deadline"] {
+  --event: var(--attention);
+  --event-fill: var(--attention-fill);
+  --event-fill-hover: color-mix(in oklab, var(--attention) 18%, var(--pane));
+  --event-line: color-mix(in oklab, var(--attention) 28%, var(--pane));
+  --event-ink: var(--attention);
+}
+
+html:root :is(button, a)[data-slot="calendar-event"]:hover { background-color: var(--event-fill-hover); }
 html:root [data-slot="calendar-event"]:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-html:root [data-native-action="ri-calendar-overflow"] { border-color: transparent; border-radius: var(--control-radius); box-shadow: none; font-weight: 500; letter-spacing: normal; background-color: var(--track); }
+
+/* "+N": the meetings a crowded hour folds away, in the cards' shape. */
+html:root [data-native-action="ri-calendar-overflow"] { border-color: transparent; border-radius: 4px; box-shadow: none; font-weight: 500; letter-spacing: normal; background-color: var(--track); }
 html:root [data-native-action="ri-calendar-overflow"]:hover:not(:disabled) { background-color: var(--selected); }
 html:root [data-native-action="ri-calendar-overflow"]:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

@@ -9,13 +9,14 @@ import { Button } from '@/components/system/button';
  * details, as everywhere else.
  */
 
-import { Flag, MapPin, Video } from 'lucide-react';
+import { MapPin, Video } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
 import { eventWindowOnDate } from '@/lib/calendar/layout';
 import type { CalendarDay, CalendarEvent } from '@/lib/calendar/types';
 import { formatMinutes, minutesToLabel } from '@/lib/deck/calendar';
 import { cn } from '@/lib/utils';
-import { stripeStyle } from './event-color';
+import { eventColorStyle } from './event-color';
+import { DeadlineChip } from './event-card';
 import { EventPopoverContent } from './event-popover';
 import type { DeadlineMarker } from './week-view';
 
@@ -69,11 +70,12 @@ export function DayList({
               <Popover key={e.id}>
                 <PopoverTrigger asChild>
                   <button data-slot="calendar-event"
+                    data-counted={e.countsAsBusy ? undefined : 'false'}
                     type="button"
-                    className="max-w-64 truncate rounded bg-muted px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-                    style={stripeStyle(e.color, 2)}
+                    className="flex h-5 max-w-64 min-w-0 items-center px-1.5 text-left text-[11px] font-medium transition-colors"
+                    style={eventColorStyle(e.color)}
                   >
-                    {e.title}
+                    <span className="truncate">{e.title}</span>
                   </button>
                 </PopoverTrigger>
                 <PopoverContent padding="none" side="bottom" align="start" className="w-auto">
@@ -82,18 +84,7 @@ export function DayList({
               </Popover>
             ))}
             {deadlines.map((d) => (
-              <Button
-                key={d.taskId}
-                type="button"
-                onClick={() => onOpenTask(d.taskId)}
-                variant="secondary"
-                size="sm"
-                tone="warning"
-                className="flex max-w-64 items-center gap-1"
-              >
-                <Flag size={10} className="shrink-0" />
-                <span className="truncate">{d.title}</span>
-              </Button>
+              <DeadlineChip key={d.taskId} title={d.title} onOpen={() => onOpenTask(d.taskId)} className="max-w-64" />
             ))}
           </div>
         )}
@@ -114,9 +105,9 @@ export function DayList({
                   <span>{formatMinutes(row.minutes)} free</span>
                 </li>
               ) : (
-                <li key="now" className="flex items-center gap-3 py-0.5 text-[11px] font-medium text-primary" aria-label="Now">
+                <li key="now" className="flex items-center gap-3 py-0.5 text-[11px] font-medium text-[var(--calendar-now)]" aria-label="Now">
                   <span className="w-28 shrink-0 tabular-nums">{minutesToLabel(row.at)}</span>
-                  <span className="h-px flex-1 bg-primary" aria-hidden />
+                  <span className="h-px flex-1 bg-[var(--calendar-now)]" aria-hidden />
                   <span>Now</span>
                 </li>
               ),
@@ -131,24 +122,22 @@ export function DayList({
 function EventRow({ event, start, end }: { event: CalendarEvent; start: number; end: number }) {
   const declined = event.rsvp === 'declined';
   return (
-    <div className={cn('flex items-stretch gap-3', !event.countsAsBusy && 'opacity-50')}>
+    <div className="flex items-stretch gap-3">
       <div className="w-28 shrink-0 pt-1.5 text-[11px] tabular-nums leading-tight">
-        <p className="text-foreground">{minutesToLabel(start)}</p>
+        <p className={event.countsAsBusy ? 'text-foreground' : 'text-muted-foreground'}>{minutesToLabel(start)}</p>
         <p className="text-muted-foreground">to {minutesToLabel(end)}</p>
       </div>
       <Popover>
         <PopoverTrigger asChild>
           <button data-slot="calendar-event"
+            data-counted={event.countsAsBusy ? undefined : 'false'}
             type="button"
-            className={cn(
-              'flex min-w-0 flex-1 items-center gap-3 rounded-md border border-border bg-muted py-1.5 pr-2 text-left transition-colors hover:border-muted-foreground/40',
-              event.color ? 'pl-3.5' : 'pl-2.5',
-            )}
-            style={stripeStyle(event.color)}
+            className="flex min-w-0 flex-1 items-center gap-3 py-1.5 pr-2 pl-2.5 text-left transition-colors"
+            style={eventColorStyle(event.color)}
           >
             <span className="min-w-0 flex-1">
-              <span className={cn('block truncate text-sm font-medium text-foreground', declined && 'line-through')}>{event.title}</span>
-              <span className="flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
+              <span className={cn('block truncate text-sm font-medium', declined && 'line-through')}>{event.title}</span>
+              <span className="flex min-w-0 items-center gap-2 text-[11px] opacity-75">
                 {event.calendar && <span className="truncate">{event.calendar.name}</span>}
                 {event.location && (
                   <span className="flex min-w-0 items-center gap-1">

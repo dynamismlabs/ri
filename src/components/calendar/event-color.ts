@@ -1,12 +1,13 @@
 import type { CSSProperties } from 'react';
 
 /**
- * A meeting's color as a stripe down its left edge (docs/calendar-view-spec.md,
- * "Calendars and colors"): its calendar's color, or its own. The card itself
- * stays neutral, so meetings never read as an agent's work, which owns the
- * filled colors in the same view. An inset shadow, so it follows the card's
- * corners and moves nothing.
+ * A calendar item's color (docs/calendar-view-spec.md, "Calendars and
+ * colors"), its own or its calendar's, handed to calendar-event.css as
+ * `--event-color`. The stylesheet draws the item from it: a tint of the color
+ * as the fill, a fine outline and a bar down the left edge in it, and the
+ * words in a deep shade of the same hue (a pale one in dark mode). Without a
+ * color the item is a quiet gray.
  */
-export function stripeStyle(color: string | null | undefined, width = 3): CSSProperties | undefined {
-  return color ? { boxShadow: `inset ${width}px 0 0 ${color}` } : undefined;
+export function eventColorStyle(color: string | null | undefined): CSSProperties | undefined {
+  return color ? ({ '--event-color': color } as CSSProperties) : undefined;
 }
