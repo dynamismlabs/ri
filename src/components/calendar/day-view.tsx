@@ -3,9 +3,10 @@ import { MenuAction } from '@/components/system/menu-action';
 
 /**
  * The hour-axis day view — the calendar rendered purely as a calendar.
- * Commitments render solid (packed into up to three columns when they
- * overlap, "+N" chip past that), declined/free events render dimmed with a
- * strikethrough. The deck never appears here: it's a ranked stack, not a
+ * Commitments render solid: side by side in up to three columns when they
+ * start together ("+N" chip past that), drawn over a longer one when they
+ * start below its words. Declined ones are struck through, and ones on a
+ * calendar that doesn't take your time are faint. The deck never appears here: it's a ranked stack, not a
  * schedule (see the retrenchment note in docs/calendar-view-spec.md).
  *
  * Geometry: a two-track CSS grid (rem gutter + fluid day column); every
@@ -65,7 +66,7 @@ export function DayView({ date, day, workday, isToday, work }: DayViewProps) {
   // The full day, always — workday bounds size the DECK, not the calendar.
   const bounds = FULL_DAY_BOUNDS;
   const packed = useMemo(
-    () => (day ? packColumns(day.events, date) : { placed: [], overflow: [] }),
+    () => (day ? packColumns(day.events, date, HOUR_REM) : { placed: [], overflow: [] }),
     [day, date],
   );
   const hours = useMemo(() => hourMarks(bounds), [bounds]);

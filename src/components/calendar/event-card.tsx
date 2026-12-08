@@ -16,13 +16,18 @@ import { Tip } from '@/components/ui/tip';
 import { eventColorStyle } from './event-color';
 import { EventPopoverContent } from './event-popover';
 
+/** How far a meeting drawn over another sits in from its left edge: enough to show the bar and a little of the card beneath. */
+const NEST_INDENT_PX = 10;
+
 /**
  * A meeting on an hour grid (week and Day). Its title sits at the top edge,
  * where it starts, and wraps over as many lines as its height holds, with
  * its time below. Too short for that, the start time follows the title on
  * one line. Overlapping meetings share the width (`column`, `columns`), and a
- * meeting spreads over the columns free for its whole time (`span`). A small
- * gap keeps neighbors and back-to-back meetings apart.
+ * meeting spreads over the columns free for its whole time (`span`). One that
+ * starts below another's words is drawn over it a step in (`depth`), with a
+ * ring in the pane's color so the two edges stay apart. A small gap keeps
+ * neighbors and back-to-back meetings apart.
  */
 export function EventCard({
   placed,
@@ -36,9 +41,12 @@ export function EventCard({
   hourRem: number;
   side?: 'left' | 'right';
 }) {
-  const { event, column, columns, span } = placed;
+  const { event, column, columns, span, depth } = placed;
+  const indent = depth * NEST_INDENT_PX;
   const { topPct, heightPct } = windowPct(placed, bounds);
-  const lines = eventTitleLines(placed.endMinute - placed.startMinute, hourRem);
+  // Covered lower down, its words keep to the part above the card on top.
+  const shown = (placed.coveredFrom ?? placed.endMinute) - placed.startMinute;
+  const lines = eventTitleLines(shown, hourRem, { covered: placed.coveredFrom !== null });
   const declined = event.rsvp === 'declined';
   return (
     <Popover>
@@ -46,6 +54,7 @@ export function EventCard({
         <button
           data-slot="calendar-event"
           data-counted={event.countsAsBusy ? undefined : 'false'}
+          data-placed=""
           type="button"
           className={cn(
             'absolute z-10 flex min-h-4 flex-col overflow-hidden px-1.5 text-left transition-colors',
@@ -55,8 +64,8 @@ export function EventCard({
           style={{
             top: `${topPct}%`,
             height: `calc(${heightPct}% - 2px)`,
-            left: `${(column / columns) * 100}%`,
-            width: `calc(${(span / columns) * 100}% - 3px)`,
+            left: `calc(${(column / columns) * 100}% + ${indent}px)`,
+            width: `calc(${(span / columns) * 100}% - ${indent + 3}px)`,
             ...eventColorStyle(event.color),
           }}
         >

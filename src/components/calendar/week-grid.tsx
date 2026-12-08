@@ -70,7 +70,7 @@ export function WeekGrid({ days, workday, today, deadlinesByDate, onSelectDay, o
   // The full day, always — workday bounds size the DECK, not the calendar.
   const bounds = FULL_DAY_BOUNDS;
   const packed = useMemo(
-    () => days.map((day) => ({ day, packed: packColumns(day.events, day.date) })),
+    () => days.map((day) => ({ day, packed: packColumns(day.events, day.date, HOUR_REM) })),
     [days],
   );
   const hours = useMemo(() => hourMarks(bounds), [bounds]);

@@ -74,11 +74,18 @@ async function card(page: Page, title: string, nth = 0) {
     const first = node.firstElementChild!.getBoundingClientRect();
     const area = node.parentElement!.getBoundingClientRect();
     const s = getComputedStyle(node);
+    const hit = (x: number, y: number) => document.elementFromPoint(x, y)?.closest('[data-slot="calendar-event"]') === node;
     return {
       text: (node as HTMLElement).innerText.replace(/\s+/g, ' ').trim(),
       titleOffset: first.top - box.top,
       height: box.height,
+      left: Math.round(box.left),
+      width: box.width,
       widthShare: box.width / area.width,
+      onTop: hit(box.left + box.width / 2, box.top + Math.min(box.height / 2, 20)),
+      titleOnTop: hit(first.left + 4, first.top + 6),
+      top: box.top,
+      wordsBottom: node.lastElementChild!.getBoundingClientRect().bottom,
       radius: s.borderRadius,
       bar: `${s.borderLeftWidth} ${s.borderLeftColor}`,
       fill: s.backgroundColor,
@@ -109,11 +116,28 @@ for (const theme of ['light', 'dark'] as const) {
       expect(blog.bar).toBe('3px rgb(124, 179, 66)');
       expect(blog.fill).not.toBe('rgba(0, 0, 0, 0)');
 
-      // The crowded morning: a 15-minute meeting two columns over no longer
-      // keeps the later meetings a third wide.
-      expect((await card(page, 'Blocked')).widthShare).toBeLessThan(0.34);
-      expect((await card(page, 'InsiderFinance sync')).widthShare).toBeGreaterThan(0.6);
-      expect((await card(page, 'Return work emails')).widthShare).toBeGreaterThan(0.6);
+      // The crowded morning: Blocked shares its start with two meetings, so
+      // it stays a third wide. The meetings that start inside it are drawn
+      // over it, a step in, across the whole day, and on top.
+      const blocked = await card(page, 'Blocked');
+      expect(blocked.widthShare).toBeLessThan(0.34);
+      for (const title of ['InsiderFinance sync', 'Return work emails']) {
+        const inside = await card(page, title);
+        expect(inside.widthShare).toBeGreaterThan(0.9);
+        expect(inside.left - blocked.left).toBe(10);
+        expect(inside.onTop).toBe(true);
+      }
+      // A block's title stays in view above what's drawn over it.
+      expect(blocked.titleOnTop).toBe(true);
+      const tuesday = await card(page, 'No Meetings', 0);
+      expect(tuesday.titleOnTop).toBe(true);
+      expect(blog.left - tuesday.left).toBe(10);
+      // Its words keep to the hour above BLOG!: one title line and the whole time line.
+      expect(tuesday.wordsBottom).toBeLessThanOrEqual(blog.top);
+      // Meetings that start together stay side by side.
+      const all = await card(page, 'Bounce All-Hands');
+      const articles = await card(page, 'Medium articles');
+      expect(articles.left).toBeGreaterThan(all.left + all.width - 1);
 
       // A calendar that isn't yours is faint, not see-through: its words stay readable.
       const family = page.locator('button[data-slot="calendar-event"][data-counted="false"]');

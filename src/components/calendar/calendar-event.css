@@ -50,6 +50,10 @@ html:root [data-slot="calendar-event"][data-kind="deadline"] {
   --event-ink: var(--attention);
 }
 
+/* On an hour grid a meeting can be drawn over another: a ring in the pane's
+   color keeps the two edges apart, invisible where nothing is beneath. */
+html:root [data-slot="calendar-event"][data-placed] { box-shadow: 0 0 0 1.5px var(--pane); }
+
 html:root :is(button, a)[data-slot="calendar-event"]:hover { background-color: var(--event-fill-hover); }
 html:root [data-slot="calendar-event"]:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
