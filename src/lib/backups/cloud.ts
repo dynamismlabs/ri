@@ -5,9 +5,10 @@
  * Storage, SFTP and dozens more with one set of commands, and its remotes are
  * set up once with `rclone config` (guide: Send backups to cloud storage).
  * A cloud place is a remote and a path, `b2:my-ri-backups`. Ri uploads each
- * backup as `<remote>/<name>/`, its summary last, so a backup without
- * `ri-backup.json` was cut short. It lists and removes only folders whose
- * summary names this Home.
+ * backup into this Home's own folder there, `<remote>/<Home folder>/<name>/`,
+ * its summary last, so a backup without `ri-backup.json` was cut short. It
+ * lists and removes only inside that folder, and only backups whose summary
+ * names this Home or that rclone says have none.
  *
  * Only `ri backup` processes upload, list and remove. The server only asks
  * which remotes exist, off its thread.
@@ -111,11 +112,22 @@ function stampTime(name: string): number {
 export interface RemoteListing {
   /** This Home's finished backups, newest first. */
   backups: ListedBackup[];
-  /** Backups without a summary, started over a day ago: uploads cut short. */
+  /** Backups rclone says have no summary, started over a day ago: uploads cut short. */
   abandoned: string[];
 }
 
-/** This Home's backups at `remote`. A remote path that doesn't exist yet has none. */
+/** rclone's answer for a file that isn't there, as opposed to one it couldn't read. */
+function notFound(result: RunResult): boolean {
+  return result.code === 3 || result.code === 4 || /not found|doesn't exist|does not exist|no such file/i.test(result.stderr);
+}
+
+/**
+ * This Home's backups at `remote`, its own folder in a cloud place, where
+ * everything is this Home's. A remote path that doesn't exist yet has none.
+ * A summary rclone can't read (a network blip, an expired key) fails the
+ * listing: only one rclone says isn't there marks an upload cut short, so a
+ * read error can never get a good backup removed.
+ */
 export async function listRemoteBackups(remote: string, id: string | null, root: string, now = new Date()): Promise<RemoteListing> {
   const binary = findRclone();
   if (!binary) throw new CloudError('rclone isn\'t installed on this computer. Install it, then back up again.');
@@ -129,6 +141,7 @@ export async function listRemoteBackups(remote: string, id: string | null, root:
   for (const name of names) {
     const summary = await run(binary, ['cat', remoteJoin(remoteJoin(remote, name), BACKUP_SUMMARY)]);
     if (summary.code !== 0) {
+      if (!notFound(summary)) throw new CloudError(`Couldn't read ${name} in ${remote}: ${lastError(summary.stderr)}`);
       if (now.getTime() - stampTime(name) > 24 * 3600_000) abandoned.push(name);
       continue;
     }

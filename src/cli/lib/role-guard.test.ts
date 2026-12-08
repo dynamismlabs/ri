@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { writeTeamIntent } from '@/lib/home/team-intent';
 import { refusalFor } from './role-guard';
 
 const keys = ['RI_ROOT', 'RI_DB_PATH', 'RI_CONFIG_DIR', 'RI_WORK_DIR'] as const;
@@ -24,6 +25,14 @@ afterEach(() => {
 });
 
 describe('refusalFor', () => {
+  it("lets a team's folder run its backups, and still keeps personal commands out", () => {
+    writeTeamIntent({ creationId: 'team-creation-1', name: 'Dynamism' });
+    fs.writeFileSync(path.join(root, 'data.db'), '');
+    expect(refusalFor('backup')).toBeNull();
+    expect(refusalFor('backup', 'status')).toBeNull();
+    expect(refusalFor('snapshot')).toMatch(/holds a team/);
+  });
+
   it('lets commands that keep no data run anywhere', () => {
     for (const name of ['start', 'status', 'doctor', 'stop', 'voice', 'tls']) expect(refusalFor(name)).toBeNull();
   });

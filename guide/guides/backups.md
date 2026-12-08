@@ -24,7 +24,7 @@ Open **Settings**, then **Backups**, and click **Add a place**. Ri lists the pla
 | Another folder | Type the full path to any folder. |
 | Cloud storage | Backblaze, Cloudflare R2, Amazon S3 or another computer over SSH, through rclone. See [Send backups to cloud storage](/docs/guides/cloud-backups). |
 
-In a folder, Ri puts the backups in a folder named Ri Backups. Then click **Back up now** to make one in every place.
+In a folder, Ri puts the backups in a folder named Ri Backups. Inside every place, each of your Ri's Homes gets a folder of its own, named for it, like My Ri (3f9a1c). Your own Ri and a team's can share an iCloud folder or a bucket without mixing up their backups. Then click **Back up now** to make one in every place.
 
 To stop using a place, click **Remove** next to it. The backups already there stay, so delete them yourself if you don't want them. If you keep backups on this computer on purpose, you can remove every other place, but Ri keeps reminding you they won't survive losing the computer.
 
@@ -60,11 +60,15 @@ A restore puts a backup into an empty Home folder, checking every file as it goe
 
 1. On the computer you're restoring to, install Ri if it isn't there yet. See [Install Ri](/docs/getting-started/install). With the desktop app, turn on **Add `ri` to Terminal** in **Settings**, under **This computer**.
 2. If Ri is running there, stop it with `ri stop`. If an old Home is in the way, rename its folder to set it aside. [Your Home](/docs/concepts/home) says where the folder is.
-3. Get the backup onto this computer. It's a folder named for its date, like ri-20261208-033004, in the place your backups went.
+3. Get the backup onto this computer. It's a folder named for its date, like ri-20261208-033004, inside your Home's folder in the place your backups went.
 4. Restore it with your recovery key: `ri home import ~/Downloads/ri-20261208-033004 --recovery-key` followed by your key.
 5. Run `ri home claim`, then `ri start`.
 
 If you restored onto a new computer, your phone and other devices need its address. Pair them again, or run `ri connect --address` with the new address on each one.
+
+## Teams
+
+A team you run on this computer backs up every night too, into a folder beside it. To send its backups somewhere else, run `ri backup add` in the team's folder, the same as for your own Ri.
 
 ## Other ways to keep a copy
 

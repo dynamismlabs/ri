@@ -80,6 +80,20 @@ A place whose parent is missing (an unplugged drive, a removed cloud app) is nev
 Otherwise the backup would land on the computer's own disk under a path that looks like the drive.
 The default place, `<home>-backups` beside the Home, is the one exception.
 
+## Each Home's own folder
+
+A place can be shared: Trey's Mini runs his own Ri and two team Homes, and the same "Ri Backups"
+folder in iCloud is suggested to each. So every Home writes inside its own folder in every place,
+`<place>/<Home name> (<last 6 of its id>)`, chosen on the first backup and kept in the settings
+(`homeFolder`), so renaming the Home doesn't strand its backups. The id's random end, not its
+time-ordered start, so two Homes made the same day differ. Listing, pruning and clearing partial
+copies only ever look inside that folder (review of PR #131: a shared cloud folder could lose
+another Home's backup, and two Homes starting in the same second wrote into one folder).
+
+In cloud storage, a backup with no summary is removed after a day only when rclone says the
+summary isn't there. A summary it couldn't read (a network blip, an expired key) fails that
+place, and nothing is removed.
+
 ## The recovery key
 
 32 random bytes, shown as 13 groups of 4 base32 characters. It is not a password (nobody types it
@@ -107,6 +121,25 @@ run outlives a server restart. `running.json` keeps two runs from overlapping, w
 them. Output goes to `<work dir>/backup.log`.
 
 Off for the test home and with `RI_BACKUPS=off`.
+
+## Keeping the server off the drives
+
+The server never reads a place. It shows what the last `ri backup` process recorded. Adding a
+folder and looking for places to suggest do read drives, so the server asks a short
+`ri backup add --json` or `ri backup places --json` process (`askBackupCli`), run directly with
+Node and the CLI entry (`ownCliCommand`, no shell), and gives up after 20 seconds. A drive that
+stopped answering fails that request instead of freezing the server, and the suggestions fall back
+to this computer with a note.
+
+Staging happens in `<Home>/.work/backup-staging` whatever `RI_WORK_DIR` says, since the secrets
+sit there unlocked until they're packed. Restoring checks every path a manifest names stays inside
+the backup and the folder it's restored into.
+
+## Teams
+
+A team's Home backs itself up nightly like a personal one (`startTeamSpace` starts the timer),
+beside its folder until its owner adds places with `ri backup add` in the team's folder. Not yet:
+a Backups section in the team's Settings and failure alerts that reach its owner.
 
 ## Telling the person
 

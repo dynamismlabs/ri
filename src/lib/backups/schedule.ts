@@ -14,11 +14,11 @@
  * the server restarts for an update carries on.
  */
 
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getAppRoot, getDbPath, getTestAppRoot, getWorkDir } from '@/lib/config/paths';
-import { ensureSessionCli } from '@/lib/executor/session-cli';
+import { ownCliCommand } from '@/lib/executor/session-cli';
 import { notify, type NotifyDeps } from '@/lib/notifications/notify';
 import { getNotifierUserId } from '@/lib/notifications/user';
 import { untraced } from '@/lib/utils/untraced';
@@ -67,9 +67,12 @@ export function scheduledBackupsEnabled(): boolean {
   return path.resolve(/* turbopackIgnore: true */ getAppRoot()) !== path.resolve(/* turbopackIgnore: true */ getTestAppRoot());
 }
 
+/** This server's CLI, run directly with Node: no launcher, no shell, so no argument is ever reparsed. */
+export type CliCommand = { file: string; args: string[]; env: Record<string, string> };
+
 /** Start `ri backup <args>` on its own. False when this server has no CLI to run. */
-export function startBackupProcess(args: string[]): boolean {
-  const cli = ensureSessionCli();
+export function startBackupProcess(args: string[], command: CliCommand | null = ownCliCommand()): boolean {
+  const cli = command;
   if (!cli) return false;
   const logDir = getWorkDir();
   fs.mkdirSync(/* turbopackIgnore: true */ logDir, { recursive: true, mode: 0o700 });
@@ -82,14 +85,13 @@ export function startBackupProcess(args: string[]): boolean {
   }
   const out = fs.openSync(/* turbopackIgnore: true */ logFile, 'a', 0o600);
   try {
-    const child = spawn(untraced(cli.launcher), ['backup', ...args], {
+    const child = spawn(untraced(cli.file), [...cli.args, 'backup', ...args], {
       // The Home's work folder, never the server's checkout: nothing a backup
       // writes by a relative path may land in code.
       cwd: logDir,
+      env: { ...process.env, ...cli.env },
       detached: true,
       stdio: ['ignore', out, out],
-      // The Windows launcher is a .cmd, which only a shell runs.
-      shell: process.platform === 'win32',
       windowsHide: true,
     });
     child.on('error', (err) => console.warn('[backups] could not start a backup', err));
@@ -98,6 +100,47 @@ export function startBackupProcess(args: string[]): boolean {
     fs.closeSync(out);
   }
   return true;
+}
+
+export class BackupCliError extends Error {
+  constructor(message: string, readonly timedOut = false) {
+    super(message);
+  }
+}
+
+/**
+ * Ask `ri backup <args> --json` and read its answer. For work that touches a
+ * folder the person chose: a drive that stopped answering hangs whatever
+ * reads it, and the server has one thread, so that work happens in a short
+ * process the server waits for, and gives up on, instead.
+ */
+export function askBackupCli<T>(args: string[], timeoutMs: number, command: CliCommand | null = ownCliCommand()): Promise<T> {
+  if (!command) return Promise.reject(new BackupCliError("This Ri can't run its backup command here. Use `ri backup` in a terminal."));
+  const cwd = getWorkDir();
+  fs.mkdirSync(/* turbopackIgnore: true */ cwd, { recursive: true, mode: 0o700 });
+  return new Promise((resolve, reject) => {
+    execFile(
+      untraced(command.file),
+      [...command.args, 'backup', ...args, '--json'],
+      { cwd, env: { ...process.env, ...command.env }, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+      (err, stdout, stderr) => {
+        if (err && (err as { killed?: boolean }).killed) {
+          reject(new BackupCliError(`It didn't answer within ${Math.round(timeoutMs / 1000)} seconds.`, true));
+          return;
+        }
+        const line = String(stdout).trim().split('\n').reverse().find((l) => l.startsWith('{'));
+        if (!line) {
+          reject(new BackupCliError(String(stderr).trim().split('\n').at(-1) || (err ? err.message : 'It gave no answer.')));
+          return;
+        }
+        try {
+          resolve(JSON.parse(line) as T);
+        } catch {
+          reject(new BackupCliError('Its answer was cut short.'));
+        }
+      },
+    );
+  });
 }
 
 /**
@@ -169,6 +212,8 @@ export interface PlaceOverview {
 
 export interface BackupOverview {
   places: PlaceOverview[];
+  /** This Home's own folder inside every place, once the first backup has named it. */
+  homeFolder: string | null;
   /** True when no place survives this computer dying. */
   onlyThisComputer: boolean;
   placeChosen: boolean;
@@ -211,6 +256,7 @@ export function backupOverview(): BackupOverview {
   });
   return {
     places,
+    homeFolder: settings.homeFolder ?? null,
     onlyThisComputer: !places.some((p) => p.offComputer),
     placeChosen: settings.placeChosen,
     keep: settings.keep,

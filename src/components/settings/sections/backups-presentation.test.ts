@@ -45,6 +45,7 @@ const b2 = (patch: Partial<PlaceOverview> = {}) => place({ id: 'c1', kind: 'clou
 
 function overview(patch: Partial<BackupOverview> = {}): BackupOverview {
   return {
+    homeFolder: null,
     places: [place()],
     onlyThisComputer: true,
     placeChosen: false,

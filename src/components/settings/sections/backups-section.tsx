@@ -41,7 +41,7 @@ const CLOUD_GUIDE = `${DOCS_URL}/guides/cloud-backups`;
 const STARTING_MS = 15_000;
 
 type Started = { at: number; kind: 'backup' | 'check' };
-type PlacesData = { suggestions: PlaceSuggestion[]; rclone: { installed: boolean; remotes: string[] } };
+type PlacesData = { suggestions: PlaceSuggestion[]; rclone: { installed: boolean; remotes: string[] }; problem?: string };
 
 /**
  * A run this page started whose process hasn't marked itself running yet,
@@ -457,6 +457,8 @@ function AddPlace({ overview, places, onSaved, onDone }: {
         <Button variant="ghost" size="sm" disabled={busy} onClick={onDone}>Cancel</Button>
       </div>
       {!places && <p className="text-xs text-muted-foreground">Looking for places…</p>}
+      {places?.problem && <p className="text-xs text-muted-foreground">{places.problem}</p>}
+      {busy && choice !== null && <p className="text-xs text-muted-foreground" role="status">Checking the folder…</p>}
       {places && (
         <ChoiceGroup asChild name="backup-add-place" value={choice ?? ''} disabled={busy} onValueChange={choose}>
           <div role="radiogroup" aria-labelledby={`${id}-title`} className="-mx-2 space-y-0.5">

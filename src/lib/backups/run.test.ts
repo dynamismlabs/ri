@@ -10,7 +10,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readBackupManifest, restoreHomeBackup } from '@/lib/home/backup';
-import { BACKUP_SUMMARY, checkBackup, listBackups, pruneBackups, refreshListings, runBackup, runCheck } from './run';
+import { BACKUP_SUMMARY, checkBackup, homeFolderName, listBackups, pruneBackups, refreshListings, runBackup, runCheck } from './run';
 import { backupOverview } from './schedule';
 import {
   claimRunning,
@@ -35,12 +35,16 @@ function write(rel: string, content: string | Buffer) {
   fs.writeFileSync(p, content);
 }
 
-function seedHome(homeId = 'home-1') {
+const HOME_ID = '01a25311-0000-7000-8000-00000000a1b2';
+/** This Home's own folder inside every place. */
+const HOME_FOLDER = 'My Ri (00a1b2)';
+
+function seedHome(homeId = HOME_ID, name = 'My Ri') {
   fs.mkdirSync(root, { recursive: true });
   const db = new Database(path.join(root, 'data.db'));
   db.pragma('journal_mode = WAL');
-  db.exec(`CREATE TABLE home (id TEXT PRIMARY KEY); CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT);`);
-  db.prepare('INSERT INTO home VALUES (?)').run(homeId);
+  db.exec(`CREATE TABLE home (id TEXT PRIMARY KEY, name TEXT); CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT);`);
+  db.prepare('INSERT INTO home VALUES (?, ?)').run(homeId, name);
   const insert = db.prepare('INSERT INTO tasks VALUES (?, ?)');
   for (let i = 0; i < 50; i++) insert.run(`t${i}`, `Task ${i} ${'x'.repeat(200)}`);
   write('attachments/019a.png', crypto.randomBytes(2048));
@@ -53,7 +57,10 @@ function seedHome(homeId = 'home-1') {
 
 const folder = (dir: string, id = 'f1', label = 'Backup Drive'): BackupPlace => ({ id, kind: 'folder', path: dir, label, offComputer: true });
 const cloud = (remote: string, id = 'c1'): BackupPlace => ({ id, kind: 'cloud', remote, label: remote });
-const backupIn = (dir: string, name: string) => path.join(dir, name);
+/** This Home's folder inside a place's folder. */
+const mine = (dir: string) => path.join(dir, HOME_FOLDER);
+const backupIn = (dir: string, name: string) => path.join(mine(dir), name);
+const bucket = (remote: string, sub: string) => path.join(tmp, 'cloud', remote, sub, HOME_FOLDER);
 
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-backup-run-'));
@@ -81,9 +88,10 @@ describe('runBackup', () => {
     const record = await runBackup({ by: 'person' });
     db.close();
     expect(record).toMatchObject({ ok: true, by: 'person', places: [{ id: 'f1', ok: true }] });
-    const [backup] = listBackups(place);
+    const [backup] = listBackups(mine(place));
     expect(backup.dir).toBe(backupIn(place, record!.name!));
-    expect(backup.homeId).toBe('home-1');
+    expect(backup.homeId).toBe(HOME_ID);
+    expect(homeFolderName()).toBe(HOME_FOLDER);
 
     const files = fs.readdirSync(backup.dir).sort();
     expect(files).toEqual(expect.arrayContaining(['data.db.zst', 'secrets.enc', 'manifest.json', BACKUP_SUMMARY, 'attachments', 'MEMORY.md']));
@@ -101,6 +109,8 @@ describe('runBackup', () => {
     expect(readBackupStatus()).toMatchObject({ lastSuccess: { ok: true }, failingSince: null });
     // Nothing is left behind in the work folder.
     expect(fs.readdirSync(path.join(root, '.work', 'backup-staging'))).toEqual([]);
+    // Each Home keeps to its own folder in a place.
+    expect(fs.readdirSync(place)).toEqual([HOME_FOLDER]);
   });
 
   it('sends the same backup to every place: folders, cloud storage, and more than one of each', async () => {
@@ -111,13 +121,13 @@ describe('runBackup', () => {
     const record = await runBackup({ by: 'schedule' });
     expect(record).toMatchObject({ ok: true, places: [{ ok: true }, { ok: true }, { ok: true }, { ok: true }] });
     const name = record!.name!;
-    for (const dir of [place, second, path.join(tmp, 'cloud', 'b2', 'my-ri-backups'), path.join(tmp, 'cloud', 'r2', 'ri')]) {
+    for (const dir of [mine(place), mine(second), bucket('b2', 'my-ri-backups'), bucket('r2', 'ri')]) {
       expect(fs.existsSync(path.join(dir, name, 'manifest.json'))).toBe(true);
       expect(fs.existsSync(path.join(dir, name, BACKUP_SUMMARY))).toBe(true);
     }
     // A cloud copy restores like any other.
     const fromCloud = path.join(tmp, 'restored-from-b2');
-    await expect(restoreHomeBackup({ backupDir: path.join(tmp, 'cloud', 'b2', 'my-ri-backups', name), root: fromCloud, recoveryKey: readBackupSettings().recoveryKey }))
+    await expect(restoreHomeBackup({ backupDir: path.join(bucket('b2', 'my-ri-backups'), name), root: fromCloud, recoveryKey: readBackupSettings().recoveryKey }))
       .resolves.toMatchObject({ secretsLeftOut: false });
 
     const overview = backupOverview();
@@ -137,10 +147,10 @@ describe('runBackup', () => {
     updateBackupSettings({ places: [folder(place, 'f1', 'iCloud Drive'), folder(unplugged, 'f2', 'Seagate'), cloud('b2:my-ri-backups')], placeChosen: true });
     const record = await runBackup({ by: 'schedule' });
     expect(record).toMatchObject({ ok: false, places: [{ ok: true }, { ok: false }, { ok: false }] });
-    expect(record!.error).toMatch(/^Saved to iCloud Drive, but not to Seagate \(Can't reach .*Seagate.*connect it.*\), or b2:my-ri-backups \(Couldn't upload to b2:my-ri-backups: 401 unauthorized\)/);
+    expect(record!.error).toMatch(/^Saved to iCloud Drive, but not to Seagate \(Can't reach .*Seagate.*connect it.*\), or b2:my-ri-backups \(Couldn't upload to b2:my-ri-backups\/My Ri \(00a1b2\): 401 unauthorized\)/);
     // An unplugged drive's folder is never made on this computer's disk.
     expect(fs.existsSync(path.dirname(unplugged))).toBe(false);
-    expect(listBackups(place)).toHaveLength(1);
+    expect(listBackups(mine(place))).toHaveLength(1);
     const status = readBackupStatus();
     expect(status.failingSince).toBe(record!.startedAt);
     expect(status.places?.f1).toMatchObject({ lastAttempt: { ok: true }, lastSuccess: { name: record!.name } });
@@ -213,7 +223,7 @@ describe('runBackup', () => {
     seedHome().close();
     const record = await runBackup({ by: 'schedule' });
     expect(record).toMatchObject({ ok: true, places: [{ id: 'this-computer', label: 'This computer', ok: true }] });
-    expect(listBackups(defaultPlace(root))).toHaveLength(1);
+    expect(listBackups(mine(defaultPlace(root)))).toHaveLength(1);
     expect(backupOverview().onlyThisComputer).toBe(true);
 
     updateBackupSettings((s) => ({ places: [...s.places, folder(path.join(root, 'backups'), 'inside', 'Inside')] }));
@@ -232,6 +242,75 @@ describe('runBackup', () => {
   });
 });
 
+describe('Homes sharing a place', () => {
+  it('keep apart, even backing up in the same second', async () => {
+    const shared = path.join(tmp, 'shared');
+    fs.mkdirSync(shared);
+    const now = new Date(2026, 11, 8, 3, 30, 0);
+    const homes = [
+      { dir: path.join(tmp, 'ri'), id: HOME_ID, name: 'My Ri' },
+      { dir: path.join(tmp, 'team'), id: '01a25311-0000-7000-8000-0000000c0ffe', name: 'Dynamism' },
+    ];
+    for (const home of homes) {
+      root = home.dir;
+      process.env.RI_ROOT = home.dir;
+      seedHome(home.id, home.name).close();
+      updateBackupSettings({ places: [folder(shared), cloud('b2:shared')], placeChosen: true, keep: 1 });
+      expect(await runBackup({ by: 'schedule', now })).toMatchObject({ ok: true });
+    }
+    for (const folderName of ['My Ri (00a1b2)', 'Dynamism (0c0ffe)']) {
+      for (const dir of [path.join(shared, folderName), path.join(tmp, 'cloud', 'b2', 'shared', folderName)]) {
+        expect(fs.readdirSync(dir)).toEqual(['ri-20261208-033000']);
+        expect(JSON.parse(fs.readFileSync(path.join(dir, 'ri-20261208-033000', BACKUP_SUMMARY), 'utf8')).homeId).toBe(folderName.startsWith('My') ? homes[0].id : homes[1].id);
+      }
+    }
+  });
+
+  it("keep their folder name when the Home is renamed, so its backups aren't stranded", async () => {
+    const db = seedHome();
+    await runBackup({ by: 'schedule' });
+    db.prepare('UPDATE home SET name = ?').run('Renamed');
+    db.close();
+    await runBackup({ by: 'schedule', now: new Date(Date.now() + 1000) });
+    expect(fs.readdirSync(defaultPlace(root))).toEqual([HOME_FOLDER]);
+    expect(listBackups(mine(defaultPlace(root)))).toHaveLength(2);
+  });
+});
+
+describe('staging', () => {
+  it("stays inside the Home's own folder, wherever the work folder is", async () => {
+    seedHome().close();
+    // A work folder that can't be written to: staging there would fail the run.
+    const outside = path.join(tmp, 'external-work');
+    fs.writeFileSync(outside, 'not a folder');
+    const saved = process.env.RI_WORK_DIR;
+    process.env.RI_WORK_DIR = outside;
+    try {
+      expect(await runBackup({ by: 'schedule' })).toMatchObject({ ok: true });
+    } finally {
+      if (saved === undefined) delete process.env.RI_WORK_DIR;
+      else process.env.RI_WORK_DIR = saved;
+    }
+  });
+});
+
+describe('restoring a doctored backup', () => {
+  it('refuses a manifest that names files outside the backup', async () => {
+    seedHome().close();
+    updateBackupSettings({ places: [folder(place)], placeChosen: true });
+    const record = await runBackup({ by: 'person' });
+    const dir = backupIn(place, record!.name!);
+    const manifestPath = path.join(dir, 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    manifest.files.push({ path: '../../outside.txt', size: 1, sha256: 'x' });
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+    const target = path.join(tmp, 'restored');
+    await expect(restoreHomeBackup({ backupDir: dir, root: target })).rejects.toThrow(/names a file outside itself/);
+    expect(fs.existsSync(path.join(tmp, 'outside.txt'))).toBe(false);
+    expect(fs.existsSync(target)).toBe(false);
+  });
+});
+
 describe('backupOverview', () => {
   it('shows what the last run found in each place, never reading a place itself, until a refresh', async () => {
     seedHome().close();
@@ -241,7 +320,7 @@ describe('backupOverview', () => {
 
     // Removed behind Ri's back: the server still shows the last run's lists.
     fs.rmSync(backupIn(place, record!.name!), { recursive: true });
-    fs.rmSync(path.join(tmp, 'cloud', 'b2', 'bucket', record!.name!), { recursive: true });
+    fs.rmSync(path.join(bucket('b2', 'bucket'), record!.name!), { recursive: true });
     expect(backupOverview().places.map((p) => p.backups.length)).toEqual([1, 1]);
     await expect(refreshListings()).resolves.toEqual({});
     expect(backupOverview().places.map((p) => p.backups.length)).toEqual([0, 0]);
@@ -255,17 +334,16 @@ describe('pruning', () => {
     const t0 = Date.now();
     const names: string[] = [];
     for (let i = 0; i < 3; i++) names.push((await runBackup({ by: 'schedule', now: new Date(t0 + i * 1000) }))!.name!);
-    const bucket = path.join(tmp, 'cloud', 'b2', 'bucket');
-    expect(fs.readdirSync(bucket).sort()).toEqual([names[1], names[2]]);
-    expect(listBackups(place).map((b) => b.name)).toEqual([names[2], names[1]]);
+    expect(fs.readdirSync(bucket('b2', 'bucket')).sort()).toEqual([names[1], names[2]]);
+    expect(listBackups(mine(place)).map((b) => b.name)).toEqual([names[2], names[1]]);
 
-    // Another Home's backup and the person's own folders share the place.
-    const other = path.join(place, 'ri-20000101-000000');
+    // A stray backup of another Home in this Home's folder, and the person's own folder beside it.
+    const other = path.join(mine(place), 'ri-20000101-000000');
     fs.mkdirSync(other);
     fs.writeFileSync(path.join(other, BACKUP_SUMMARY), JSON.stringify({ homeId: 'someone-else', root: '/elsewhere', createdAt: '', totalBytes: 0, keyId: null }));
     fs.writeFileSync(path.join(other, 'manifest.json'), '{}');
     fs.mkdirSync(path.join(place, 'photos'));
-    expect(pruneBackups(place, 1)).toEqual({ kept: [expect.objectContaining({ name: names[2] })], removed: [names[1]] });
+    expect(pruneBackups(mine(place), 1)).toEqual({ kept: [expect.objectContaining({ name: names[2] })], removed: [names[1]] });
     expect(fs.existsSync(other)).toBe(true);
     expect(fs.existsSync(path.join(place, 'photos'))).toBe(true);
   });
@@ -277,9 +355,9 @@ describe('pruning', () => {
     updateBackupSettings({ places: [folder(place), { ...folder(big, 'f2', 'Big Drive'), keep: 3 }, { ...cloud('b2:bucket'), keep: 1 }], placeChosen: true, keep: 2 });
     const t0 = Date.now();
     for (let i = 0; i < 4; i++) await runBackup({ by: 'schedule', now: new Date(t0 + i * 1000) });
-    expect(listBackups(place)).toHaveLength(2);
-    expect(listBackups(big)).toHaveLength(3);
-    expect(fs.readdirSync(path.join(tmp, 'cloud', 'b2', 'bucket'))).toHaveLength(1);
+    expect(listBackups(mine(place))).toHaveLength(2);
+    expect(listBackups(mine(big))).toHaveLength(3);
+    expect(fs.readdirSync(bucket('b2', 'bucket'))).toHaveLength(1);
     expect(backupOverview().places.map((p) => [p.label, p.keep, p.ownKeep])).toEqual([
       ['Backup Drive', 2, false],
       ['Big Drive', 3, true],
@@ -287,13 +365,29 @@ describe('pruning', () => {
     ]);
   });
 
-  it('clears an upload to cloud storage that was cut short over a day ago', async () => {
+  it("clears an upload cut short over a day ago from this Home's folder, and nothing outside it", async () => {
     seedHome().close();
-    const bucket = path.join(tmp, 'cloud', 'b2', 'bucket');
-    fs.mkdirSync(path.join(bucket, 'ri-20200101-000000'), { recursive: true });
-    fs.writeFileSync(path.join(bucket, 'ri-20200101-000000', 'data.db.zst'), 'half');
+    const ours = bucket('b2', 'bucket');
+    const theirs = path.join(tmp, 'cloud', 'b2', 'bucket', 'Team (99ffee)');
+    for (const dir of [ours, theirs]) {
+      fs.mkdirSync(path.join(dir, 'ri-20200101-000000'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'ri-20200101-000000', 'data.db.zst'), 'half');
+    }
     updateBackupSettings({ places: [cloud('b2:bucket')], placeChosen: true });
     const record = await runBackup({ by: 'schedule' });
-    expect(fs.readdirSync(bucket)).toEqual([record!.name]);
+    expect(fs.readdirSync(ours)).toEqual([record!.name]);
+    expect(fs.readdirSync(theirs)).toEqual(['ri-20200101-000000']);
+  });
+
+  it("never removes anything when a backup's summary can't be read", async () => {
+    seedHome().close();
+    updateBackupSettings({ places: [cloud('b2:bucket')], placeChosen: true, keep: 1 });
+    const first = await runBackup({ by: 'schedule', now: new Date(Date.now() - 2 * 86_400_000) });
+    // A summary-less upload from long ago, and a read that fails for another reason (an expired key).
+    fs.mkdirSync(path.join(bucket('b2', 'bucket'), 'ri-20200101-000000'), { recursive: true });
+    process.env.FAKE_RCLONE_FAIL = 'cat';
+    const second = await runBackup({ by: 'schedule' });
+    expect(second).toMatchObject({ ok: false, places: [{ ok: false, error: expect.stringMatching(/Couldn't read .* 401 unauthorized/) }] });
+    expect(fs.readdirSync(bucket('b2', 'bucket')).sort()).toEqual(['ri-20200101-000000', first!.name, second!.name].sort());
   });
 });

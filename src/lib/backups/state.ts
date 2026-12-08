@@ -59,6 +59,13 @@ export interface BackupSettings {
   keep: number;
   /** Locks the Home's secrets inside each backup (`pack.ts`). */
   recoveryKey: string;
+  /**
+   * This Home's own folder inside every place, like `My Ri (3f9a1c)`, so
+   * Homes sharing a place (an iCloud folder, a bucket) never touch each
+   * other's backups. Chosen on the first backup and kept, so renaming the
+   * Home doesn't strand its backups.
+   */
+  homeFolder?: string;
 }
 
 /** How one place did in one run. */
@@ -201,12 +208,19 @@ function normalizeSettings(raw: StoredSettings | null): BackupSettings | null {
   if (!Array.isArray(raw.places) && typeof raw.place === 'string' && path.isAbsolute(raw.place)) {
     places.push({ id: newPlaceId(), kind: 'folder', path: raw.place, label: path.basename(raw.place), offComputer: true });
   }
+  const homeFolder = typeof raw.homeFolder === 'string' && isFolderName(raw.homeFolder) ? raw.homeFolder : undefined;
   return {
     places: places.length > 0 ? places : [thisComputerPlace()],
     placeChosen: raw.placeChosen === true,
     keep,
     recoveryKey: raw.recoveryKey,
+    ...(homeFolder ? { homeFolder } : {}),
   };
+}
+
+/** One plain folder name: no separators, nothing that climbs out of the place. */
+export function isFolderName(name: string): boolean {
+  return name.length > 0 && name.length <= 100 && !/[\\/\x00-\x1f]/.test(name) && name !== '.' && name !== '..';
 }
 
 export function newPlaceId(): string {

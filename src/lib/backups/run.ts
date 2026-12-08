@@ -23,7 +23,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getAppRoot, getAttachmentsDir, getWorkDir } from '@/lib/config/paths';
+import { getAppRoot, getAttachmentsDir } from '@/lib/config/paths';
 import {
   BACKUP_MANIFEST,
   PACKED_BACKUP_FORMAT_VERSION,
@@ -34,8 +34,9 @@ import {
   verifyFilesAgainstManifest,
   type BackupManifest,
 } from '@/lib/home/backup';
-import { CloudError, listRemoteBackups, removeRemoteBackup, uploadBackup } from './cloud';
-import { BACKUP_NAME, BACKUP_SUMMARY, PARTIAL_NAME, isOurs, listBackups, readSummary, thisHomeId, type BackupSummary, type ListedBackup } from './list';
+import { withSourceDatabase } from '@/lib/home/source-db';
+import { CloudError, listRemoteBackups, remoteJoin, removeRemoteBackup, uploadBackup } from './cloud';
+import { BACKUP_NAME, BACKUP_SUMMARY, PARTIAL_NAME, listBackups, thisHomeId, type BackupSummary, type ListedBackup } from './list';
 import { codecFor, compressFile, decompressFile, lockSecrets, recoveryKeyId, unlockSecrets, writeCodec } from './pack';
 import {
   claimRunning,
@@ -48,6 +49,7 @@ import {
   recordListing,
   recoveryKeyBytes,
   releaseRunning,
+  updateBackupSettings,
   type BackupCheckRecord,
   type BackupPlace,
   type BackupRunRecord,
@@ -127,21 +129,49 @@ function moveInto(src: string, dest: string): void {
   }
 }
 
-/** Remove this Home's partial backups older than a day: runs that were cut short. */
-function clearStalePartials(place: string, root: string, now: Date): void {
-  const id = thisHomeId();
+/**
+ * Remove partial backups older than a day from this Home's own folder in a
+ * place: copies cut short. Everything in that folder is this Home's, and a
+ * partial younger than a day may still be being written.
+ */
+function clearStalePartials(homeDir: string, now: Date): void {
   let names: string[];
   try {
-    names = fs.readdirSync(/* turbopackIgnore: true */ place);
+    names = fs.readdirSync(/* turbopackIgnore: true */ homeDir);
   } catch {
     return;
   }
   for (const name of names.filter((n) => PARTIAL_NAME.test(n))) {
-    const dir = path.join(/* turbopackIgnore: true */ place, name);
-    const summary = readSummary(dir);
-    if (!summary || !isOurs(summary, id, root)) continue;
+    const dir = path.join(/* turbopackIgnore: true */ homeDir, name);
     if (now.getTime() - fs.statSync(/* turbopackIgnore: true */ dir).mtimeMs > 24 * 3600_000) fs.rmSync(/* turbopackIgnore: true */ dir, { recursive: true, force: true });
   }
+}
+
+/** The Home's id and name, read from its database without writing to it. */
+function homeRecord(root: string): { id: string | null; name: string | null } {
+  try {
+    return withSourceDatabase(path.join(/* turbopackIgnore: true */ root, 'data.db'), (db) => {
+      const row = db.prepare('SELECT id, name FROM home LIMIT 1').get() as { id: string; name: string } | undefined;
+      return { id: row?.id ?? null, name: row?.name ?? null };
+    });
+  } catch {
+    return { id: null, name: null };
+  }
+}
+
+/**
+ * This Home's own folder inside every place, like `My Ri (3f9a1c)`: its
+ * name, and the random end of its id, so two Homes with the same name
+ * never share one. Chosen once and kept in the settings.
+ */
+export function homeFolderName(root = getAppRoot()): string {
+  const settings = readBackupSettings();
+  if (settings.homeFolder) return settings.homeFolder;
+  const record = homeRecord(root);
+  const id = (record.id ?? thisHomeId() ?? crypto.createHash('sha256').update(path.resolve(/* turbopackIgnore: true */ root)).digest('hex')).replace(/-/g, '');
+  const name = (record.name ?? 'Ri').replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '').slice(0, 60) || 'Ri';
+  const folder = `${name} (${id.slice(-6)})`;
+  return updateBackupSettings({ homeFolder: folder }).homeFolder ?? folder;
 }
 
 /** Remove all but the newest `keep` of this Home's backups in a folder. Returns what's kept, newest first. */
@@ -211,7 +241,10 @@ async function backupOnce(opts: Required<Pick<RunBackupOptions, 'now' | 'log'>> 
   const dbBytes = fs.statSync(/* turbopackIgnore: true */ dbPath).size;
   const attachmentBytes = folderBytes(getAttachmentsDir());
   const stageNeeds = dbBytes * 1.5 + attachmentBytes * 2 + GiB;
-  const stagingParent = path.join(/* turbopackIgnore: true */ getWorkDir(), 'backup-staging');
+  // Inside the Home's own work folder, whatever RI_WORK_DIR says: the
+  // secrets sit here in the clear until they're locked, so they never leave
+  // the Home's folder.
+  const stagingParent = path.join(/* turbopackIgnore: true */ root, '.work', 'backup-staging');
   if (freeBytes(stagingParent) < stageNeeds) {
     throw new BackupError(`Not enough free space on this computer to make a backup: it needs about ${gib(stageNeeds)}. Free up some space, then back up again.`);
   }
@@ -226,14 +259,15 @@ async function backupOnce(opts: Required<Pick<RunBackupOptions, 'now' | 'log'>> 
     const packed = await stageAndPack(root, settings, staging, packedDir, name);
     fs.rmSync(/* turbopackIgnore: true */ staging, { recursive: true, force: true });
 
+    const homeFolder = homeFolderName(root);
     const places: PlaceResult[] = [];
     for (const place of settings.places) {
       opts.log(`Saving to ${place.label}...`);
       try {
         const keep = keepFor(place, settings);
         const removed = place.kind === 'folder'
-          ? deliverToFolder(packed, place, keep, root, opts.now)
-          : await deliverToCloud(packed, place, keep, root, opts.now);
+          ? deliverToFolder(packed, place, homeFolder, keep, root, opts.now)
+          : await deliverToCloud(packed, place, homeFolder, keep, root, opts.now);
         if (removed.length > 0) opts.log(`Removed ${removed.join(', ')} from ${place.label} (keeping ${keep}).`);
         places.push({ id: place.id, label: place.label, ok: true });
       } catch (err) {
@@ -303,20 +337,28 @@ async function stageAndPack(root: string, settings: BackupSettings, staging: str
   return { dir: packedDir, name, bytes: summary.totalBytes };
 }
 
+/** This Home's folder inside a folder place. */
+export function homeDirIn(place: Extract<BackupPlace, { kind: 'folder' }>, homeFolder: string, root: string): string {
+  return path.join(/* turbopackIgnore: true */ folderOf(place, root), homeFolder);
+}
+
 /** Put the packed backup in a folder place, then prune it. Returns the names removed. */
-function deliverToFolder(packed: PackedBackup, place: Extract<BackupPlace, { kind: 'folder' }>, keep: number, root: string, now: Date): string[] {
+function deliverToFolder(packed: PackedBackup, place: Extract<BackupPlace, { kind: 'folder' }>, homeFolder: string, keep: number, root: string, now: Date): string[] {
   const folder = path.resolve(/* turbopackIgnore: true */ folderOf(place, root));
   if (folder === root || folder.startsWith(root + path.sep)) {
     throw new BackupError("Backups can't go inside the Home they back up. Remove this place in Settings, Backups.");
   }
   ensurePlace(folder, place.path === null);
-  clearStalePartials(folder, root, now);
+  const homeDir = homeDirIn(place, homeFolder, root);
+  fs.mkdirSync(/* turbopackIgnore: true */ homeDir, { recursive: true, mode: 0o700 });
+  clearStalePartials(homeDir, now);
   const needs = packed.bytes + GiB / 2;
-  if (freeBytes(folder) < needs) {
+  if (freeBytes(homeDir) < needs) {
     throw new BackupError(`Not enough free space in ${folder}: a backup needs about ${gib(needs)}. Free some up, or keep fewer backups.`);
   }
-  const partial = path.join(/* turbopackIgnore: true */ folder, `${packed.name}.partial`);
-  const final = path.join(/* turbopackIgnore: true */ folder, packed.name);
+  const partial = path.join(/* turbopackIgnore: true */ homeDir, `${packed.name}.partial`);
+  const final = path.join(/* turbopackIgnore: true */ homeDir, packed.name);
+  if (fs.existsSync(/* turbopackIgnore: true */ final)) throw new BackupError(`${packed.name} is already there.`);
   fs.rmSync(/* turbopackIgnore: true */ partial, { recursive: true, force: true });
   try {
     copyFolder(packed.dir, partial);
@@ -324,18 +366,19 @@ function deliverToFolder(packed: PackedBackup, place: Extract<BackupPlace, { kin
   } finally {
     fs.rmSync(/* turbopackIgnore: true */ partial, { recursive: true, force: true });
   }
-  const { kept, removed } = pruneBackups(folder, keep, root);
+  const { kept, removed } = pruneBackups(homeDir, keep, root);
   recordListing(place.id, kept);
   return removed;
 }
 
 /** Upload the packed backup to a cloud place, then prune it. Returns the names removed. */
-async function deliverToCloud(packed: PackedBackup, place: Extract<BackupPlace, { kind: 'cloud' }>, keep: number, root: string, now: Date): Promise<string[]> {
-  await uploadBackup(packed.dir, place.remote, packed.name);
-  const listing = await listRemoteBackups(place.remote, thisHomeId(), root, now);
+async function deliverToCloud(packed: PackedBackup, place: Extract<BackupPlace, { kind: 'cloud' }>, homeFolder: string, keep: number, root: string, now: Date): Promise<string[]> {
+  const remote = remoteJoin(place.remote, homeFolder);
+  await uploadBackup(packed.dir, remote, packed.name);
+  const listing = await listRemoteBackups(remote, thisHomeId(), root, now);
   const kept = listing.backups.slice(0, Math.max(keep, 1));
   const old = listing.backups.slice(Math.max(keep, 1)).map((b) => b.name);
-  for (const name of [...old, ...listing.abandoned]) await removeRemoteBackup(place.remote, name);
+  for (const name of [...old, ...listing.abandoned]) await removeRemoteBackup(remote, name);
   recordListing(place.id, kept);
   return old;
 }
@@ -346,10 +389,11 @@ async function deliverToCloud(packed: PackedBackup, place: Extract<BackupPlace, 
  */
 export async function refreshListings(root = getAppRoot()): Promise<Record<string, string>> {
   const problems: Record<string, string> = {};
+  const homeFolder = homeFolderName(root);
   for (const place of readBackupSettings().places) {
     try {
-      if (place.kind === 'folder') recordListing(place.id, listBackups(folderOf(place, root), root));
-      else recordListing(place.id, (await listRemoteBackups(place.remote, thisHomeId(), root)).backups);
+      if (place.kind === 'folder') recordListing(place.id, listBackups(homeDirIn(place, homeFolder, root), root));
+      else recordListing(place.id, (await listRemoteBackups(remoteJoin(place.remote, homeFolder), thisHomeId(), root)).backups);
     } catch (err) {
       problems[place.id] = err instanceof Error ? err.message : String(err);
     }
@@ -423,7 +467,7 @@ export async function runCheck(placeId: string, name: string, opts: { by: Backup
   if (place.kind !== 'folder') {
     throw new BackupError(`Checking reads a backup back in full, so it works on folders. To check one in ${place.label}, download it and run \`ri backup check\` on that folder.`);
   }
-  const all = listBackups(folderOf(place, root), root);
+  const all = listBackups(homeDirIn(place, homeFolderName(root), root), root);
   recordListing(place.id, all);
   const backup = all.find((b) => b.name === name);
   if (!backup) throw new BackupError(`There's no backup named ${name} in ${place.label}.`);

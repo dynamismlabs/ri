@@ -102,9 +102,14 @@ export function registerBackupCommand(program: Command) {
   backup
     .command('places')
     .description('Places Ri can see on this computer, and the cloud storage rclone has set up')
-    .action(async () => {
+    .option('--json', 'print them as JSON (what Settings asks for)')
+    .action(async (opts: { json?: boolean }) => {
       const { suggestPlaces } = await import('@/lib/backups/places');
       const { rcloneRemotes } = await import('@/lib/backups/cloud');
+      if (opts.json) {
+        console.log(JSON.stringify({ suggestions: suggestPlaces(), rclone: await rcloneRemotes() }));
+        return;
+      }
       console.log('Folders:');
       for (const s of suggestPlaces()) console.log(`  ${s.label.padEnd(24)} ${s.path}${s.offComputer ? '' : pc.dim('  (this computer only)')}`);
       const rclone = await rcloneRemotes();
@@ -121,7 +126,8 @@ export function registerBackupCommand(program: Command) {
     .option('--this-computer', 'the folder beside the Home, on this computer')
     .option('--cloud <remote>', 'an rclone remote and path, like b2:my-ri-backups')
     .option('--label <name>', 'what to call it')
-    .action(async (folder: string | undefined, opts: { thisComputer?: boolean; cloud?: string; label?: string }) => {
+    .option('--json', 'answer as JSON (what Settings asks for)')
+    .action(async (folder: string | undefined, opts: { thisComputer?: boolean; cloud?: string; label?: string; json?: boolean }) => {
       const { PlaceError, addCloudPlace, addFolderPlace } = await import('@/lib/backups/manage');
       const { placeLocation } = await import('@/lib/backups/state');
       if (!folder && !opts.thisComputer && !opts.cloud) return fail('Give a folder, --this-computer or --cloud <remote:path>. `ri backup places` lists what Ri can see.');
@@ -129,10 +135,15 @@ export function registerBackupCommand(program: Command) {
         const { place, settings } = opts.cloud
           ? await addCloudPlace(opts.cloud, { label: opts.label })
           : addFolderPlace(opts.thisComputer ? null : folder!, { label: opts.label });
+        if (opts.json) {
+          console.log(JSON.stringify({ ok: true, placeId: place.id }));
+          return;
+        }
         const where = placeLocation(place) === place.label ? place.label : `${place.label} (${placeLocation(place)})`;
         console.log(pc.green(`Backups go to ${where} too.`), pc.dim(`${settings.places.length} places now. Run \`ri backup\` to make one now.`));
       } catch (err) {
         if (!(err instanceof PlaceError)) throw err;
+        if (opts.json) console.log(JSON.stringify({ ok: false, error: err.message }));
         fail(err.message);
       }
     });

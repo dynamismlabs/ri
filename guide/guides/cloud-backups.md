@@ -75,10 +75,10 @@ Now click **Back up now**. When it's done, the place shows the backup. If the up
 Copy a backup down, then restore it as usual. On a new computer, set up rclone with step 3 first.
 
 ```sh
-rclone copy backups:my-ri-backups/ri-20261208-033004 ~/ri-20261208-033004
+rclone copy "backups:my-ri-backups/My Ri (3f9a1c)/ri-20261208-033004" ~/ri-20261208-033004
 ```
 
-Then follow the steps under Restore from a backup in [Back up your Ri](/docs/guides/backups).
+The backup sits inside your Home's own folder in the bucket, like `backups:my-ri-backups/My Ri (3f9a1c)/ri-20261208-033004`. `rclone lsd` on the bucket lists those folders. Then follow the steps under Restore from a backup in [Back up your Ri](/docs/guides/backups).
 
 ## Encrypt everything before it leaves
 

@@ -361,6 +361,10 @@ Places Ri can see on this computer, and the cloud storage rclone has set up.
 ri backup places [options]
 ```
 
+| Option | What it does |
+| --- | --- |
+| `--json` | print them as JSON (what Settings asks for) |
+
 ### ri backup add
 
 Add a place backups go: a folder, this computer, or cloud storage set up in rclone.
@@ -374,6 +378,7 @@ ri backup add [options] [folder]
 | `--this-computer` | the folder beside the Home, on this computer |
 | `--cloud <remote>` | an rclone remote and path, like b2:my-ri-backups |
 | `--label <name>` | what to call it |
+| `--json` | answer as JSON (what Settings asks for) |
 
 ### ri backup remove
 

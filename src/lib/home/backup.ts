@@ -310,16 +310,38 @@ export async function createHomeBackup(opts: CreateBackupOptions): Promise<Backu
   return manifest;
 }
 
+/**
+ * True for a path a manifest may name: relative, POSIX, and never climbing
+ * out of the folder it's read from or restored into. Backups live in synced
+ * and shared folders now, so a manifest is checked before anything follows it.
+ */
+export function isContainedPath(rel: unknown): rel is string {
+  if (typeof rel !== 'string' || rel.length === 0 || rel.includes('\\') || rel.includes('\0')) return false;
+  if (rel.startsWith('/') || /^[A-Za-z]:/.test(rel)) return false;
+  return rel.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+}
+
+function assertContained(manifest: BackupManifest, dir: string): void {
+  const named = [
+    ...manifest.files.map((f) => f.path),
+    ...(manifest.packed ? [manifest.packed.database.file, ...(manifest.packed.secrets ? [manifest.packed.secrets.file] : [])] : []),
+  ];
+  const bad = named.find((rel) => !isContainedPath(rel));
+  if (bad !== undefined) throw new Error(`${dir} names a file outside itself (${String(bad)}), so it was not used.`);
+}
+
 export function readBackupManifest(dir: string): BackupManifest {
   const file = path.join(dir, BACKUP_MANIFEST);
   if (!fs.existsSync(file)) throw new Error(`No ${BACKUP_MANIFEST} in ${dir}.`);
   const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as BackupManifest;
+  if (!manifest || !Array.isArray(manifest.files)) throw new Error(`${dir}'s ${BACKUP_MANIFEST} isn't a backup manifest.`);
   if (manifest.format !== BACKUP_FORMAT_VERSION && manifest.format !== PACKED_BACKUP_FORMAT_VERSION) {
     throw new Error(`Unsupported backup format ${manifest.format} (expected ${BACKUP_FORMAT_VERSION} or ${PACKED_BACKUP_FORMAT_VERSION}). Update Ri, then try again.`);
   }
   if (manifest.format === PACKED_BACKUP_FORMAT_VERSION && !manifest.packed) {
     throw new Error(`${dir} says it is packed but doesn't say how.`);
   }
+  assertContained(manifest, dir);
   return manifest;
 }
 
@@ -417,7 +439,9 @@ export async function restoreHomeBackup(opts: RestoreOptions): Promise<RestoreRe
       throw new RecoveryKeyError("That recovery key belongs to different backups. Find the key that was showing in Settings, Backups when this backup was made.");
     }
     const files = unlockSecrets(fs.readFileSync(path.join(backupDir, lockedSecrets.file)), key);
-    secrets = new Map(files.map((f) => [f.path, f.data]));
+    // Only what the manifest lists is ever written, so a secret can't name its own way out.
+    const listed = new Set(manifest.files.filter((f) => isPackedEntry(manifest, f.path)).map((f) => f.path));
+    secrets = new Map(files.filter((f) => listed.has(f.path)).map((f) => [f.path, f.data]));
   }
   const secretsLeftOut = !!lockedSecrets && !secrets;
 

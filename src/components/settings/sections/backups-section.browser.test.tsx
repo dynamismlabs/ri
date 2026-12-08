@@ -51,8 +51,10 @@ beforeAll(async () => {
       if(q.get('cloud')==='1')places.push(place('c9','cloud','Backblaze','b2:my-ri-backups',{...saved(),backups:[backup('b2:my-ri-backups','ri-20261207-033000',day(-1,3,30),5.2*1024**3)]}));
       const rclone=q.get('rclone')==='none'?{installed:false,remotes:[]}:q.get('rclone')==='empty'?{installed:true,remotes:[]}:{installed:true,remotes:['b2:','mini:']};
       export const state=window.backupServer??={calls:[],key:'ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567-ABCD-EFGH-IJKL-MNOP-QRST',
-        places:{suggestions:[{kind:'this-computer',label:'This computer',path:HOME,offComputer:false},{kind:'icloud',label:'iCloud Drive',path:ICLOUD,offComputer:true},{kind:'drive',label:'Backup Drive',path:'/Volumes/Backup Drive/Ri Backups',offComputer:true}],rclone},
-        overview:{places,onlyThisComputer:!places.some(p=>p.offComputer),placeChosen:has||partial,keep:7,running:null,lastAttempt:has?done:partial?missed:null,lastSuccess:has?done:null,failingSince:partial?missed.startedAt:null,nextAt:day(1,3,30),enabled:true}};
+        places:q.get('problem')==='1'
+          ?{suggestions:[{kind:'this-computer',label:'This computer',path:HOME,offComputer:false}],rclone,problem:"Ri couldn't look for drives and cloud folders here. It didn't answer within 20 seconds. If a drive isn't answering, disconnect it and try again."}
+          :{suggestions:[{kind:'this-computer',label:'This computer',path:HOME,offComputer:false},{kind:'icloud',label:'iCloud Drive',path:ICLOUD,offComputer:true},{kind:'drive',label:'Backup Drive',path:'/Volumes/Backup Drive/Ri Backups',offComputer:true}],rclone},
+        overview:{places,homeFolder:null,onlyThisComputer:!places.some(p=>p.offComputer),placeChosen:has||partial,keep:7,running:null,lastAttempt:has?done:partial?missed:null,lastSuccess:has?done:null,failingSince:partial?missed.startedAt:null,nextAt:day(1,3,30),enabled:true}};
       export const settle=()=>{state.overview.onlyThisComputer=!state.overview.places.some(p=>p.offComputer);};
       export const newPlace=place;
       export const later=(ms=120)=>new Promise(resolve=>setTimeout(resolve,ms));`;
@@ -331,6 +333,16 @@ it('keeps how many each place holds', async () => {
     await page.getByRole('option', { name: '14 backups' }).click();
     await expect.poll(async () => (await server(page)).calls).toEqual([['setKeep', 14]]);
     expect(await page.getByText('each place removes its oldest past this many', { exact: false }).count()).toBe(1);
+  } finally { await page.close(); }
+});
+
+it("says when it couldn't look for drives, and still offers another folder and cloud storage", async () => {
+  const page = await open({ problem: '1', backups: '1' });
+  try {
+    await page.getByRole('button', { name: 'Add a place' }).click();
+    await page.getByText("Ri couldn't look for drives and cloud folders here.", { exact: false }).waitFor();
+    expect(await page.getByText('Another folder', { exact: true }).count()).toBe(1);
+    expect(await page.getByText('Cloud storage', { exact: true }).count()).toBe(1);
   } finally { await page.close(); }
 });
 

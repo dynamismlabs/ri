@@ -77,7 +77,7 @@ function topLevelName(command: Command): string {
  * lifecycle. Everything personal (agents, triggers, the browser, pairing,
  * setup, snapshots) belongs to a person's home (docs/homes-spec.md §9.2).
  */
-const TEAM_COMMANDS = new Set(['team', 'start', 'stop', 'status', 'service', 'update', 'doctor', 'tls', 'perf', 'help']);
+const TEAM_COMMANDS = new Set(['team', 'start', 'stop', 'status', 'service', 'update', 'doctor', 'tls', 'perf', 'help', 'backup']);
 
 export function refusalFor(commandName: string, subcommand?: string): string | null {
   // ACP is a remote protocol client. Its connection credential, not this folder, authorizes it.
