@@ -9,6 +9,7 @@ import type { StreamEvent } from '@agentex/agent';
 import type { ChatEventSource, CreateChatEventInput } from '@/db/types';
 import { isChatRateLimitFailure } from '@/lib/harness/rate-limit-failure';
 import { decodeBackgroundTaskEvent, isActiveBackgroundTaskEvent } from '@/lib/executor/background-task-event';
+import { PLAN_EVENT_CONTENT } from '@/lib/executions/plan';
 
 /** Render a rate_limit event's content as a human sentence. */
 function formatRateLimitContent(
@@ -276,6 +277,15 @@ function parseEvent(chatSessionId: string, event: StreamEvent): CreateChatEventI
         content: friendly,
       };
     }
+    // The agent's plan (agentex 0.0.57+). A system row the transcript skips:
+    // the plan box at the end of the chat reads it (lib/executions/plan.ts).
+    case 'plan':
+      return {
+        ...base,
+        role: 'system',
+        source: 'system' satisfies ChatEventSource,
+        content: PLAN_EVENT_CONTENT,
+      };
     case 'unknown':
       return mapUnknownEvent(chatSessionId, event, externalEventId, createdAt);
     default: {

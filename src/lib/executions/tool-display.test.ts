@@ -205,3 +205,13 @@ describe('FILE_TOOL_NAMES', () => {
     }
   });
 });
+
+describe('isPlumbingTool', () => {
+  it('counts every harness\'s to-do tools, which the plan box shows instead', () => {
+    for (const name of ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'update_plan', 'todowrite']) {
+      expect(isPlumbingTool(name)).toBe(true);
+    }
+    expect(isPlumbingTool('Bash')).toBe(false);
+    expect(isPlumbingTool('Task')).toBe(false);
+  });
+});

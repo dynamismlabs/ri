@@ -105,6 +105,8 @@ export function describeChatStatus(
   formatAgo: (iso: string | null) => string,
   /** The device an execution elsewhere runs on, for the states that name it. */
   where: { name: string; lastSeenAt: string | null } | null = null,
+  /** Subagents the agent will hear back from, for `background`. 0 when it asked you something. */
+  waitingOnSubagents = 0,
 ): ChatStatusDescription {
   const name = where?.name ?? 'Its device';
   const heard = where?.lastSeenAt ? formatAgo(where.lastSeenAt) : '';
@@ -149,6 +151,14 @@ export function describeChatStatus(
         title: `${name} said it was going to sleep. Its work continues when it wakes, and a message sent meanwhile waits for it.`,
       };
     case 'background':
+      if (waitingOnSubagents > 0) {
+        return {
+          label: `Waiting on ${waitingOnSubagents} ${waitingOnSubagents === 1 ? 'subagent' : 'subagents'}`,
+          tone: 'sky',
+          pulse: false,
+          title: 'No reply needed. The agent continues when they finish, and Ri lets you know if it needs you.',
+        };
+      }
       return {
         label: lastOutcomeEventAt ? finished : 'Turn finished',
         detail: 'background task running',

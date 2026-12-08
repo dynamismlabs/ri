@@ -2556,6 +2556,14 @@ export const isBackgroundTaskEvent = (t: { source: AnySQLiteColumn; content: Any
   sql`(${t.source} = 'background_task' OR (${t.source} = 'system' AND ${t.content} IN ('background_task', 'task_started', 'task_progress', 'task_updated', 'task_notification')))`;
 
 /**
+ * A stored plan: the agent's to-do list (lib/executions/plan.ts). The plan box
+ * reads a chat's plans through `idx_chat_events_plan`, which holds only these
+ * rows. Literal SQL, like `isBackgroundTaskEvent`, so the index applies.
+ */
+export const isPlanEvent = (t: { source: AnySQLiteColumn; content: AnySQLiteColumn }) =>
+  sql`(${t.source} = 'system' AND ${t.content} = 'plan')`;
+
+/**
  * A chat paused on a sign-in. The "sessions paused for login" check finds its
  * candidates through `idx_chat_events_auth_required`, which holds only these
  * rows. Literal SQL, like `isBackgroundTaskEvent`, so the index applies.
@@ -2676,6 +2684,12 @@ export const chatEvents = sqliteTable(
     index('idx_chat_events_background_task')
       .on(table.sessionId)
       .where(isBackgroundTaskEvent(table)),
+    // A chat's plans, for the plan box. The latest can sit far behind the
+    // loaded page once subagents stream their steps, and without this the
+    // lookup walked every event of the chat.
+    index('idx_chat_events_plan')
+      .on(table.sessionId)
+      .where(isPlanEvent(table)),
     // The few chats ever paused on a sign-in, so the paused-sessions poll
     // (every 30s) checks those instead of probing every active chat.
     index('idx_chat_events_auth_required')

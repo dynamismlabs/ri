@@ -1,4 +1,4 @@
-import { backgroundWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
+import { backgroundWork, liveTaskIds, planWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
 import type { ChatEventRecord, EmailDraft, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
@@ -37,6 +37,7 @@ export class GalleryRuntime {
       if (state === 'approved') this.events.push(event('approval_response', { toolInput: { outcome: 'approve', approvalIds: ['gallery-approval'] } }));
     }
     if (example === 'activity' && state === 'background') this.events = backgroundWork();
+    if (example === 'activity' && state === 'plan') this.events = planWork();
     if (example === 'connections') {
       this.events = [event('connection_request', { toolInput: CONNECTION_VIEW })];
       if (state === 'connected') this.events.push(connectionResponse('allowed'));
@@ -110,7 +111,11 @@ export class GalleryRuntime {
     }
     if (path === 'sessions.pendingInputGet') return this.pending;
     if (path === 'sessions.restartPost') { this.changed('Example chat restarted. No harness stopped'); return { ok: true }; }
-    if (path === 'sessions.runtimeStatusGet') return { running: this.pending.length > 0, backgroundTasks: false, backgroundTaskIds: [], canStop: true, activeTurnId: null };
+    if (path === 'sessions.runtimeStatusGet') {
+      const live = liveTaskIds(this.events);
+      return { running: this.pending.length > 0, backgroundTasks: live.length > 0, backgroundTaskIds: live, canStop: true, activeTurnId: null };
+    }
+    if (path === 'sessions.planGet') return this.events.filter((row) => row.source === 'system' && row.content === 'plan');
     if (path === 'sessions.pendingInputRequestIdPost') {
       this.pending = [];
       if (body.enableAutoMode) this.autoMode = true;

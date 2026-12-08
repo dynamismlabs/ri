@@ -377,9 +377,12 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       const leftRunningOutcome = leftRunning && !leftRunning.isActive
         ? backgroundTaskOutcomePresentation(leftRunning.status)
         : null;
-      const pr =
-        extractPullRequestUrl(paired?.content) ??
-        extractPullRequestUrl(typeof event.toolInput === 'string' ? event.toolInput : null);
+      // A PR this call made or touched: a command's output (`gh pr create`) or
+      // a GitHub tool's result. Reading, searching and fetching only mention
+      // PRs, and a web search that listed one showed it as this call's PR.
+      const pr = d.kind === 'read' || d.kind === 'search' || d.kind === 'web' ? null
+        : extractPullRequestUrl(paired?.content) ??
+          extractPullRequestUrl(typeof event.toolInput === 'string' ? event.toolInput : null);
       // A call that spawns nested work owns that work's whole transcript.
       // Those events arrive on this session's stream tagged with this call's
       // id; showing them here is what keeps them out of the parent

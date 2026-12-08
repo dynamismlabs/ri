@@ -10,7 +10,6 @@ import {
 	type MainChatIntro,
 } from '@/components/chat/main-chat-intro';
 import { ChatMenu } from '@/components/chat-ui/chat-menu';
-import { BackgroundTasksBar } from '@/components/chat-ui/activity/background-tasks-bar';
 import {
 	ExecutionComposer,
 	type ExecutionComposerHandle,
@@ -272,11 +271,6 @@ function ChatSession({
       <div className={cn('flex-shrink-0 bg-background', clearBox)}>
         <ChatRecovery sessionId={session.id} runtime={runtime} />
         <PendingInputArea sessionId={session.id} />
-        <BackgroundTasksBar
-          sessionId={session.id}
-          runtimeHasBackgroundTasks={runtime?.backgroundTasks}
-          runtimeBackgroundTaskIds={runtime?.backgroundTaskIds}
-        />
         <ExecutionComposer
           ref={composerHandleRef}
           sessionId={session.id}

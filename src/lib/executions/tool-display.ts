@@ -304,7 +304,18 @@ export function isSubagentTool(toolName: string | null | undefined): boolean {
 
 /** PTY plumbing rows (Codex) — high-volume, low-signal; folded + uncounted. */
 export function isPlumbingTool(toolName: string | null | undefined): boolean {
-  return toolName === 'write_stdin' || toolName === 'read_thread_terminal';
+  return toolName === 'write_stdin' || toolName === 'read_thread_terminal' || isPlanTool(toolName);
+}
+
+/**
+ * The agent's to-do tools: Claude's Tasks and TodoWrite, Codex's update_plan,
+ * OpenCode's todowrite. Each call moves the plan box at the end of the chat
+ * (lib/executions/plan.ts), so a row per call would only repeat it.
+ */
+const PLAN_TOOLS: ReadonlySet<string> = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'update_plan', 'todowrite', 'todoread']);
+
+export function isPlanTool(toolName: string | null | undefined): boolean {
+  return !!toolName && PLAN_TOOLS.has(toolName);
 }
 
 // ─── Result summaries ────────────────────────────────────────────────────

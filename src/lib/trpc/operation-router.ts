@@ -136,6 +136,7 @@ import * as operation116 from "@/lib/server/operations/sessions/[id]";
 import * as operation117 from "@/lib/server/operations/sessions/[id]/archive";
 import * as operation118 from "@/lib/server/operations/sessions/[id]/auto-merge";
 import * as operation119 from "@/lib/server/operations/sessions/[id]/background-tasks";
+import * as sessionPlan from "@/lib/server/operations/sessions/[id]/plan";
 import * as operation120 from "@/lib/server/operations/sessions/[id]/close-chat";
 import * as operation121 from "@/lib/server/operations/sessions/[id]/commit";
 import * as operation122 from "@/lib/server/operations/sessions/[id]/continue";
@@ -501,6 +502,7 @@ export const internalRouters = {
     archivePost: sp.input(operation117.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation117.POST(input, operationContext(ctx.request, input, "/sessions/[id]/archive")))),
     autoMergePost: sharedActionProcedure('openAgentTerminal').input(operation118.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation118.POST(input, operationContext(ctx.request, input, "/sessions/[id]/auto-merge")))),
     backgroundTasksGet: sp.input(operation119.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation119.GET(input, operationContext(ctx.request, input, "/sessions/[id]/background-tasks")))),
+    planGet: sp.input(sessionPlan.GETInput).query(async ({ input, ctx }) => unwrapOperation(await sessionPlan.GET(input, operationContext(ctx.request, input, "/sessions/[id]/plan")))),
     closeChatPost: sp.input(operation120.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation120.POST(input, operationContext(ctx.request, input, "/sessions/[id]/close-chat")))),
     commitPost: sp.input(operation121.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation121.POST(input, operationContext(ctx.request, input, "/sessions/[id]/commit")))),
     continuePost: sp.input(operation122.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation122.POST(input, operationContext(ctx.request, input, "/sessions/[id]/continue")))),

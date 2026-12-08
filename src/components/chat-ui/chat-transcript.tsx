@@ -60,6 +60,8 @@ export interface ChatTranscriptProps {
   voiceSentIds?: ReadonlySet<string>;
   scrollClassName?: string;
   before?: ReactNode;
+  /** After the last row and the working line: where the work stands (the plan box). */
+  after?: ReactNode;
   eventHeader?: (event: Pick<ChatEventDTO, 'id' | 'source'>) => ReactNode;
   eventFooter?: (event: Pick<ChatEventDTO, 'id' | 'source'>) => ReactNode;
   /**
@@ -73,7 +75,7 @@ export interface ChatTranscriptProps {
 }
 
 /** The same event grouping, paging, scroll anchoring and renderer for every execution audience. */
-export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, eventHeader, eventFooter, newSince = null, readerMemberId = null }: ChatTranscriptProps) {
+export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, after, eventHeader, eventFooter, newSince = null, readerMemberId = null }: ChatTranscriptProps) {
   hot('render ChatTranscript');
   const { density } = useTranscriptDensity();
 
@@ -282,6 +284,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
         })}
 
         {isRunning && <ThinkingState since={thinkingSince} />}
+        {after}
         <ScrollOnSend trigger={latestUserEventId} />
       </ConversationContent>
       {isLoadingOlder && (

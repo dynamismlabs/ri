@@ -59,11 +59,17 @@ export function useChatStatus({
   workspace,
   isRunning,
   hasBackgroundTasks,
+  waitingOnSubagents = 0,
 }: {
   session: ChatSessionWithExecution;
   workspace: WorkspaceRecord | undefined;
   isRunning: boolean;
   hasBackgroundTasks: boolean;
+  /**
+   * Subagents the agent started that are still running, where the caller has
+   * the chat's events (the chat's own header). Lists leave it out.
+   */
+  waitingOnSubagents?: number;
 }): ChatStatusDescription {
   useMinuteTick();
   const { pendingInputSessionIds } = useWorkActivity();
@@ -108,6 +114,8 @@ export function useChatStatus({
     lastOutcomeEventAt,
     formatCompactRelative,
     remote ? { name: remote.name, lastSeenAt: device?.lastSeenAt ?? null } : null,
+    // The agent continues when they finish, unless it asked you something.
+    session.turnStatus?.needsYou ? 0 : waitingOnSubagents,
   );
 }
 

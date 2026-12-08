@@ -774,6 +774,9 @@ async function startSession(spec: SessionSpec, admission?: () => boolean | Promi
   const config: ProviderConfig = {
     ...runtimeContext.config,
     unattendedPermissionPolicy: 'deny',
+    // The agent's own to-do list, which each harness ships switched off: it
+    // is the plan box at the end of the chat (lib/executions/plan.ts).
+    planTools: true,
     ...(perm.skipPermissions ? { skipPermissions: true } : {}),
     ...(perm.planMode ? { planMode: true } : {}),
   };

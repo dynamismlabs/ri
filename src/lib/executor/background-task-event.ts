@@ -35,7 +35,16 @@ export interface DecodedBackgroundTaskEvent {
   status: BackgroundTaskStatus | null;
   description: string | null;
   summary: string | null;
+  /** The task that started this one, when a subagent started it. Null for the chat's own tasks. */
   parentTaskId: string | null;
+  /**
+   * Whether the task runs detached from the call that started it, so the turn
+   * can end while it keeps going. `false` is a foreground step the agent is
+   * waiting on: Claude reports a long foreground command or subagent as a
+   * task too. Null when the record does not say (agentex <= 0.0.56 outside
+   * Claude, whose raw record carries it).
+   */
+  backgrounded: boolean | null;
   providerType: string | null;
   /** Claude launch tool id, available on legacy events and normalized raw. */
   toolUseId: string | null;
@@ -107,6 +116,10 @@ function str(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+function bool(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null;
+}
+
 function num(value: unknown): number | null {
   return typeof value === 'number' ? value : null;
 }
@@ -155,7 +168,9 @@ export function decodeBackgroundTaskEvent(value: unknown): DecodedBackgroundTask
       status: status(event.status),
       description: str(event.description) ?? str(patch?.description),
       summary: str(event.summary) ?? str(raw?.summary),
-      parentTaskId: str(event.parentTaskId),
+      // agentex 0.0.57+ names both; older builds left them on Claude's raw record.
+      parentTaskId: str(event.parentTaskId) ?? str(raw?.parent_task_id),
+      backgrounded: bool(event.backgrounded) ?? bool(raw?.is_backgrounded) ?? bool(patch?.is_backgrounded),
       providerType: str(event.providerType),
       toolUseId: str(event.toolUseId) ?? str(raw?.tool_use_id),
       report: reportFrom(event.report),
@@ -188,6 +203,7 @@ export function decodeBackgroundTaskEvent(value: unknown): DecodedBackgroundTask
     description: patch ? str(patch.description) : str(raw.description),
     summary: str(raw.summary),
     parentTaskId: str(raw.parent_task_id),
+    backgrounded: bool(patch ? patch.is_backgrounded : raw.is_backgrounded),
     providerType: 'claude',
     // agentex <= 0.0.32 had no delivery/patch distinction on the wire.
     report: null,
@@ -203,4 +219,14 @@ export function decodeBackgroundTaskEvent(value: unknown): DecodedBackgroundTask
 export function isActiveBackgroundTaskEvent(event: DecodedBackgroundTaskEvent): boolean {
   if (event.status && TERMINAL_BACKGROUND_TASK_STATUSES.has(event.status)) return false;
   return event.phase !== 'completed';
+}
+
+/**
+ * Whether a task is work the chat's agent left running: one it started itself
+ * (not a subagent's helper) that runs in the background (not the foreground
+ * step it is waiting on). This is what "still going" counts: a subagent the
+ * agent will hear back from, or a command such as a dev server.
+ */
+export function isLeftRunning(task: { parentTaskId?: string | null; backgrounded?: boolean | null }): boolean {
+  return !task.parentTaskId && task.backgrounded !== false;
 }

@@ -232,6 +232,11 @@ export const sessionsApi = {
     return trpcClient.sessions.backgroundTasksGet.query({params: {id: id}, query: rpcQuery({ ids: taskIds.join(',') })});
   },
 
+  /** The chat's stored plans (the agent's to-do list), oldest first. */
+  plan(id: string) {
+    return trpcClient.sessions.planGet.query({ params: { id } });
+  },
+
   /**
    * Tool calls by id, with their results: the launch rows of subagents whose
    * steps are on the loaded page while the launch is further back.
