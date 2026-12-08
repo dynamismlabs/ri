@@ -107,6 +107,11 @@ export function describeChatStatus(
   where: { name: string; lastSeenAt: string | null } | null = null,
   /** Subagents the agent will hear back from, for `background`. 0 when it asked you something. */
   waitingOnSubagents = 0,
+  /**
+   * The agent said its last turn needs nothing from you (`needs_you: false`).
+   * Only that says no reply is needed: silence never does.
+   */
+  nothingNeeded = false,
 ): ChatStatusDescription {
   const name = where?.name ?? 'Its device';
   const heard = where?.lastSeenAt ? formatAgo(where.lastSeenAt) : '';
@@ -156,7 +161,9 @@ export function describeChatStatus(
           label: `Waiting on ${waitingOnSubagents} ${waitingOnSubagents === 1 ? 'subagent' : 'subagents'}`,
           tone: 'sky',
           pulse: false,
-          title: 'No reply needed. The agent continues when they finish, and Ri lets you know if it needs you.',
+          title: nothingNeeded
+            ? 'No reply needed. The agent continues when they finish, and Ri lets you know if it needs you.'
+            : 'The agent continues when they finish. Its last message says whether it needs anything from you.',
         };
       }
       return {

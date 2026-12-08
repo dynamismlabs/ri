@@ -88,8 +88,9 @@ export function planSummary(steps: readonly PlanStep[]): string {
 /**
  * The step a piece of work belongs to: the one in progress when it started,
  * in the latest plan written by then. A reviewer started during "Review the
- * fix" stays under that step after the agent moves on. Falls back to the
- * step in progress now, else null (listed after the steps).
+ * fix" stays under that step after the agent moves on, and goes unclaimed
+ * (null, listed after the steps) once the agent drops that step. Work started
+ * before any step was under way falls back to the step in progress now.
  */
 export function stepForWork(history: readonly PlanSnapshot[], startedAt: string | undefined, current: PlanSnapshot | null): string | null {
   if (startedAt && current) {
@@ -99,16 +100,22 @@ export function stepForWork(history: readonly PlanSnapshot[], startedAt: string 
       else break;
     }
     const then = atStart?.steps.find((step) => step.status === 'in_progress');
-    // The same step now. Codex and OpenCode number steps by position, so a step
-    // inserted above shifts every id after it: match the title first, then a
-    // stable id with that title, then an id alone (Claude's, when the agent
-    // renamed the step).
-    const now = then && (
-      current.steps.find((step) => step.id === then.id && step.title === then.title)
-      ?? current.steps.find((step) => step.title === then.title)
-      ?? current.steps.find((step) => step.id === then.id)
-    );
-    if (now) return now.id;
+    if (then) return sameStep(then, atStart!, current)?.id ?? null;
   }
   return current?.steps.find((step) => step.status === 'in_progress')?.id ?? null;
+}
+
+/**
+ * `step` from an earlier plan, found in `current`. Codex and OpenCode number
+ * steps by position, so a step added or removed above shifts every id after
+ * it: match the title first (with the same id, then alone). An id alone
+ * counts only for a rename, a title the earlier plan didn't have. One it did
+ * have is a different step that moved into that position.
+ */
+function sameStep(step: PlanStep, earlier: PlanSnapshot, current: PlanSnapshot): PlanStep | null {
+  const byTitle = current.steps.find((s) => s.id === step.id && s.title === step.title)
+    ?? current.steps.find((s) => s.title === step.title);
+  if (byTitle) return byTitle;
+  const byId = current.steps.find((s) => s.id === step.id);
+  return byId && !earlier.steps.some((s) => s.title === byId.title) ? byId : null;
 }

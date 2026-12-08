@@ -80,6 +80,20 @@ describe('stepForWork', () => {
     expect(stepForWork([before, after], '2026-12-08T10:05:00Z', after)).toBe('7');
   });
 
+  it('leaves work unclaimed when the agent drops its numbered step, not under the step that moved up', () => {
+    // Codex and OpenCode number by position: removing "Review the fix" makes "Hand it over" step 2.
+    const before: PlanSnapshot = { at: '2026-12-08T10:00:00Z', explanation: null, steps: [
+      { id: '1', title: 'Fix it', activeTitle: null, status: 'completed' },
+      { id: '2', title: 'Review the fix', activeTitle: null, status: 'in_progress' },
+      { id: '3', title: 'Hand it over', activeTitle: null, status: 'pending' },
+    ] };
+    const after: PlanSnapshot = { at: '2026-12-08T10:10:00Z', explanation: null, steps: [
+      { id: '1', title: 'Fix it', activeTitle: null, status: 'completed' },
+      { id: '2', title: 'Hand it over', activeTitle: null, status: 'in_progress' },
+    ] };
+    expect(stepForWork([before, after], '2026-12-08T10:05:00Z', after)).toBeNull();
+  });
+
   it('is null when no step is under way', () => {
     const done = { at: 't', steps: steps(4), explanation: null };
     expect(stepForWork([done], '2026-12-08T10:06:00Z', done)).toBeNull();

@@ -116,6 +116,7 @@ export function useChatStatus({
     remote ? { name: remote.name, lastSeenAt: device?.lastSeenAt ?? null } : null,
     // The agent continues when they finish, unless it asked you something.
     session.turnStatus?.needsYou ? 0 : waitingOnSubagents,
+    session.turnStatus?.needsYou === false,
   );
 }
 

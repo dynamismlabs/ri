@@ -78,6 +78,14 @@ describe('describeChatStatus', () => {
     expect(describeChatStatus('background', '2026-07-15T20:00:00.000Z', ago('3m'), null, 0).label).toBe('Finished 3m ago');
   });
 
+  it('says no reply is needed only when the agent said so', () => {
+    const said = describeChatStatus('background', '2026-07-15T20:00:00.000Z', ago('3m'), null, 2, true);
+    expect(said.title).toMatch(/^No reply needed\./);
+    const silent = describeChatStatus('background', '2026-07-15T20:00:00.000Z', ago('3m'), null, 2);
+    expect(silent.label).toBe('Waiting on 2 subagents');
+    expect(silent.title).not.toMatch(/no reply/i);
+  });
+
   it('background work never looks like the agent working', () => {
     const working = describeChatStatus('working', null, ago(''));
     const background = describeChatStatus('background', '2026-07-15T20:00:00.000Z', ago('3m'));
