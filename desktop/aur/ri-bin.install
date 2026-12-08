@@ -1,0 +1,20 @@
+# pacman runs these after installing or upgrading ri-bin (desktop/aur-package.mjs).
+
+# Chromium's sandbox needs its setuid helper only where the kernel won't give an
+# unprivileged user namespaces of its own, as electron-builder's deb decides.
+_ri_sandbox() {
+  if [ -L /proc/self/ns/user ] && [ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo 1)" = 1 ]; then
+    chmod 0755 /opt/Ri/chrome-sandbox
+  else
+    chmod 4755 /opt/Ri/chrome-sandbox
+  fi
+}
+
+post_install() {
+  _ri_sandbox
+  echo "Open Ri from your app launcher, or run ri-desktop. For the ri command, use Add ri to Terminal in Ri's Settings, under This computer."
+}
+
+post_upgrade() {
+  _ri_sandbox
+}

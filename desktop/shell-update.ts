@@ -11,15 +11,24 @@ let updating = false;
 let backgroundVersion: string | undefined;
 
 /** macOS only lets an app with an Apple-issued signature replace itself. On Linux only
- * an AppImage can: a copy installed from a .deb belongs to the package manager. */
+ * an AppImage can: a copy installed from a .deb or the Arch package belongs to the package manager. */
 function canReplaceItself() {
   if (process.platform === 'linux') return !!process.env.APPIMAGE;
   return process.platform !== 'darwin' || appleSigned(path.resolve(app.getPath('exe'), '../../..'));
 }
 
-const cantReplaceItself = () => process.platform === 'linux'
-  ? 'A copy installed from a .deb updates when you install the newer .deb. Ri itself still updates, and so do the pages the app shows.'
-  : 'macOS only lets an app signed by its developer replace itself. Ri itself still updates. To get a newer app, install a new copy from its dmg.';
+/** Which package manager installed this copy: electron-builder writes `deb` into
+ * resources/package-type, and the Arch package (desktop/aur-package.mjs) rewrites it to `pacman`. */
+function linuxPackageType() {
+  try { return fs.readFileSync(path.join(process.resourcesPath, 'package-type'), 'utf8').trim(); }
+  catch { return undefined; }
+}
+
+const cantReplaceItself = () => process.platform !== 'linux'
+  ? 'macOS only lets an app signed by its developer replace itself. Ri itself still updates. To get a newer app, install a new copy from its dmg.'
+  : linuxPackageType() === 'pacman'
+    ? 'This copy updates with the rest of your system, through pacman or your AUR helper. Ri itself still updates, and so do the pages the app shows.'
+    : 'A copy installed from a .deb updates when you install the newer .deb. Ri itself still updates, and so do the pages the app shows.';
 
 function installedAppPart() {
   try { return (JSON.parse(fs.readFileSync(path.join(process.resourcesPath, 'desktop-config.json'), 'utf8')) as { appPart?: string }).appPart; }

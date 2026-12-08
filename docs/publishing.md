@@ -211,6 +211,28 @@ To pull a bad release, run it with `withdraw` and the version. Nothing moves to 
 
 A version can only be published once. To fix a mistake, publish the next one.
 
+## Arch Linux
+
+Arch and Omarchy get Ri from the AUR as `ri-bin`, which repackages the stable release's deb for x86_64 and aarch64 (`desktop/aur-package.mjs`), the way most Electron apps reach Arch. pacman owns the app, so it never replaces itself and says to update with the system when asked (`desktop/shell-update.ts` reads `resources/package-type`, which the package sets to `pacman`). The runtime inside it updates from the feed exactly as in the deb. The package installs the app in `/opt/Ri`, a `ri-desktop` command and the launcher entry. It leaves `/usr/bin/ri` alone: on Arch that's Ruby's documentation tool (`ruby-rdoc`), and pacman refuses two packages that claim one file. **Add `ri` to Terminal** in Settings puts Ri's own command in `~/.local/bin`, as on any Linux.
+
+`.github/workflows/aur.yml` keeps it current. After every run of **Publish a release** it reads the stable channel, and when the AUR is behind it:
+
+1. downloads both debs and checks each one's attestation and its checksum in the release's `downloads.json`
+2. writes `PKGBUILD` and `ri-bin.install`, builds the package in an Arch container, and lints it with namcap
+3. installs it, checks every library the app and its native modules need is there, runs the app's Electron and Node, installs `ruby-rdoc` beside it and removes it again
+4. pushes `PKGBUILD`, `.SRCINFO` and `ri-bin.install` to the AUR
+
+A new version starts at pkgrel 1. A change to the packaging, once it reaches main, publishes the same version with the next pkgrel. The AUR never moves back to an older version: after a withdraw it waits for the next release. Pull requests that change the packaging run steps 1 to 3 and never publish. Run it by hand with `gh workflow run aur.yml`, with `-f version=<x.y.z>` to package a version other than stable's.
+
+Publishing needs the AUR account that maintains `ri-bin` and an SSH key:
+
+1. Make a key for CI only: `ssh-keygen -t ed25519 -N '' -C ri-bin -f aur`.
+2. Create an account at [aur.archlinux.org](https://aur.archlinux.org) and paste `aur.pub` into **My Account**, under SSH Public Key.
+3. Add the contents of `aur` to the repository as the secret `AUR_SSH_PRIVATE_KEY`, then delete both files.
+4. Run `gh workflow run aur.yml`. The first push creates the package.
+
+Without the secret, the workflow builds and checks the package, then warns that nothing was published.
+
 ## Installing
 
 ```sh
@@ -219,6 +241,8 @@ ri start
 ```
 
 Or download the app for Mac, Windows or Linux from the newest release.
+
+On Arch Linux and Omarchy, `yay -S ri-bin` (or any AUR helper) installs the app.
 
 ## A dmg by hand
 
@@ -240,6 +264,7 @@ With `CSC_NAME` set to the certificate's name without "Developer ID Application:
 - **Windows doesn't update itself, and isn't signed.** Its installer is attached to each release and listed for the website, with no feed entry, so people install newer versions by hand. Without a code signing certificate, Windows warns on first run ("Windows protected your PC"). `release.yml` has an optional signing step, off until a provider is chosen and its secret `WINDOWS_SIGNING_CREDENTIALS` added. The step then needs the provider's signing command, and refuses to publish until it has one.
 - **The dmg itself isn't notarized.** The app inside it is signed, notarized and stapled, which is what Gatekeeper checks when it opens. A notarized dmg would also skip the check when the disk image opens.
 - **The deb's app doesn't update itself.** A copy installed from the `.deb` belongs to the package manager, so the app never replaces itself (`desktop/shell-update.ts`) and says so when asked to update. People get a newer app by installing the newer deb. The runtime inside it, which runs the Home and serves the pages the app shows, is staged into the installation's store on first launch and updates from the feed like any other, so most changes still arrive without a new deb. An apt repository would let `apt upgrade` cover the app too.
+- **The repository has no license file.** The deb says `License: unknown` and the Arch package says `LicenseRef-unknown`. Choosing a license changes both: `license` in `package.json` for the deb, and `renderPkgbuild` in `desktop/aur-package.mjs`.
 - **The Linux builds run on the oldest Ubuntu GitHub still offers**, since native modules only work on systems at least as new as the one that built them. When GitHub retires `ubuntu-22.04`, move to the next one and note which servers that leaves behind.
 
 GitHub Releases are free for a public repository, and so are its Actions minutes.

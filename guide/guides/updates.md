@@ -57,7 +57,7 @@ The desktop app updates itself separately from your Ri. It downloads the new app
 
 On Windows, Ri doesn't update itself yet. Close Ri and run the newer installer. Your tasks, notes and chats stay.
 
-On Linux, the AppImage updates itself. A copy installed from the `.deb` doesn't: install the newer `.deb` to update the app. Your Ri inside it still updates itself either way.
+On Linux, the AppImage updates itself. A copy installed from the `.deb` doesn't: install the newer `.deb` to update the app. A copy installed from the AUR updates with the rest of your system, through pacman or your AUR helper. Your Ri inside it still updates itself either way.
 
 ## Running from source
 

@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { BrowserWindow } from 'electron';
 
@@ -159,6 +162,22 @@ it('leaves a copy installed from a .deb to the package manager, and touches noth
   expect(mocks.checkRelease).not.toHaveBeenCalled();
   expect(mocks.updater.setFeedURL).not.toHaveBeenCalled();
   expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled();
+});
+
+it('sends a copy installed from the Arch package to the system update instead of a .deb', async () => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'APPIMAGE'));
+  const resources = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-package-type-'));
+  try {
+    fs.writeFileSync(path.join(resources, 'package-type'), 'pacman\n');
+    vi.stubGlobal('process', { ...process, platform: 'linux', env, resourcesPath: resources });
+    await updateDesktop(window as unknown as BrowserWindow, vi.fn(), vi.fn());
+    expect(mocks.dialog.showMessageBox).toHaveBeenCalledWith(window, expect.objectContaining({
+      message: "This copy of the app can't update itself", detail: expect.stringContaining('updates with the rest of your system, through pacman or your AUR helper'),
+    }));
+    await downloadDesktopUpdateInBackground();
+    expect(mocks.checkRelease).not.toHaveBeenCalled();
+    expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled();
+  } finally { fs.rmSync(resources, { recursive: true, force: true }); }
 });
 
 it('relaunches with the Home only once it moved to the version that downloaded', async () => {
