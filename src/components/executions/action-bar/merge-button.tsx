@@ -102,7 +102,8 @@ export function MergeButton({
     <>
       <ActionButton
         icon={<GitMerge size={11} />}
-        label={`Merge #${prNumber}`}
+        // The PR's number sits just left of this button, in its link.
+        label="Merge"
         onClick={() => setOpen(true)}
         disabled={!enabled}
         variant={variant}

@@ -1,3 +1,9 @@
 /* A box that holds controls gets a hairline border on the pane color, so the
    gray button inside never sits on gray. */
 html:root [data-slot="status-strip"] { border: 1px solid var(--line); border-radius: var(--control-radius); background-color: var(--pane); }
+
+/* Keep the PR link's leading CI check icon tinted by check status instead of
+   flattening to the button's neutral ink. */
+html:root .ri-button svg[data-pr-checks="passing"] { color: var(--success); }
+html:root .ri-button svg[data-pr-checks="pending"] { color: var(--warning-ink); }
+html:root .ri-button svg[data-pr-checks="failing"] { color: var(--danger); }
