@@ -48,7 +48,7 @@ You can also ask your main chat whether your backups are working. It can see the
 
 ## How much space backups take
 
-Each place keeps the newest 7 backups, and Ri removes older ones there. Change how many under **Keep**, or with `ri backup keep` and a number. Ri only ever removes its own backups from a place, never anything else in it.
+Each place keeps the newest 7 backups, and Ri removes older ones there. Change that for every place under **Keep**, or with `ri backup keep` and a number. A place can also keep its own number, chosen under **Keeps** on its row: a few in a cloud drive with little room, a month on a big drive. In a terminal, add `--place` and the place's name. Ri only ever removes its own backups from a place, never anything else in it.
 
 A backup is smaller than your Home, because Ri compresses the database. Files you attached are copied as they are. **Settings** shows the size of each backup, so multiply that by how many you keep to see how much room each place needs.
 

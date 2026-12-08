@@ -385,11 +385,15 @@ ri backup remove [options] <place>
 
 ### ri backup keep
 
-How many backups each place keeps (the oldest are removed)
+How many backups each place keeps (the oldest are removed), or one place's own number with --place.
 
 ```sh
 ri backup keep [options] <count>
 ```
+
+| Option | What it does |
+| --- | --- |
+| `--place <place>` | just this place, by number, name, folder or remote. `default` as the count makes it follow the others again |
 
 ### ri backup check
 

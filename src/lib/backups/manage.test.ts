@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PlaceError, addCloudPlace, addFolderPlace, confirmPlaces, findPlace, removePlace } from './manage';
+import { PlaceError, addCloudPlace, addFolderPlace, confirmPlaces, findPlace, removePlace, setPlaceKeep } from './manage';
 import { validateRemote } from './places';
 import { THIS_COMPUTER_ID, defaultPlace, readBackupSettings, readBackupStatus, recordBackupRun } from './state';
 
@@ -71,6 +71,13 @@ describe('places', () => {
     removePlace(place.id);
     expect(readBackupSettings().places.map((p) => p.id)).toEqual([THIS_COMPUTER_ID]);
     expect(readBackupStatus().places?.[place.id]).toBeUndefined();
+  });
+
+  it('can keep their own number of backups, and go back to the shared one', () => {
+    expect(setPlaceKeep(THIS_COMPUTER_ID, 30).places[0]).toMatchObject({ keep: 30 });
+    expect(setPlaceKeep(THIS_COMPUTER_ID, null).places[0]).not.toHaveProperty('keep');
+    expect(() => setPlaceKeep(THIS_COMPUTER_ID, 0)).toThrow(/whole number/);
+    expect(() => setPlaceKeep('gone', 3)).toThrow(/gone/);
   });
 
   it('can be kept as they are on purpose', () => {

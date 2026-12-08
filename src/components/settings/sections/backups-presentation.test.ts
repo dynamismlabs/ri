@@ -31,6 +31,8 @@ function place(patch: Partial<PlaceOverview> = {}): PlaceOverview {
     location: '/Users/me/ri-backups',
     isThisComputer: true,
     offComputer: false,
+    keep: 7,
+    ownKeep: false,
     lastAttempt: null,
     lastSuccess: null,
     backups: [],

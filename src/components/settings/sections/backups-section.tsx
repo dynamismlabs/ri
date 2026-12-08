@@ -279,6 +279,7 @@ function PlaceRow({ place, overview, starting, onSaved, onStarted }: {
               {place.isThisComputer && ", on this computer's own disk"}
             </p>
             <p className={cn('text-xs', PLACE_TONE[line.tone])}>{line.text}</p>
+            <PlaceKeep place={place} overview={overview} onSaved={onSaved} />
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -303,6 +304,44 @@ function PlaceRow({ place, overview, starting, onSaved, onStarted }: {
         </div>
       )}
     </li>
+  );
+}
+
+/**
+ * How many this place keeps: the same as the others, or its own number, for
+ * a cloud plan with little room or a big drive that can hold a month.
+ */
+function PlaceKeep({ place, overview, onSaved }: {
+  place: PlaceOverview;
+  overview: BackupOverview;
+  onSaved: (next: BackupOverview) => void;
+}) {
+  const id = useId();
+  const [busy, setBusy] = useState(false);
+  const SAME = 'same';
+  const change = async (value: string) => {
+    setBusy(true);
+    try {
+      onSaved(await trpcClient.backups.setPlaceKeep.mutate({ id: place.id, keep: value === SAME ? null : Number(value) }));
+    } catch (error) {
+      toast.error(apiErrorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex items-center gap-2 pt-1">
+      <label htmlFor={`${id}-keep`} className="text-xs text-muted-foreground">Keeps</label>
+      <Select value={place.ownKeep ? String(place.keep) : SAME} onValueChange={(value) => void change(value)} disabled={busy}>
+        <SelectField id={`${id}-keep`} size="sm" className="w-fit" aria-label={`How many backups ${place.label} keeps`}>
+          <SelectValue />
+        </SelectField>
+        <SelectContent>
+          <SelectItem value={SAME}>{`${overview.keep}, like the others`}</SelectItem>
+          {keepChoices(place.ownKeep ? place.keep : overview.keep).map((n) => <SelectItem key={n} value={String(n)}>{`${n} here`}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 
@@ -547,7 +586,7 @@ function KeepSetting({ overview, onSaved }: { overview: BackupOverview; onSaved:
     <section className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0 space-y-1">
         <h3 className="text-sm font-medium"><label htmlFor={`${id}-keep`}>Keep</label></h3>
-        <p id={`${id}-keep-help`} className="text-xs text-muted-foreground">Ri makes one a night, and each place removes its oldest past this many.</p>
+        <p id={`${id}-keep-help`} className="text-xs text-muted-foreground">Ri makes one a night, and each place removes its oldest past this many, unless you set its own number on it above.</p>
       </div>
       <Select value={String(overview.keep)} onValueChange={(value) => void change(value)} disabled={busy}>
         <SelectField id={`${id}-keep`} aria-describedby={`${id}-keep-help`} className="w-fit">

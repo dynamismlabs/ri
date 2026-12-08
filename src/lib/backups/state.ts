@@ -34,7 +34,7 @@ export const MAX_KEEP = 60;
  * remote and path (`b2:my-ri-backups`), for buckets and servers with no folder
  * on this computer (`cloud.ts`).
  */
-export type BackupPlace =
+export type BackupPlace = (
   | {
       id: string;
       kind: 'folder';
@@ -44,14 +44,18 @@ export type BackupPlace =
       /** True when it survives this computer dying: another drive, a share, a cloud drive's folder. */
       offComputer: boolean;
     }
-  | { id: string; kind: 'cloud'; remote: string; label: string };
+  | { id: string; kind: 'cloud'; remote: string; label: string }
+) & {
+  /** How many this place keeps, when it isn't the settings' `keep` (a small iCloud plan, a big drive). */
+  keep?: number;
+};
 
 export interface BackupSettings {
   /** Every backup goes to all of these. Never empty. */
   places: BackupPlace[];
   /** True once the person has chosen where backups go, this computer included. Get started asks until then. */
   placeChosen: boolean;
-  /** How many of this Home's backups each place keeps. */
+  /** How many of this Home's backups a place keeps, unless it says otherwise. */
   keep: number;
   /** Locks the Home's secrets inside each backup (`pack.ts`). */
   recoveryKey: string;
@@ -163,24 +167,35 @@ function readJson<T>(file: string): T | null {
   }
 }
 
+function normalizeKeep(value: unknown): number | undefined {
+  return Number.isInteger(value) ? Math.min(Math.max(value as number, 1), MAX_KEEP) : undefined;
+}
+
 function normalizePlace(raw: unknown): BackupPlace | null {
   if (!raw || typeof raw !== 'object') return null;
   const p = raw as Record<string, unknown>;
   if (typeof p.id !== 'string' || !p.id || typeof p.label !== 'string') return null;
+  const keep = normalizeKeep(p.keep);
+  const own = keep === undefined ? {} : { keep };
   if (p.kind === 'folder' && (p.path === null || (typeof p.path === 'string' && path.isAbsolute(p.path)))) {
-    return { id: p.id, kind: 'folder', path: p.path as string | null, label: p.label, offComputer: p.offComputer === true };
+    return { id: p.id, kind: 'folder', path: p.path as string | null, label: p.label, offComputer: p.offComputer === true, ...own };
   }
   if (p.kind === 'cloud' && typeof p.remote === 'string' && p.remote.includes(':')) {
-    return { id: p.id, kind: 'cloud', remote: p.remote, label: p.label };
+    return { id: p.id, kind: 'cloud', remote: p.remote, label: p.label, ...own };
   }
   return null;
+}
+
+/** How many backups a place keeps: its own number, or the settings' one. */
+export function keepFor(place: BackupPlace, settings: Pick<BackupSettings, 'keep'>): number {
+  return place.keep ?? settings.keep;
 }
 
 type StoredSettings = Partial<BackupSettings> & { place?: unknown };
 
 function normalizeSettings(raw: StoredSettings | null): BackupSettings | null {
   if (!raw || typeof raw.recoveryKey !== 'string' || !parseRecoveryKey(raw.recoveryKey)) return null;
-  const keep = Number.isInteger(raw.keep) ? Math.min(Math.max(raw.keep!, 1), MAX_KEEP) : DEFAULT_KEEP;
+  const keep = normalizeKeep(raw.keep) ?? DEFAULT_KEEP;
   const places = Array.isArray(raw.places) ? raw.places.map(normalizePlace).filter((p): p is BackupPlace => !!p) : [];
   // A single `place` from before places were a list.
   if (!Array.isArray(raw.places) && typeof raw.place === 'string' && path.isAbsolute(raw.place)) {

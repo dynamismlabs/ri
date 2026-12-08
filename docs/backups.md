@@ -41,7 +41,7 @@ any number of each:
 | `pack.ts` | zstd (built into Node, gzip on an older Node), the recovery key, and locking secrets. |
 | `run.ts` | One backup, start to finish, to every place. Pruning. Checking a backup. |
 | `cloud.ts` | rclone: find it, list its remotes, upload, list this Home's backups, remove. |
-| `manage.ts` | Adding and removing places, for Settings and the CLI. |
+| `manage.ts` | Adding and removing places and setting a place's own keep, for Settings and the CLI. |
 | `list.ts` | This Home's backups in a folder, from small files only. |
 | `schedule.ts` | When backups are due, the server's timer, the failure notification, and the overview Settings shows. |
 | `places.ts` | Places Ri can see on this computer, and checking a folder a person typed. |
@@ -69,7 +69,8 @@ Also: `src/cli/commands/backup.ts` (`ri backup`), `src/lib/actions/backup-action
 3. Sent to each place in turn. A folder gets a copy (cloned file by file where the disk allows)
    as `ri-<stamp>.partial`, renamed to `ri-<stamp>` when complete. Cloud storage gets it through
    `rclone copy`, the summary last, so a backup without one was cut short (and is removed after a
-   day). Then that place's backups past `keep` are removed. Only backups whose summary names this
+   day). Then that place's backups past its keep are removed: its own number when it has one
+   (a small iCloud plan, a big drive), otherwise the settings' `keep`. Only backups whose summary names this
    Home are ever removed, because a place can be shared between Homes or with the person's files.
 4. A place that fails doesn't stop the others. The run is `ok` only when every place got it, and
    its error names each place that didn't and why ("Saved to iCloud Drive, but not to Seagate
@@ -136,8 +137,6 @@ process, like a backup.
   doesn't do that kind of thing yet. Get started carries the ask instead.
 - **Shipping rclone with Ri.** Cloud storage needs rclone installed. Packaging it for four
   platforms waits until installing it is what people struggle with.
-- **Keep per place** (14 on a drive, 3 in iCloud). One number for every place until someone needs
-  two.
 - **Incremental backups.** Each backup is a full copy, which a cloud folder re-uploads nightly.
   zstd output doesn't dedupe, so this would need a chunked store like restic over the raw database.
 - **Encrypting the whole backup.** The guide shows rclone's crypt remote for people who want it.

@@ -4,7 +4,7 @@ import { openInTarget } from '@/lib/fs/open-target';
 import { homeOwnerProcedure, router } from '@/lib/trpc/init';
 import { rcloneRemotes } from './cloud';
 import { BACKUP_NAME } from './list';
-import { PlaceError, addCloudPlace, addFolderPlace, confirmPlaces, removePlace } from './manage';
+import { PlaceError, addCloudPlace, addFolderPlace, confirmPlaces, removePlace, setPlaceKeep } from './manage';
 import { suggestPlaces } from './places';
 import { backupOverview, startBackupProcess } from './schedule';
 import { MAX_KEEP, readBackupSettings, readRunning, updateBackupSettings } from './state';
@@ -52,6 +52,10 @@ export const backupsRouter = router({
     .mutation(({ input }) => changePlaces(() => removePlace(input.id))),
   /** Keep the places as they are and count it as chosen (backups staying on this computer, on purpose). */
   confirmPlaces: homeOwnerProcedure.mutation(() => changePlaces(() => confirmPlaces())),
+  /** One place's own keep, or null to follow the settings' number. */
+  setPlaceKeep: homeOwnerProcedure
+    .input(z.object({ id: placeId, keep: z.number().int().min(1).max(MAX_KEEP).nullable() }).strict())
+    .mutation(({ input }) => changePlaces(() => setPlaceKeep(input.id, input.keep))),
   setKeep: homeOwnerProcedure
     .input(z.object({ keep: z.number().int().min(1).max(MAX_KEEP) }).strict())
     .mutation(({ input }) => {

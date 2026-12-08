@@ -270,6 +270,23 @@ describe('pruning', () => {
     expect(fs.existsSync(path.join(place, 'photos'))).toBe(true);
   });
 
+  it('lets a place keep its own number while the others follow the shared one', async () => {
+    seedHome().close();
+    const big = path.join(tmp, 'big-drive');
+    fs.mkdirSync(big);
+    updateBackupSettings({ places: [folder(place), { ...folder(big, 'f2', 'Big Drive'), keep: 3 }, { ...cloud('b2:bucket'), keep: 1 }], placeChosen: true, keep: 2 });
+    const t0 = Date.now();
+    for (let i = 0; i < 4; i++) await runBackup({ by: 'schedule', now: new Date(t0 + i * 1000) });
+    expect(listBackups(place)).toHaveLength(2);
+    expect(listBackups(big)).toHaveLength(3);
+    expect(fs.readdirSync(path.join(tmp, 'cloud', 'b2', 'bucket'))).toHaveLength(1);
+    expect(backupOverview().places.map((p) => [p.label, p.keep, p.ownKeep])).toEqual([
+      ['Backup Drive', 2, false],
+      ['Big Drive', 3, true],
+      ['b2:bucket', 1, true],
+    ]);
+  });
+
   it('clears an upload to cloud storage that was cut short over a day ago', async () => {
     seedHome().close();
     const bucket = path.join(tmp, 'cloud', 'b2', 'bucket');

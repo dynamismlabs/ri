@@ -9,6 +9,7 @@ import { getAppRoot } from '@/lib/config/paths';
 import { rcloneRemotes } from './cloud';
 import { describeFolder, suggestPlaces, validatePlace, validateRemote } from './places';
 import {
+  MAX_KEEP,
   THIS_COMPUTER_ID,
   defaultPlace,
   forgetPlace,
@@ -66,6 +67,20 @@ export function removePlace(id: string): BackupSettings {
   const next = updateBackupSettings((s) => ({ places: s.places.filter((p) => p.id !== id), placeChosen: true }));
   forgetPlace(id);
   return next;
+}
+
+/** How many backups one place keeps, or null to follow the settings' number. */
+export function setPlaceKeep(id: string, keep: number | null): BackupSettings {
+  if (keep !== null && (!Number.isInteger(keep) || keep < 1 || keep > MAX_KEEP)) throw new PlaceError(`Give a whole number from 1 to ${MAX_KEEP}.`);
+  if (!readBackupSettings().places.some((p) => p.id === id)) throw new PlaceError('That place is gone.');
+  return updateBackupSettings((s) => ({
+    places: s.places.map((p) => {
+      if (p.id !== id) return p;
+      const rest = { ...p };
+      delete rest.keep;
+      return keep === null ? rest : { ...rest, keep };
+    }),
+  }));
 }
 
 /** Keep the places as they are, and count it as choosing (Get started's "Keep them on this computer"). */

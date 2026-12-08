@@ -41,6 +41,7 @@ import {
   claimRunning,
   currentKeyId,
   folderOf,
+  keepFor,
   readBackupSettings,
   recordBackupCheck,
   recordBackupRun,
@@ -229,10 +230,11 @@ async function backupOnce(opts: Required<Pick<RunBackupOptions, 'now' | 'log'>> 
     for (const place of settings.places) {
       opts.log(`Saving to ${place.label}...`);
       try {
+        const keep = keepFor(place, settings);
         const removed = place.kind === 'folder'
-          ? deliverToFolder(packed, place, settings.keep, root, opts.now)
-          : await deliverToCloud(packed, place, settings.keep, root, opts.now);
-        if (removed.length > 0) opts.log(`Removed ${removed.join(', ')} from ${place.label} (keeping ${settings.keep}).`);
+          ? deliverToFolder(packed, place, keep, root, opts.now)
+          : await deliverToCloud(packed, place, keep, root, opts.now);
+        if (removed.length > 0) opts.log(`Removed ${removed.join(', ')} from ${place.label} (keeping ${keep}).`);
         places.push({ id: place.id, label: place.label, ok: true });
       } catch (err) {
         const message = err instanceof BackupError || err instanceof CloudError ? err.message : `It failed: ${err instanceof Error ? err.message : String(err)}`;

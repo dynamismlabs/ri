@@ -84,11 +84,11 @@ export function registerBackupCommand(program: Command) {
       if (o.running) console.log(pc.cyan(`${o.running.kind === 'check' ? `Checking ${o.running.target}` : 'Backing up'} since ${when(o.running.startedAt)}.`));
       if (o.lastAttempt && !o.lastAttempt.ok) console.log(pc.red(`Last backup ${when(o.lastAttempt.finishedAt)}: ${o.lastAttempt.error}`));
       console.log(o.lastSuccess ? `Last backup everywhere: ${when(o.lastSuccess.finishedAt)}.` : 'No backup has reached every place yet.');
-      console.log(pc.dim(`Next: ${when(o.nextAt)}. Each place keeps ${o.keep}.`));
+      console.log(pc.dim(`Next: ${when(o.nextAt)}. Each place keeps ${o.keep} unless it says otherwise.`));
       if (o.onlyThisComputer) console.log(pc.yellow("Every place is on this computer, so backups won't survive it dying. Add one with `ri backup add`."));
       o.places.forEach((p, i) => {
         console.log('');
-        console.log(`${i + 1}. ${pc.bold(p.label)}${p.location === p.label ? '' : `  ${pc.dim(p.location)}`}`);
+        console.log(`${i + 1}. ${pc.bold(p.label)}${p.location === p.label ? '' : `  ${pc.dim(p.location)}`}${p.ownKeep ? pc.dim(`  keeps ${p.keep}`) : ''}`);
         if (problems[p.id]) console.log(pc.red(`   Couldn't look: ${problems[p.id]}`));
         else if (p.lastAttempt && !p.lastAttempt.ok) console.log(pc.red(`   Last try ${when(p.lastAttempt.at)}: ${p.lastAttempt.error}`));
         if (p.backups.length === 0) console.log(pc.dim('   No backups here yet.'));
@@ -155,13 +155,28 @@ export function registerBackupCommand(program: Command) {
 
   backup
     .command('keep <count>')
-    .description('How many backups each place keeps (the oldest are removed)')
-    .action(async (count: string) => {
+    .description("How many backups each place keeps (the oldest are removed), or one place's own number with --place")
+    .option('--place <place>', 'just this place, by number, name, folder or remote. `default` as the count makes it follow the others again')
+    .action(async (count: string, opts: { place?: string }) => {
       const { updateBackupSettings, MAX_KEEP } = await import('@/lib/backups/state');
+      const { PlaceError, findPlace, setPlaceKeep } = await import('@/lib/backups/manage');
       const n = Number(count);
+      if (opts.place) {
+        const place = findPlace(opts.place);
+        if (!place) return fail(`There's no place ${opts.place}. \`ri backup status\` lists them.`);
+        if (count !== 'default' && (!Number.isInteger(n) || n < 1 || n > MAX_KEEP)) return fail(`Give a whole number from 1 to ${MAX_KEEP}, or default.`);
+        try {
+          const settings = setPlaceKeep(place.id, count === 'default' ? null : n);
+          console.log(count === 'default' ? `${place.label} keeps the newest ${settings.keep}, like the others.` : `${place.label} keeps the newest ${n}.`);
+        } catch (err) {
+          if (!(err instanceof PlaceError)) throw err;
+          fail(err.message);
+        }
+        return;
+      }
       if (!Number.isInteger(n) || n < 1 || n > MAX_KEEP) return fail(`Give a whole number from 1 to ${MAX_KEEP}.`);
       updateBackupSettings({ keep: n });
-      console.log(`Each place keeps the newest ${n}.`);
+      console.log(`Each place keeps the newest ${n}, unless it has its own number.`);
     });
 
   backup

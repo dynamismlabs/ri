@@ -25,6 +25,7 @@ import { untraced } from '@/lib/utils/untraced';
 import type { ListedBackup } from './list';
 import {
   checkKey,
+  keepFor,
   placeLocation,
   readBackupSettings,
   readBackupStatus,
@@ -156,6 +157,10 @@ export interface PlaceOverview {
   isThisComputer: boolean;
   /** True when it survives this computer dying. Cloud storage always does. */
   offComputer: boolean;
+  /** How many it keeps. */
+  keep: number;
+  /** True when that's its own number rather than the settings' one. */
+  ownKeep: boolean;
   lastAttempt: NonNullable<PlaceStatus['lastAttempt']> | null;
   lastSuccess: NonNullable<PlaceStatus['lastSuccess']> | null;
   /** This Home's backups there as the last run found them, newest first. */
@@ -197,6 +202,8 @@ export function backupOverview(): BackupOverview {
       location: placeLocation(place),
       isThisComputer: place.kind === 'folder' && place.path === null,
       offComputer: place.kind === 'cloud' || place.offComputer,
+      keep: keepFor(place, settings),
+      ownKeep: place.keep !== undefined,
       lastAttempt: s?.lastAttempt ?? null,
       lastSuccess: s?.lastSuccess ?? null,
       backups: (s?.listing?.backups ?? []).map((b) => ({ ...b, check: status.checks?.[checkKey(place.id, b.name)] ?? null })),

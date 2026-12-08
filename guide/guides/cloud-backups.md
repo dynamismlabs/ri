@@ -11,7 +11,7 @@ You can also ask your agent: "Set up my Ri backups to go to Backblaze." It can f
 
 ## How it works
 
-Each night Ri uploads the backup to your storage along with every other place, and keeps the newest 7 there, removing older ones itself. If an upload fails, the other places still get the backup, and Ri tells you which one missed it and why.
+Each night Ri uploads the backup to your storage along with every other place, and keeps the newest 7 there, or the number you choose for that place, removing older ones itself. If an upload fails, the other places still get the backup, and Ri tells you which one missed it and why.
 
 Your recovery key keeps your Connectors and devices locked inside every backup, so the storage service never sees them. To encrypt the rest too, see the last section.
 

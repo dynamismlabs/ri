@@ -33,7 +33,7 @@ beforeAll(async () => {
       // Days from today, so "yesterday" and "tomorrow" read the same whenever this runs.
       const day=(d,h,m)=>{const t=new Date();t.setDate(t.getDate()+d);t.setHours(h,m,0,0);return t.toISOString();};
       const backup=(dir,name,created,bytes,check=null)=>({name,dir:dir+'/'+name,homeId:'h',root:'/Users/me/ri',createdAt:created,totalBytes:bytes,keyId:'k',check});
-      const place=(id,kind,label,location,patch={})=>({id,kind,label,location,isThisComputer:id==='this-computer',offComputer:id!=='this-computer',lastAttempt:null,lastSuccess:null,backups:[],...patch});
+      const place=(id,kind,label,location,patch={})=>({id,kind,label,location,isThisComputer:id==='this-computer',offComputer:id!=='this-computer',keep:7,ownKeep:false,lastAttempt:null,lastSuccess:null,backups:[],...patch});
       const has=q.get('backups')==='1', partial=q.get('partial')==='1';
       const ok=(id,label)=>({id,label,ok:true});
       const done={startedAt:day(-1,3,30),finishedAt:day(-1,3,34),ok:true,by:'schedule',bytes:5.2*1024**3,seconds:240,name:'ri-20261207-033000',places:[ok('this-computer','This computer'),ok('a1','iCloud Drive')]};
@@ -80,7 +80,9 @@ beforeAll(async () => {
             if(state.overview.places.length===1)refuse('Backups need somewhere to go. Add another place before removing this one.');
             state.overview.places=state.overview.places.filter(p=>p.id!==id);state.overview.placeChosen=true;settle();return view();}},
           confirmPlaces:{mutate:async()=>{state.calls.push(['confirmPlaces']);state.overview.placeChosen=true;return view();}},
-          setKeep:{mutate:async({keep})=>{state.calls.push(['setKeep',keep]);Object.assign(state.overview,{keep});return view();}},
+          setKeep:{mutate:async({keep})=>{state.calls.push(['setKeep',keep]);Object.assign(state.overview,{keep});for(const p of state.overview.places)if(!p.ownKeep)p.keep=keep;return view();}},
+          setPlaceKeep:{mutate:async({id,keep})=>{state.calls.push(['setPlaceKeep',id,keep]);const p=state.overview.places.find(p=>p.id===id);
+            Object.assign(p,keep===null?{keep:state.overview.keep,ownKeep:false}:{keep,ownKeep:true});return view();}},
           backUpNow:{mutate:async()=>{state.calls.push(['backUpNow']);const started=new Date().toISOString();
             state.overview.running={pid:1,startedAt:started,kind:'backup',by:'person'};
             setTimeout(()=>{const placesRun=state.overview.places.map(p=>({id:p.id,label:p.label,ok:true}));
@@ -325,10 +327,30 @@ it('keeps the recovery key hidden until asked, and copies it', async () => {
 it('keeps how many each place holds', async () => {
   const page = await open();
   try {
-    await page.getByRole('combobox', { name: 'Keep' }).click();
+    await page.getByRole('combobox', { name: 'Keep', exact: true }).click();
     await page.getByRole('option', { name: '14 backups' }).click();
     await expect.poll(async () => (await server(page)).calls).toEqual([['setKeep', 14]]);
     expect(await page.getByText('each place removes its oldest past this many', { exact: false }).count()).toBe(1);
+  } finally { await page.close(); }
+});
+
+it('lets one place keep its own number, and go back to the others', async () => {
+  const page = await open({ backups: '1' });
+  try {
+    const icloud = page.getByRole('combobox', { name: 'How many backups iCloud Drive keeps' });
+    expect(await icloud.textContent()).toContain('7, like the others');
+    await icloud.click();
+    await page.getByRole('option', { name: '3 here' }).click();
+    await expect.poll(async () => (await server(page)).calls).toEqual([['setPlaceKeep', 'a1', 3]]);
+    await expect.poll(async () => icloud.textContent()).toContain('3 here');
+    // The others follow the shared number, and iCloud keeps its own.
+    await page.getByRole('combobox', { name: 'Keep', exact: true }).click();
+    await page.getByRole('option', { name: '14 backups' }).click();
+    await expect.poll(async () => page.getByRole('combobox', { name: 'How many backups This computer keeps' }).textContent()).toContain('14, like the others');
+    expect(await icloud.textContent()).toContain('3 here');
+    await icloud.click();
+    await page.getByRole('option', { name: '14, like the others' }).click();
+    await expect.poll(async () => (await server(page)).calls.at(-1)).toEqual(['setPlaceKeep', 'a1', null]);
   } finally { await page.close(); }
 });
 
