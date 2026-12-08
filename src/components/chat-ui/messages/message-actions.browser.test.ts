@@ -50,7 +50,8 @@ for (const theme of ['light', 'dark']) for (const width of [360, 390, 900]) {
       expect(await model.innerText()).toContain('Opus');
       expect(await model.getAttribute('aria-label')).toContain('Medium effort');
       expect(await model.getAttribute('aria-label')).toContain('Fast');
-      if (touch) expect(await model.innerText()).toBe('Opus');
+      // A phone keeps the short effort word beside the model, and drops the speed mark.
+      if (touch) expect(await model.innerText()).toBe('Opus\nmed');
       await page.getByRole('button', { name: 'Send to chat', exact: true }).click();
       const dialog = page.getByRole('dialog');
       await dialog.waitFor();

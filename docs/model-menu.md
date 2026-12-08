@@ -1,17 +1,54 @@
 # Combined model menu
 
 The chat composer, new-chat launcher and scheduled-run pickers use one control
-for model, reasoning effort and model variants. Its button shows the model with its effort, or its variant where a model has one that isn't an effort level. OpenCode's effort levels come from agentex as the model's efforts, so OpenCode shows an Effort row like every other harness.
+for model, reasoning effort and model variants. Its button shows the model with its effort, or its variant where a model has one that isn't an effort level. A phone's button shows the short effort word (`high`, `xhigh`) too, so a chat's effort is visible without opening the menu. OpenCode's effort levels come from agentex as the model's efforts, so OpenCode shows an Effort row like every other harness.
 Search matches model labels, exact IDs and harness names across the supported
 catalog, including models inside collapsed sections. Arrow keys and Enter select
-a result. Closing the menu clears its search and collapses the provider sections.
+a result. Closing the menu clears its search, its provider filter and the
+provider sections.
+
+Opening the menu on a computer focuses search, so typing filters at once. On a
+touch-first device (`useTouchFirst`: a finger that can't hover) it focuses the
+panel instead, so the on-screen keyboard stays down until search is tapped. It
+follows the input device, not the width, like the composer's Enter.
+
+With two or more providers listed, a row of provider icons below search
+narrows the list to one provider without the keyboard: All, then each
+provider in list order. One provider shows all of its visible models rather
+than its two recent ones, and keeps its More models section. The filter works
+with search.
 
 The panel grows to use the available viewport space, up to 720px. Only the
 model list scrolls, keeping search and settings visible. When choices are
 clipped, clickable More models above/below cues show the direction to scroll.
-Effort, variant and speed open on mouse hover after a short delay on desktop.
-Click, tap and keyboard also work. Only one option menu opens at a time, and
-moving from the row into its menu does not close it. Hover never changes a value.
+
+## Picking a model, then its effort
+
+Model and effort are one decision, so picking a model whose harness has effort
+levels replaces the list with that model's screen: a Back row (Models), the
+model's name and mark, and its effort levels with their hints, the effort it
+would get marked and focused. That is the chat's own effort checked against
+the new model, or for another provider its remembered effort. Choosing a level
+applies the model and effort together and closes the menu. A choice is
+remembered for that provider, like any explicit effort.
+
+- Back, ArrowLeft or Escape returns to the list with nothing changed, its search
+  and filter as they were, and focus back in search (or on the panel on touch).
+  A wrong pick costs nothing.
+- Closing the menu any other way, such as a tap outside, applies the pick with
+  the marked effort. The model was the decision, so it isn't lost.
+- Tapping the model that's already selected opens its effort levels, the quick
+  way to change only effort.
+- A model without effort levels applies and closes at once.
+- A screen fits its choices rather than keeping the list's height, so on a phone
+  it sits just above the button, in thumb reach.
+
+Effort, Variant and Speed rows at the bottom of the list show their current
+values. Each opens the same kind of screen in place of the list (Enter, a
+click, a tap or ArrowRight), and choosing applies and closes. There are no
+flyout menus and nothing opens on hover. Speed is never asked after a model
+pick: it's a rarely changed cost setting. In the launcher, a same-provider pick
+whose model doesn't offer the chosen speed says so on its effort screen.
 
 The compact list shows the two most recently used enabled models per connected
 harness, based on choices within the last 30 days. The current selection
@@ -39,10 +76,30 @@ changing existing data or defaults.
 Connecting a harness and
 pinning an exact model ID also live in Settings.
 
-Picking another harness in an existing chat still asks to start a new chat.
-The confirmation preserves the destination harness's remembered reasoning
-effort, checked against the selected model. Picking in a new-chat draft needs
-no confirmation. Changes to a running chat remain disabled during its turn.
+## When a change needs a new chat
+
+A change asks first, with Start new chat, only when it can't apply to this
+chat and the chat has history to keep:
+
+- a model from another harness,
+- another model on a harness that can't switch models in a started chat
+  (`sessionModelChange`: Cursor and Antigravity today),
+- a new effort on a harness that can't change effort in a started chat
+  (`sessionEffortChange`: Antigravity today), from the Effort row or by
+  tapping the current model,
+- any model pick while a turn is running.
+
+Its screen says which of these it is, and lists the effort levels with the
+one the new chat would get marked: the destination harness's remembered
+effort, or this chat's own on the same harness. Choosing a level only marks
+it, Start new chat applies both, and closing the menu starts nothing. A fresh
+chat on the same model keeps this chat's variant and speed.
+
+An empty chat (its transcript loaded with no events, and nothing sending or
+running) has nothing to lose, so it's replaced without asking once its effort
+is chosen. A chat whose transcript is still loading asks. The new chat window
+and schedules never ask, since no chat exists yet. Effort, variant and speed
+changes to a running chat stay disabled during its turn.
 
 ## Speed
 
@@ -156,6 +213,11 @@ stay local to the example.
 - [x] Verify manual and automatic AI-review speed snapshots, retries and assignment guards
 - [x] Resolve omitted schedule models from the same live catalog as speed validation
 - [x] Verify workspace one-offs, first and later recurring fires, discovery changes and concurrent fires
+- [x] Effort screen after a model pick, with Back, Escape and close-applies
+- [x] Setting screens in place of flyout menus for effort, variant and speed
+- [x] Provider filter below search, all of a provider's models when narrowed
+- [x] Search focus on computers only, and the short effort on a phone's button
+- [x] Effort changes that need a new chat ask first, with the reason, like model changes
 
 Presentation lives in `src/components/chat-ui/model-menu/`. Saved visible
 model reads are composed by `src/components/settings/visible-model-options.tsx`.
@@ -172,17 +234,20 @@ RI_MODEL_MENU_BROWSER_TEST=1 pnpm exec vitest run src/components/chat-ui/model-m
 ```
 
 The browser tests use a local fixture server and mocked harness reads. They
-exercise the actual menu, keyboard search, effort changes, provider-switch
+exercise the actual menu, keyboard search, the effort screen after a pick
+(Back, Escape, close-applies, the current model's levels), the provider filter,
+touch-only search focus, effort changes, provider-switch
 confirmation, remembered effort, visibility settings, provider expansion,
 enabling a hidden model without changing defaults, save failures, running-state guards,
 speed capability sets and phone-width collision handling. They never start a
 harness or access a real home's data. Set `RI_REVIEW_CHROMIUM` to override the
 Chromium executable and `RI_MODEL_MENU_SCREENSHOTS` to save review images.
 
-Presentation regressions include hover-to-click handoff, delayed close across
-the submenu gap, focus when switching option menus, ArrowRight/ArrowLeft and
-Escape, touch without hover, four connected providers, a 266-model expander,
-short viewports and scroll cues that update after search or scrolling.
+Presentation regressions include setting screens opened by click, tap and
+ArrowRight, focus returning to their row on ArrowLeft and Escape, a screen
+fitting above a bottom composer, touch without hover, four connected
+providers, a 266-model expander, short viewports and scroll cues that update
+after search or scrolling.
 
 Recent model regressions: `pnpm exec vitest run src/lib/db/queries.recent-models.test.ts src/lib/executor/recent-models.test.ts src/components/chat-ui/model-menu/compact-models.test.ts`.
 These cover same-chat model changes, accepted and rejected sends, schedule

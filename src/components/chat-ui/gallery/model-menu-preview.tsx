@@ -11,11 +11,13 @@ import {
 import {
   ModelMenuContent,
   ModelMenuLabel,
+  type ModelMenuPick,
   type SpeedMode,
 } from '@/components/chat-ui/model-menu/model-menu';
 import {
   effortOptionsForModel,
   explicitEffortForModel,
+  findProvider,
   type ModelOption,
   type ProviderId,
 } from '@/lib/harness/options';
@@ -58,6 +60,10 @@ export function ModelMenuPreview({ state }: { state: string }) {
   const [speed, setSpeed] = useState<SpeedMode>('default');
   const [visible, setVisible] = useState(['opus', 'gpt-6.1-sol', 'auto']);
   const [manage, setManage] = useState(false);
+  // The pick states open on a model's effort screen, as just after tapping it.
+  const [pending, setPending] = useState<(typeof MODELS)[number] | null>(
+    state === 'picked' ? MODELS[2] : state === 'new-chat' ? MODELS[0] : null,
+  );
   const efforts = effortOptionsForModel(selection.harness, selection.model);
   const modes: readonly SpeedMode[] =
     state === 'unsupported' || selection.harness === 'cursor'
@@ -65,10 +71,38 @@ export function ModelMenuPreview({ state }: { state: string }) {
       : state === 'fast-only' || selection.harness === 'claude'
         ? ['default', 'fast']
         : ['default', 'fast', 'ultrafast'];
+  const apply = (row: (typeof MODELS)[number], level: EffortLevel | null) => {
+    setVisible((current) => [...new Set([...current, row.model.id])]);
+    setSelection(row);
+    setEffort(level ?? explicitEffortForModel(row.harness, row.model, effort));
+    if (row.harness !== selection.harness) setSpeed('default');
+    setPending(null);
+  };
+  const pick = (row: (typeof MODELS)[number]) => {
+    if (effortOptionsForModel(row.harness, row.model).length) setPending(row);
+    else apply(row, null);
+  };
+  const provider = pending ? findProvider(pending.harness)?.name ?? pending.harness : '';
+  const pendingPick: ModelMenuPick | null = pending ? {
+    harness: pending.harness,
+    label: pending.model.label,
+    efforts: effortOptionsForModel(pending.harness, pending.model),
+    effort: explicitEffortForModel(pending.harness, pending.model, effort),
+    newChat: pending.harness === selection.harness ? undefined : {
+      title: `Switch to ${provider}?`,
+      description: `Starts a fresh chat on ${provider} with ${pending.model.label}. Your current chat stays in history.`,
+      onStart: (level) => apply(pending, level),
+    },
+    onChoose: (level) => apply(pending, level),
+    onBack: () => setPending(null),
+  } : null;
   return (
     <div className="mx-auto w-80 max-w-full">
       <div className="ri-model-menu-preview overflow-hidden rounded-xl border border-border bg-card shadow-lg">
         <ModelMenuContent
+          current={{ harness: selection.harness, label: selection.model.label }}
+          providers={[...new Set(MODELS.map((row) => row.harness))]}
+          pick={pendingPick}
           effort={effort}
           efforts={efforts}
           onEffortChange={setEffort}
@@ -96,12 +130,7 @@ export function ModelMenuPreview({ state }: { state: string }) {
                 selection.harness === harness ? selection.model.id : null
               }
               startsNewChat={selection.harness !== harness}
-              onSelect={(model) => {
-                setVisible((current) => [...new Set([...current, model.id])]);
-                setSelection({ harness, model });
-                setEffort(explicitEffortForModel(harness, model, effort));
-                setSpeed('default');
-              }}
+              onSelect={(model) => pick({ harness, model })}
             />
           ))}
         </ModelMenuContent>

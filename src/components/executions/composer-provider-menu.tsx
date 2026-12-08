@@ -1,7 +1,6 @@
 'use client';
 
 import { ChipButton } from '@/components/system/chip-button';
-import { Button } from '@/components/system/button';
 import { useHomeStorageScope } from '@/components/home/home-context';
 
 import { useState } from 'react';
@@ -10,7 +9,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/system/popover';
-import { MessageSquarePlus, Loader2 } from 'lucide-react';
 import {
   effortForModel,
   effortOptionsForModel,
@@ -21,17 +19,18 @@ import {
 } from '@/lib/harness/options';
 import type { EffortLevel } from '@/db/types';
 import { useHarnessModels } from '@/hooks/use-harness-models';
-import type { ModelSelection } from '@/components/settings/model-list';
 import {
+  focusModelMenuOnOpen,
   ModelMenuContent,
   ModelMenuLabel,
+  type ModelMenuPick,
 } from '@/components/chat-ui/model-menu/model-menu';
-import { VisibleModelOptions } from '@/components/settings/visible-model-options';
+import { useVisibleModelProviders, VisibleModelOptions } from '@/components/settings/visible-model-options';
 import { MakeDefaultRow } from '@/components/settings/make-default-row';
 import { useDefaultSelection } from '@/hooks/use-default-selection';
-import { HarnessMark, ProviderIcon } from '@/components/settings/harness-connection-ui';
+import { HarnessMark } from '@/components/settings/harness-connection-ui';
 import { useSettingsLink } from '@/components/settings/settings-destination';
-import { readProviderEffort } from '@/lib/executions/provider-effort';
+import { readProviderEffort, writeProviderEffort } from '@/lib/executions/provider-effort';
 import { readProviderSpeed } from '@/lib/executions/provider-speed';
 import { serviceTierForModel, serviceTierOptions, serviceTierLabel } from '@/lib/harness/service-tiers';
 
@@ -46,8 +45,8 @@ interface ComposerProviderMenuProps {
   /** This session's explicit model id. */
   model: string;
   fallbackLabel: string;
-  /** Pick a model within the *current* provider — updates this session. */
-  onSelectModel: (id: string) => void;
+  /** Pick a model within the *current* provider, with the effort chosen for it. Updates this session. */
+  onSelectModel: (id: string, effort?: EffortLevel) => void;
   /** Switch to a *different* provider — starts a fresh chat on it. */
   onSwitchProvider?: (next: {
     harness: ProviderId;
@@ -56,8 +55,12 @@ interface ComposerProviderMenuProps {
     effort?: EffortLevel;
     serviceTier?: string;
   }) => void;
-  /** False when this harness requires a fresh chat for model changes. */
+  /** False when this harness requires a fresh chat for model changes, or a turn is running. */
   canChangeModel?: boolean;
+  /** False when this harness requires a fresh chat for effort changes. */
+  canChangeEffort?: boolean;
+  /** A turn is running, so a model change can only start a fresh chat. */
+  running?: boolean;
   /** True only after the transcript loads empty and no turn is in flight. */
   isEmpty?: boolean;
   /** A provider switch (new chat) is in flight. */
@@ -78,13 +81,15 @@ interface ComposerProviderMenuProps {
 
 /**
  * The composer's searchable menu uses the saved visible models from connected
- * harnesses, with effort and variants in the same panel. Picking a model in the current provider pins it on this
- * session immediately. Picking a model in a *different* provider can't change
- * this session mid-stream (the agents can't resume each other). Empty chats
- * switch immediately. Otherwise the list is replaced by a focused confirm
- * (provider icon + explanation + Start new chat / Back). Other-provider groups are
- * flagged "new chat" in the list so the switch is expected before the click.
- * Settings owns the full catalog, visibility controls and connection setup.
+ * harnesses, with effort and variants in the same panel. Picking a model shows
+ * it with its effort levels in place of the list. Choosing one applies both,
+ * closing the menu any other way applies the marked effort, and Back returns
+ * to the list with nothing changed. A model in a *different* provider can't
+ * change this session mid-stream (the agents can't resume each other), so
+ * unless the chat is empty its screen adds Start new chat, and closing it
+ * changes nothing. Other-provider groups are flagged "new chat" in the list so
+ * the switch is expected before the click. Settings owns the full catalog,
+ * visibility controls and connection setup.
  */
 export function ComposerProviderMenu({
   size = "compact",
@@ -96,6 +101,8 @@ export function ComposerProviderMenu({
   onSelectModel,
   onSwitchProvider,
   canChangeModel = true,
+  canChangeEffort = true,
+  running = false,
   isEmpty = false,
   switching,
   disabled,
@@ -109,32 +116,48 @@ export function ComposerProviderMenu({
   currentProviderOnly,
 }: ComposerProviderMenuProps) {
   const manageModels = useSettingsLink('models');
-  const [pending, setPending] = useState<ModelSelection | null>(null);
+  const [pending, setPending] = useState<PendingPick | null>(null);
   const defaultSelection = useDefaultSelection();
   const storageScope = useHomeStorageScope();
+  const providers = useVisibleModelProviders(currentProvider, currentProviderOnly);
   const { models: currentModels } = useHarnessModels(currentProvider);
   const currentModel =
     currentModels.find((option) => option.id === model) ?? null;
   const efforts = effortOptionsForModel(currentProvider, currentModel);
   const speedOptions = serviceTierOptions(currentModel);
-  const effortLabel =
-    efforts.find((option) => option.id === effort)?.label ?? effort;
+  const currentEffort = efforts.find((option) => option.id === effort);
   const variantLabel = variant
     ? currentModel?.variants?.find((option) => option.id === variant)?.name ?? variant
     : undefined;
   const modelSelectionDisabled = disabled || switching || (selectionDisabled && !onSwitchProvider);
+  // An empty chat is replaced without asking. One with history asks first,
+  // exactly as a model change that needs a new chat does.
+  const effortNeedsNewChat = !canChangeEffort && Boolean(onSwitchProvider) && !isEmpty;
+  const selectedModel: ModelOption = currentModel ?? { id: model, label: fallbackLabel };
+  const currentVariant = variant ?? null;
+  const currentSpeed = serviceTier ?? null;
 
-  const reset = (next: boolean) => {
-    if (!next) setPending(null);
-    onOpenChange(next);
+  const close = () => {
+    setPending(null);
+    onOpenChange(false);
   };
 
-  const switchProvider = (harness: ProviderId, modelOption: ModelOption) => {
-    // Restore the destination provider's settings on both immediate and
-    // confirmed switches, validated against the selected model.
-    const effort = effortForModel(harness, modelOption, readProviderEffort(harness, storageScope));
-    const variant = explicitVariantForModel(modelOption, null);
-    const serviceTier = serviceTierForModel(modelOption, readProviderSpeed(harness, storageScope));
+  /** The effort a pick gets unless another is chosen, checked against the picked model. */
+  const markedEffort = (harness: ProviderId, modelOption: ModelOption) => {
+    // The same provider keeps this chat's effort. Another restores its own.
+    const preferred = harness === currentProvider ? effort ?? null : readProviderEffort(harness, storageScope);
+    return effortForModel(harness, modelOption, preferred);
+  };
+
+  const switchProvider = (harness: ProviderId, modelOption: ModelOption, chosen?: EffortLevel | null) => {
+    const marked = markedEffort(harness, modelOption);
+    const effort = chosen ?? marked;
+    // A choice made on the effort screen is remembered for that provider, like any explicit effort.
+    if (chosen && chosen !== marked) writeProviderEffort(harness, chosen, storageScope);
+    // A fresh chat on the same model keeps this chat's variant and speed.
+    const sameModel = harness === currentProvider && modelOption.id === model;
+    const variant = sameModel ? currentVariant ?? explicitVariantForModel(modelOption, null) : explicitVariantForModel(modelOption, null);
+    const serviceTier = serviceTierForModel(modelOption, sameModel ? currentSpeed : readProviderSpeed(harness, storageScope));
     onSwitchProvider?.({
       harness,
       model: modelOption.id,
@@ -142,50 +165,93 @@ export function ComposerProviderMenu({
       ...(effort ? { effort } : {}),
       ...(serviceTier ? { serviceTier } : {}),
     });
-    reset(false);
+  };
+
+  const apply = (pick: PendingPick, chosen: EffortLevel | null) => {
+    if (pick.mode === 'switch' || pick.mode === 'confirm') switchProvider(pick.harness, pick.model, chosen);
+    else if (pick.model.id === model) {
+      if (chosen) onSelectEffort(chosen);
+    } else onSelectModel(pick.model.id, chosen ?? undefined);
+  };
+
+  // Tapping outside closes the menu. A pick that changes this chat in place
+  // (or an empty chat's provider) keeps its marked effort, and a new chat
+  // still needs its button.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && pending && pending.mode !== 'confirm') apply(pending, null);
+    if (!next) setPending(null);
+    onOpenChange(next);
   };
 
   const handlePick = (harness: ProviderId, modelOption: ModelOption) => {
     if (modelSelectionDisabled) return;
-    if (harness === currentProvider && (canChangeModel || !onSwitchProvider)) {
-      onSelectModel(modelOption.id);
-      reset(false);
-    } else if (isEmpty && harness !== currentProvider && onSwitchProvider) {
-      switchProvider(harness, modelOption);
+    const same = harness === currentProvider;
+    const hasEfforts = effortOptionsForModel(harness, modelOption).length > 0;
+    if (same && (canChangeModel || !onSwitchProvider)) {
+      if (modelOption.id === model) {
+        // The current model opens its effort levels, the quick way to change effort.
+        if (!hasEfforts || selectionDisabled) close();
+        else if (effortNeedsNewChat) setPending({ harness, model: modelOption, mode: 'confirm', reason: 'effort' });
+        else setPending({ harness, model: modelOption, mode: 'apply' });
+      } else if (hasEfforts) setPending({ harness, model: modelOption, mode: 'apply' });
+      else {
+        onSelectModel(modelOption.id);
+        close();
+      }
+    } else if (isEmpty && onSwitchProvider) {
+      // An empty chat has nothing to lose, so it's replaced without asking,
+      // on another provider or on a harness that can't switch models in place.
+      if (hasEfforts) setPending({ harness, model: modelOption, mode: 'switch' });
+      else {
+        switchProvider(harness, modelOption);
+        close();
+      }
     } else {
-      // Cross-provider: stage it; confirming starts a fresh chat.
-      setPending({ harness, model: modelOption.id });
+      // A new chat: its screen says why and confirms before anything changes.
+      const reason = !same ? 'provider' : running ? 'running' : modelOption.id === model ? 'effort' : 'model';
+      setPending({ harness, model: modelOption, mode: 'confirm', reason });
     }
   };
 
-  const selected: ModelSelection = pending ?? {
-    harness: currentProvider,
-    model,
-  };
   const pendingProvider = pending ? findProvider(pending.harness) : null;
-  const { models: pendingModels } = useHarnessModels(pending?.harness);
-  const pendingModel = pending
-    ? (pendingModels.find((candidate) => candidate.id === pending.model) ??
-      null)
-    : null;
-  const pendingModelLabel = pendingModel?.label ?? pending?.model ?? null;
-  const changingWithinProvider = pending?.harness === currentProvider;
+  const pick: ModelMenuPick | null = pending ? {
+    harness: pending.harness,
+    label: pending.model.label,
+    efforts: effortOptionsForModel(pending.harness, pending.model),
+    effort: markedEffort(pending.harness, pending.model),
+    newChat: pending.mode === 'confirm' ? {
+      title: pending.reason === 'provider' ? `Switch to ${pendingProvider?.name ?? pending.harness}?` : 'Start a new chat?',
+      description: newChatReason(pending, pendingProvider?.name ?? pending.harness),
+      requireChange: pending.reason === 'effort',
+      pending: switching,
+      onStart: (level) => {
+        apply(pending, level);
+        close();
+      },
+    } : undefined,
+    onChoose: (level) => {
+      apply(pending, level);
+      close();
+    },
+    onBack: () => setPending(null),
+  } : null;
 
   return (
-    <Popover open={open} onOpenChange={reset}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <Tip label="Choose a model and adjust its settings">
           <ChipButton
             type="button"
             data-composer-model
-            aria-label={`Model and settings: ${fallbackLabel}${effortLabel ? `, ${effortLabel} effort` : ''}${variantLabel ? `, ${variantLabel} variant` : ''}${serviceTier ? `, ${serviceTierLabel(serviceTier)}` : ''}`}
+            aria-label={`Model and settings: ${fallbackLabel}${currentEffort ? `, ${currentEffort.label} effort` : effort ? `, ${effort} effort` : ''}${variantLabel ? `, ${variantLabel} variant` : ''}${serviceTier ? `, ${serviceTierLabel(serviceTier)}` : ''}`}
             disabled={disabled || switching}
             variant="secondary"
             size={size}
             className="inline-flex min-w-0 shrink items-center gap-1.5"
           >
             <HarnessMark id={currentProvider} />
-            <ModelMenuLabel model={fallbackLabel} effort={size === 'touch' ? undefined : effortLabel} variant={size === 'touch' ? undefined : variantLabel} speed={size === 'touch' ? undefined : serviceTier ?? undefined} />
+            {/* A phone has room for the short effort word, so you can see how hard the chat thinks without opening the menu. */}
+            <ModelMenuLabel model={fallbackLabel} effort={size === 'touch' ? currentEffort?.shortLabel ?? effort : currentEffort?.label ?? effort} variant={size === 'touch' ? undefined : variantLabel} speed={size === 'touch' ? undefined : serviceTier ?? undefined} />
           </ChipButton>
         </Tip>
       </PopoverTrigger>
@@ -193,113 +259,91 @@ export function ComposerProviderMenu({
         align="end"
         sideOffset={6}
         className="w-80 max-w-[calc(100vw-1rem)] overflow-hidden"
+        onOpenAutoFocus={focusModelMenuOnOpen}
       >
-        {pending && pendingProvider ? (
-          // Cross-provider pick can't change this session mid-stream, so the
-          // list is REPLACED by a focused confirm — there's nothing else to
-          // click, so the action can't be missed or scrolled past (the old
-          // design appended this below the list, often below the fold).
-          <div className="p-3">
-            <div className="flex flex-col items-center gap-2 px-2 pb-3 pt-2 text-center">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
-                <ProviderIcon id={pending.harness} size={20} />
-              </span>
-              <span className="text-[13px] font-semibold text-foreground">
-                {changingWithinProvider
-                  ? 'Start a new chat?'
-                  : `Switch to ${pendingProvider.name}?`}
-              </span>
-              <p className="text-[11px] leading-snug text-muted-foreground">
-                Starts a fresh chat on {pendingProvider.name}
-                {pendingModelLabel ? ` with ${pendingModelLabel}` : ''}. Your
-                current thread is saved in history.
-              </p>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Button
-                type="button"
-                onClick={() => {
-                  const modelOption = pendingModel ?? {
-                    id: pending.model,
-                    label: pending.model,
-                  };
-                  switchProvider(pending.harness, modelOption);
-                }}
-                disabled={switching}
-                variant="primary"
-                size={size === "touch" ? "touch" : "md"}
-                className="inline-flex items-center justify-center gap-1.5"
-              >
-                {switching ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : (
-                  <MessageSquarePlus size={13} />
-                )}
-                Start new chat
-              </Button>
-              <Button
-                type="button"
-                onClick={() => setPending(null)}
-                disabled={switching}
-                variant="secondary"
-                size={size === "touch" ? "touch" : "md"}
-              >
-                Back
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <ModelMenuContent
-            key={open ? 'open' : 'closed'}
-            effort={effort}
-            speed={onSelectSpeed ? {
-              value: serviceTier ?? null,
-              modes: speedOptions.map(option => option.id),
-              options: speedOptions,
-              onChange: tier => { onSelectSpeed(tier); reset(false); },
-            } : undefined}
-            efforts={efforts}
-            onEffortChange={(level) => {
-              onSelectEffort(level);
-              reset(false);
-            }}
-            variant={
-              currentModel?.variants?.length
-                ? {
-                    value: variant ?? null,
-                    options: currentModel.variants,
-                    onChange: (id) => {
-                      onSelectVariant(id);
-                      reset(false);
-                    },
-                  }
-                : undefined
-            }
-            disabled={selectionDisabled}
-            onManageModels={manageModels ? () => {
-              reset(false);
-              manageModels();
-            } : undefined}
-            footer={
-              defaultSelection?.harness === currentProvider &&
-              defaultSelection.model === model && (defaultSelection.serviceTier ?? null) === (serviceTier ?? null) ? undefined : (
-                <MakeDefaultRow
-                  current={{ harness: currentProvider, model, variant, effort, serviceTier }}
-                />
-              )
-            }
-          >
-            <VisibleModelOptions
-              currentProvider={currentProvider}
-              model={selected.model}
-              onPick={handlePick}
-              defaultSelection={defaultSelection}
-              currentProviderOnly={currentProviderOnly}
-              disabled={modelSelectionDisabled}
-            />
-          </ModelMenuContent>
-        )}
+        <ModelMenuContent
+          key={open ? 'open' : 'closed'}
+          current={{ harness: currentProvider, label: fallbackLabel }}
+          providers={providers}
+          pick={pick}
+          effort={effort}
+          speed={onSelectSpeed ? {
+            value: serviceTier ?? null,
+            modes: speedOptions.map(option => option.id),
+            options: speedOptions,
+            onChange: tier => { onSelectSpeed(tier); close(); },
+          } : undefined}
+          efforts={efforts}
+          onEffortChange={(level) => {
+            onSelectEffort(level);
+            close();
+          }}
+          variant={
+            currentModel?.variants?.length
+              ? {
+                  value: variant ?? null,
+                  options: currentModel.variants,
+                  onChange: (id) => {
+                    onSelectVariant(id);
+                    close();
+                  },
+                }
+              : undefined
+          }
+          disabled={selectionDisabled}
+          onManageModels={manageModels ? () => {
+            close();
+            manageModels();
+          } : undefined}
+          onOpenEffort={effortNeedsNewChat ? () => {
+            setPending({ harness: currentProvider, model: selectedModel, mode: 'confirm', reason: 'effort' });
+          } : undefined}
+          footer={
+            defaultSelection?.harness === currentProvider &&
+            defaultSelection.model === model && (defaultSelection.serviceTier ?? null) === (serviceTier ?? null) ? undefined : (
+              <MakeDefaultRow
+                current={{ harness: currentProvider, model, variant, effort, serviceTier }}
+              />
+            )
+          }
+        >
+          <VisibleModelOptions
+            currentProvider={currentProvider}
+            model={pending?.harness === currentProvider ? pending.model.id : model}
+            onPick={handlePick}
+            defaultSelection={defaultSelection}
+            currentProviderOnly={currentProviderOnly}
+            disabled={modelSelectionDisabled}
+          />
+        </ModelMenuContent>
       </PopoverContent>
     </Popover>
   );
+}
+
+/**
+ * A model picked from the list, shown with its effort levels until it's
+ * applied. `apply` changes this chat in place, `switch` replaces an empty chat
+ * on another provider, and `confirm` starts a new chat only from its button.
+ */
+interface PendingPick {
+  harness: ProviderId;
+  model: ModelOption;
+  mode: 'apply' | 'switch' | 'confirm';
+  /** Why a `confirm` pick needs a new chat, said on its screen. */
+  reason?: 'provider' | 'running' | 'model' | 'effort';
+}
+
+function newChatReason(pick: PendingPick, harnessName: string): string {
+  const keep = 'Your current chat stays in history.';
+  switch (pick.reason) {
+    case 'running':
+      return `This chat is working, so the change starts a fresh chat with ${pick.model.label}. ${keep}`;
+    case 'model':
+      return `${harnessName} can't switch models once a chat has started, so this starts a fresh chat with ${pick.model.label}. ${keep}`;
+    case 'effort':
+      return `${harnessName} can't change effort once a chat has started, so this starts a fresh chat with the effort you choose. ${keep}`;
+    default:
+      return `Starts a fresh chat on ${harnessName} with ${pick.model.label}. ${keep}`;
+  }
 }

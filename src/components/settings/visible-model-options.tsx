@@ -4,10 +4,11 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ModelMenuProvider } from '@/components/chat-ui/model-menu/model-menu-provider';
+import { useModelMenuProviderFilter } from '@/components/chat-ui/model-menu/model-menu';
 import { compactModels } from '@/components/chat-ui/model-menu/compact-models';
 import { trpc } from '@/lib/trpc/client';
 import { useExecutionRuntimeScope } from '@/components/home/execution-runtime-context';
-import { useHarnessConnection } from '@/hooks/use-harness-connection';
+import { useHarnessConnection, useHarnessConnections } from '@/hooks/use-harness-connection';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import { useSaveHarnessModels } from '@/hooks/use-harnesses';
 import {
@@ -16,7 +17,30 @@ import {
   type ProviderId,
 } from '@/lib/harness/options';
 
-/** Recent choices up front, with each provider's remaining models in its expander. */
+const PROVIDER_IDS = PROVIDERS.map((provider) => provider.id);
+
+/**
+ * The providers the menu lists, in the menu's order: every connected one,
+ * plus the current one even when it's signed out.
+ */
+export function useVisibleModelProviders(
+  currentProvider: ProviderId,
+  currentProviderOnly = false,
+): ProviderId[] {
+  const connections = useHarnessConnections(PROVIDER_IDS);
+  return connections
+    .filter(({ harness, connection }) =>
+      currentProviderOnly
+        ? harness === currentProvider
+        : connection.connected || harness === currentProvider,
+    )
+    .map(({ harness }) => harness);
+}
+
+/**
+ * Recent choices up front, with each provider's remaining models in its
+ * expander. Narrowed to one provider, the list shows all of its visible models.
+ */
 export function VisibleModelOptions({
   currentProvider,
   model,
@@ -34,12 +58,16 @@ export function VisibleModelOptions({
   markProviderSwitches?: boolean;
   disabled?: boolean;
 }) {
+  const filter = useModelMenuProviderFilter();
   return PROVIDERS.filter(
-    (provider) => !currentProviderOnly || provider.id === currentProvider,
+    (provider) =>
+      (!currentProviderOnly || provider.id === currentProvider) &&
+      (!filter || provider.id === filter),
   ).map((provider) => (
     <ProviderModels
       key={provider.id}
       harness={provider.id}
+      focused={filter === provider.id}
       currentProvider={currentProvider}
       selectedModel={model}
       onPick={onPick}
@@ -52,6 +80,7 @@ export function VisibleModelOptions({
 
 function ProviderModels({
   harness,
+  focused,
   currentProvider,
   selectedModel,
   onPick,
@@ -60,6 +89,7 @@ function ProviderModels({
   markProviderSwitches,
 }: {
   harness: ProviderId;
+  focused: boolean;
   currentProvider: ProviderId;
   selectedModel: string;
   onPick: (harness: ProviderId, model: ModelOption) => void;
@@ -79,8 +109,10 @@ function ProviderModels({
   const currentModel = harness === currentProvider ? selectedModel : null;
   const currentOption = catalog.models.find(model => model.id === currentModel);
   const candidates = currentOption && !models.some(model => model.id === currentOption.id) ? [...models, currentOption] : models;
-  const rows = compactModels(candidates, enabled.data?.recentModelIds ?? [], currentModel,
-    defaultSelection?.harness === harness ? defaultSelection.model : enabled.data?.defaultModel ?? null);
+  const rows = focused
+    ? candidates.filter((model) => model.availability !== 'unavailable' || model.id === currentModel)
+    : compactModels(candidates, enabled.data?.recentModelIds ?? [], currentModel,
+      defaultSelection?.harness === harness ? defaultSelection.model : enabled.data?.defaultModel ?? null);
   const enabledIds = new Set(models.map((model) => model.id));
   const visibleIds = new Set(rows.map(model => model.id));
   const remaining = new Map([...models, ...(canConfigureModels ? catalog.models : [])].map(model => [model.id, model]));
