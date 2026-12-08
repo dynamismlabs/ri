@@ -3,7 +3,9 @@ title: Keyboard shortcuts
 description: Every keyboard shortcut in Ri, so you can move through your work without reaching for the mouse.
 ---
 
-On Windows and Linux, use Ctrl wherever this page says ⌘. Shortcuts that say Ctrl use Ctrl on every computer, including a Mac.
+On Windows and Linux, use Ctrl wherever this page says ⌘. Shortcuts that say Ctrl use Ctrl on every computer, including a Mac. On a Mac, Control never stands in for ⌘, so Control+E still moves to the end of a line.
+
+To see the keys for what's on screen, hold ⌘ for a moment (Ctrl on Windows and Linux). The rail's rows and every button with a shortcut show their keys until you let go.
 
 ## Anywhere
 
@@ -18,6 +20,22 @@ On Windows and Linux, use Ctrl wherever this page says ⌘. Shortcuts that say C
 | ⌘\ | Show or hide the rail. |
 
 In a team, ⌘J and ⌘⇧K are off.
+
+## The rail's places
+
+These work from any screen, even while you write.
+
+| Keys | What it does |
+| --- | --- |
+| ⌘⇧O | New chat. |
+| ⌘⇧F | Search chats. |
+| ⌘⇧A | Open the Board on what your agents are doing. |
+| ⌘⇧B | Open the Board on your tasks. |
+| ⌘⇧C | Open the calendar. |
+
+Press a Board or calendar key again to close it. With the Board open, the other Board key switches to the other view. Apps and Schedules and Triggers are in search: press ⌘K and type their name.
+
+In a team, ⌘⇧O and ⌘⇧F work, and the Board and calendar keys are off.
 
 ## Search
 

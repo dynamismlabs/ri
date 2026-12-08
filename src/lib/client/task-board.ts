@@ -40,7 +40,7 @@ function writeUrl() {
   window.history.replaceState(null, '', url.pathname + url.search + url.hash);
 }
 
-/** Rail and palette remember the last view. HUD expansion explicitly selects a bucket. */
+/** The rail remembers the last view. The palette and the Board keys name one, and HUD expansion selects a bucket. */
 export function openBoard(options: { view?: BoardView; focusBucket?: BucketId } = {}): void {
   const view = options.focusBucket ? 'activity' : options.view ?? remembered();
   remember(view);
@@ -54,6 +54,12 @@ export function clearBoardFocus(): void {
 }
 /** Deliberate task-context entry, kept for existing callers. */
 export function openTaskBoard(): void { openBoard({ view: 'tasks' }); }
+/** The Board keys: open the Board on this view, switch to it, or close the Board when it's already showing. */
+export function toggleBoard(view: BoardView): void {
+  if (state.open && state.view === view) closeTaskBoard();
+  else openBoard({ view });
+}
+
 export function closeTaskBoard(): void {
   if (!state.open) return;
   emit({ ...state, open: false, focusBucket: null });

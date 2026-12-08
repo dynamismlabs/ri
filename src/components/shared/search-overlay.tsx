@@ -13,6 +13,8 @@ import { PLUGIN_CREATE_ANCHORS } from '@/components/settings/sections/plugins/na
 
 
 import { openChatSearch } from '@/components/workspaces/chat-search-store';
+import { openLauncher } from '@/components/workspaces/launcher/launcher-store';
+import { openSchedulesWindow } from '@/lib/client/schedules-window';
 import {
 	HOTKEYS, matchesHotkey,
 	PALETTE_COMMANDS,
@@ -181,9 +183,18 @@ export function SearchOverlay() {
         setOpen(false);
         openChatSearch();
         break;
-      case 'open-board':
+      case 'new-chat':
         setOpen(false);
-        openBoard();
+        openLauncher({ workspaceId: null });
+        break;
+      case 'open-schedules':
+        setOpen(false);
+        openSchedulesWindow();
+        break;
+      case 'open-board':
+      case 'open-task-board':
+        setOpen(false);
+        openBoard({ view: cmd.id === 'open-task-board' ? 'tasks' : 'activity' });
         break;
       case 'open-calendar':
         setOpen(false);

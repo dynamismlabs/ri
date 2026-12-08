@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { boardFromSearch, openBoard, openTaskBoard, closeTaskBoard, clearBoardFocus, syncBoardFromUrl, BOARD_VIEW_KEY } from './task-board';
+import { boardFromSearch, openBoard, openTaskBoard, closeTaskBoard, clearBoardFocus, syncBoardFromUrl, toggleBoard, BOARD_VIEW_KEY } from './task-board';
 import { viewFromSearchParams, viewKey } from './active-view';
 
 const storage = new Map<string, string>();
@@ -58,5 +58,32 @@ describe('Board entry contract', () => {
     closeTaskBoard();
     expect(url.searchParams.has('board')).toBe(false);
     expect(url.searchParams.get('keep')).toBe('yes');
+  });
+});
+
+describe('Board keys', () => {
+  const board = () => new URLSearchParams(url.search).get('board');
+
+  it('open the Board on their own view, switch to it, and close it when it already shows', () => {
+    toggleBoard('activity');
+    expect(board()).toBe('activity');
+    toggleBoard('tasks');
+    expect(board()).toBe('tasks');
+    expect(storage.get(BOARD_VIEW_KEY)).toBe('tasks');
+    toggleBoard('tasks');
+    expect(board()).toBeNull();
+    // Closed, a key still opens its own view, not the one the rail remembers.
+    toggleBoard('activity');
+    expect(board()).toBe('activity');
+    toggleBoard('activity');
+    expect(board()).toBeNull();
+    expect(url.searchParams.get('keep')).toBe('yes');
+  });
+
+  it('close a Board the HUD opened on one bucket of Agent Activity', () => {
+    openBoard({ focusBucket: 'working' });
+    toggleBoard('activity');
+    expect(board()).toBeNull();
+    expect(url.searchParams.has('boardFocus')).toBe(false);
   });
 });

@@ -41,6 +41,12 @@ import { MobileAgentsView } from '@/components/mobile/mobile-agents-view';
 import { TeamSearch } from '@/components/team/team-search';
 import { ScratchpadColumn, ScratchpadSheet, ScratchpadShortcut } from '@/components/scratchpad/scratchpad-host';
 import { DeckContainer } from '@/components/deck/deck-container';
+import { toggleBoard } from '@/lib/client/task-board';
+import { toggleCalendarModal } from '@/lib/client/calendar-modal';
+import { installShortcutHints, placeKeyBlocked } from '@/lib/client/place-keys';
+import { ShortcutBadges } from '@/components/shared/shortcut-badges';
+import { openLauncher } from '@/components/workspaces/launcher/launcher-store';
+import { openChatSearch } from '@/components/workspaces/chat-search-store';
 
 export function DashboardShell() {
   const team = useHomeContext().home.kind === 'team';
@@ -86,10 +92,26 @@ export function DashboardShell() {
   useEffect(() => { latestExecutionIdRef.current = latestExecutionId; }, [latestExecutionId]);
 
   // Global hotkeys: voice chat (⌘J), quick capture (⌘⇧K), rail toggle (⌘\)
-  // ⌘\ toggles the current view's rail override, or the global preference
-  // on Home and agent views.
+  // and the rail's places (New chat, Search chats, the Board's two views,
+  // Calendar). A team has New chat and Search chats in its rail, not the
+  // Board or the calendar. ⌘\ toggles the current view's rail override, or
+  // the global preference on Home and agent views.
+  useEffect(() => installShortcutHints(), []);
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const place = matchesHotkey(e, HOTKEYS.newChat) ? () => openLauncher({ workspaceId: null })
+        : matchesHotkey(e, HOTKEYS.searchChats) ? openChatSearch
+        : team ? null
+        : matchesHotkey(e, HOTKEYS.agentBoard) ? () => toggleBoard('activity')
+        : matchesHotkey(e, HOTKEYS.taskBoard) ? () => toggleBoard('tasks')
+        : matchesHotkey(e, HOTKEYS.calendar) ? toggleCalendarModal
+        : null;
+      if (place) {
+        if (placeKeyBlocked(e)) return;
+        e.preventDefault();
+        place();
+        return;
+      }
       if (!team && matchesHotkey(e, HOTKEYS.voiceChat)) {
         e.preventDefault();
         triggerVoiceChat();
@@ -203,6 +225,7 @@ export function DashboardShell() {
         <LaunchModal />
         {!team && <TaskLaunchIntent />}
         <ChatSearchModal />
+        <ShortcutBadges />
         {!team && <><ScratchpadSheet /><ScratchpadShortcut /><AuthRecoveryCard /></>}
       </HomeShell>
     </div>

@@ -28,6 +28,8 @@ export interface SegmentOption<T extends string = string> {
   selectedTone?: 'warning';
   disabled?: boolean;
   hint?: string;
+  /** A keyboard shortcut's display string, shown in the tooltip beside `hint`. */
+  shortcut?: string;
   ariaLabel?: string;
   onDoubleClick?: () => void;
 }
@@ -261,7 +263,7 @@ export function SegmentedList<T extends string>({
     // Keep Tip inside the primitive, so its open state cannot overwrite the
     // tab/toggle/radio state and its focus policy runs after selection handlers.
     const button = (
-      <Tip label={option.hint ?? option.ariaLabel ?? option.label} onlyWhenTextHidden={!option.hint}>
+      <Tip label={option.hint ?? option.ariaLabel ?? option.label} shortcut={option.shortcut} onlyWhenTextHidden={!option.hint}>
         <button type="button" {...common}>
           {contents}
         </button>

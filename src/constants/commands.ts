@@ -6,7 +6,10 @@ import type { ThemePreference } from '@/types/dashboard';
 
 export interface Hotkey {
   key: string;
-  meta?: boolean;    // Cmd (Mac) / Ctrl (Win/Linux)
+  /** \u2318 on a Mac, Ctrl elsewhere. A Mac asks for the real \u2318, since
+   *  Control keeps its text meanings there (\u2303E end of line, \u2303K delete
+   *  to the end, \u2303B back a letter). */
+  meta?: boolean;
   /** Literal Ctrl on every platform. Use instead of `meta`. */
   ctrl?: boolean;
   shift?: boolean;
@@ -29,6 +32,21 @@ export const HOTKEYS = {
   scratchpad: { key: 'j', meta: true, shift: true, label: '\u2318\u21E7J' },
   // Closes the scratchpad beside the page while focus is in it.
   scratchpadClose: { key: 'Escape', label: 'Esc' },
+  // Places in the rail, \u2318\u21E7 and a letter like VS Code's views and
+  // Slack's places, so plain \u2318 and a letter stays with editing (bold,
+  // italic, underline). They show beside their rail rows while \u2318 is
+  // held (`useShortcutHintsShown`). They stay out of other
+  // windows and the terminal's Ctrl (`placeKeyBlocked`).
+  // New chat is ChatGPT's key for it.
+  newChat: { key: 'o', meta: true, shift: true, label: '\u2318\u21E7O' },
+  searchChats: { key: 'f', meta: true, shift: true, label: '\u2318\u21E7F' },
+  // The Board on one view or the other: open it there, switch to it, or
+  // close it when that view already shows (`toggleBoard`). A for agents,
+  // B for the Board's original view, Tasks. Quote gave up \u2318\u21E7B in the
+  // editors for it (`RiStarterKit`).
+  agentBoard: { key: 'a', meta: true, shift: true, label: '\u2318\u21E7A' },
+  taskBoard: { key: 'b', meta: true, shift: true, label: '\u2318\u21E7B' },
+  calendar: { key: 'c', meta: true, shift: true, label: '\u2318\u21E7C' },
   submitCapture: { key: 'Enter', label: 'Enter' },
   submitCaptureModified: { key: 'Enter', meta: true, label: '\u2318\u21A9' },
   // Sending from a chat composer or any box that takes more than one line.
@@ -96,12 +114,22 @@ export const HOTKEYS = {
 /** What `matchesHotkey` reads, so a DOM or React event both fit. */
 export type HotkeyEvent = Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>;
 
+/** Whether this is a Mac (or an iPad), where \u2318 is its own key. */
+export function isMacPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  // `userAgentData.platform` is the current read. Safari and Firefox only have `platform`.
+  const platform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform;
+  return /mac/i.test(platform || navigator.platform || '');
+}
+
 /** Check if a KeyboardEvent matches a Hotkey (strict modifier match) */
 export function matchesHotkey(e: HotkeyEvent, hotkey: Hotkey): boolean {
   const shiftRequired = !!hotkey.shift;
   if (hotkey.ctrl) {
     if (!e.ctrlKey || e.metaKey) return false;
-  } else if ((e.metaKey || e.ctrlKey) !== !!hotkey.meta) {
+  } else if (hotkey.meta) {
+    if (isMacPlatform() ? !e.metaKey || e.ctrlKey : !e.metaKey && !e.ctrlKey) return false;
+  } else if (e.metaKey || e.ctrlKey) {
     return false;
   }
   if (!hotkey.anyShift && e.shiftKey !== shiftRequired) return false;
@@ -153,6 +181,7 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   // Create
   { id: 'create-task', label: 'Create task', keywords: 'new add task', icon: 'Plus', shortcut: 'T', group: 'create' },
   { id: 'create-note', label: 'Create note', keywords: 'new add note', icon: 'StickyNote', shortcut: 'N', group: 'create' },
+  { id: 'new-chat', label: 'New chat', keywords: 'new start chat conversation agent launch', icon: 'Plus', shortcut: HOTKEYS.newChat.label, group: 'create' },
   { id: 'create-skill', label: 'New skill', keywords: 'create build teach instructions plugin', icon: 'Plus', group: 'create' },
   { id: 'connect-mcp', label: 'Add MCP server', keywords: 'custom connect tools plugin', icon: 'Plus', group: 'create' },
   { id: 'connect-service', label: 'Connect a service', keywords: 'account connectors integrations plugin', icon: 'Plus', group: 'create' },
@@ -168,14 +197,16 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   // Navigate
   // Opens the chat search modal. Transcript hits stay out of the palette's
   // own results (docs/chat-sessions.md), so this hands off instead.
-  { id: 'search-chats', label: 'Search chats', keywords: 'search find chat chats execution transcript history conversation', icon: 'TextSearch', group: 'navigate' },
+  { id: 'search-chats', label: 'Search chats', keywords: 'search find chat chats execution transcript history conversation', icon: 'TextSearch', shortcut: HOTKEYS.searchChats.label, group: 'navigate' },
   { id: 'go-deck', label: 'Go to Deck', keywords: 'navigate deck dashboard', icon: 'LayoutDashboard', group: 'navigate' },
   { id: 'go-tasks', label: 'Go to Tasks', keywords: 'navigate tasks list', icon: 'ListTodo', group: 'navigate' },
-  { id: 'open-board', label: 'Open Board', keywords: 'board agent activity kanban tasks lanes columns progress', icon: 'SquareKanban', group: 'navigate' },
+  { id: 'open-board', label: 'Open Board: Agent Activity', keywords: 'board agent agents activity chats kanban lanes columns progress working waiting', icon: 'SquareKanban', shortcut: HOTKEYS.agentBoard.label, group: 'navigate' },
+  { id: 'open-task-board', label: 'Open Board: Tasks', keywords: 'board tasks kanban lanes columns lifecycle progress', icon: 'SquareKanban', shortcut: HOTKEYS.taskBoard.label, group: 'navigate' },
   { id: 'go-notes', label: 'Go to Notes', keywords: 'navigate notes', icon: 'FileText', group: 'navigate' },
   { id: 'go-stream', label: 'Go to Stream', keywords: 'navigate stream capture', icon: 'Radio', group: 'navigate' },
   { id: 'go-chat', label: 'Go to Chat', keywords: 'navigate chat ai', icon: 'MessagesSquare', group: 'navigate' },
-  { id: 'open-calendar', label: 'Open calendar', keywords: 'calendar day week schedule meetings agenda events', icon: 'Calendar', group: 'navigate' },
+  { id: 'open-calendar', label: 'Open calendar', keywords: 'calendar day week schedule meetings agenda events', icon: 'Calendar', shortcut: HOTKEYS.calendar.label, group: 'navigate' },
+  { id: 'open-schedules', label: 'Schedules and Triggers', keywords: 'schedules triggers recurring cron automation heartbeat runs', icon: 'Clock', group: 'navigate' },
   SAVED_RESULTS_COMMAND,
   { id: 'open-apps', label: 'Open apps', keywords: 'apps app library connected tools connectors skills mcp', icon: 'LayoutGrid', group: 'navigate' },
 

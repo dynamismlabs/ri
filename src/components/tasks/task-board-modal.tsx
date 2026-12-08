@@ -19,6 +19,7 @@ import { TaskKanban } from './task-kanban';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { TeamBoard } from '@/components/team/team-board';
 import { Tip } from '@/components/ui/tip';
+import { HOTKEYS } from '@/constants/commands';
 
 /** One spacious Board over the current view. Task slideouts can stack above it.
  * The HUD stays above its desktop edge so window dragging cannot swallow controls. */
@@ -63,7 +64,7 @@ export function TaskBoardModal() {
     <Dialog open={open} onOpenChange={(next) => (next ? openBoard() : closeTaskBoard())}>
       <DialogPortal>
         <DialogOverlay className="z-40" />
-        <DialogPrimitive.Content placement="custom" padding="none" data-slot="dialog-content"
+        <DialogPrimitive.Content placement="custom" padding="none" data-slot="dialog-content" data-kind="board"
           className={cn(
             'fixed inset-x-2 top-2 bottom-2 z-40 flex flex-col overflow-hidden outline-none',
             'md:inset-x-4 md:top-12 md:bottom-4',
@@ -98,7 +99,10 @@ export function TaskBoardModal() {
               <SquareKanban className="size-4 text-muted-foreground" />Board
             </DialogTitle>
             <SegmentedControl mode="choice" ariaLabel="Board view" value={view} onChange={(next) => openBoard({ view: next })}
-              options={[{ value: 'activity', label: 'Agent Activity' }, { value: 'tasks', label: 'Tasks' }]} grow={false} />
+              options={[
+                { value: 'activity', label: 'Agent Activity', hint: 'What your agents are doing', shortcut: team ? undefined : HOTKEYS.agentBoard.label },
+                { value: 'tasks', label: 'Tasks', hint: 'Your tasks in columns by state', shortcut: team ? undefined : HOTKEYS.taskBoard.label },
+              ]} grow={false} />
             <Tip label="Close Board" shortcut="Esc">
               <DialogPrimitive.Close className="ml-auto flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close Board">
                 <X className="size-4" />

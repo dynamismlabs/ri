@@ -7,7 +7,7 @@ import { notesApi } from '@/lib/api/notes';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEditor, EditorContent } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
+import { RiStarterKit } from '@/components/editor/starter-kit';
 import { Markdown } from '@tiptap/markdown';
 import Placeholder from '@tiptap/extension-placeholder';
 import { Plus, Loader2, ArrowRight } from 'lucide-react';
@@ -103,7 +103,7 @@ function ScratchpadEditor({
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
-      StarterKit.configure({
+      RiStarterKit.configure({
         codeBlock: false,
         horizontalRule: false,
       }),
