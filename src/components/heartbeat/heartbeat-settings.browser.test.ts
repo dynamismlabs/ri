@@ -62,6 +62,7 @@ beforeAll(async () => {
     export const HarnessMark=()=>null;
     export const useRouter=()=>({push:()=>{}});
     export default function Link({href,children,...rest}){return <a href={href} {...rest}>{children}</a>;}
+    export const useVisibleModelProviders=()=>[];
     export function VisibleModelOptions(){
       return <div data-testid="model-list">{Array.from({length:40},(_,i)=><div key={i} className="px-3 py-1.5 text-sm">Model {i+1}</div>)}</div>;
     }

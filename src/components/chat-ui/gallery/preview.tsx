@@ -41,7 +41,7 @@ import { ComposerAddMenu } from '@/components/chat-ui/add-menu/composer-add-menu
 import { ComposerMentionRows } from '@/components/chat-ui/add-menu/composer-mention-rows';
 import { ConfirmProvider } from '@/components/system/confirm-dialog';
 import { WorkContext, type WorkActivity, type WorkNavigation } from '@/contexts/work-context';
-import { ModelMenuContent, ModelMenuLabel } from '@/components/chat-ui/model-menu/model-menu';
+import { focusModelMenuOnOpen, ModelMenuContent, ModelMenuLabel } from '@/components/chat-ui/model-menu/model-menu';
 import { HarnessMark } from '@/components/settings/harness-connection-ui';
 import { ModelMenuProvider } from '@/components/chat-ui/model-menu/model-menu-provider';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
@@ -184,7 +184,7 @@ function SharedConversation() {
               size="xs"
               className="inline-flex items-center gap-1.5"
             ><HarnessMark id="claude" /><ModelMenuLabel model={models.find(option => option.id === model)!.label} /></Button></Tip></PopoverTrigger>
-            <PopoverContent padding="none" className="w-80" align="start"><ModelMenuContent disabled={off}>
+            <PopoverContent padding="none" className="w-80" align="start" onOpenAutoFocus={focusModelMenuOnOpen}><ModelMenuContent disabled={off}>
               <ModelMenuProvider harness="claude" models={models} additionalModels={[]} selectedModel={model} disabled={off} onSelect={option => { setModel(option.id); setModelMenuOpen(false); }} />
             </ModelMenuContent></PopoverContent>
           </Popover>

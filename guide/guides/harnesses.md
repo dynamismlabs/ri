@@ -29,6 +29,17 @@ Then open **Settings**, under **Models**. **Harnesses and models** shows each ha
 - Antigravity lists one entry per model and shows reasoning choices when the selected model supports them.
 - The model menu in a chat can make the model you picked your default.
 
+## Choose a model in a chat
+
+The model and its effort decide how a chat works, so the model menu asks for both. Effort is how hard the model thinks before it answers.
+
+- Pick a model, and the menu shows its effort levels. Choose one to switch. If you close the menu instead, the model keeps the effort that's marked.
+- Picked the wrong model? **Models** at the top takes you back, and nothing changes.
+- The icons below the search show one harness's models at a time, so you can find a model without typing.
+- **Effort** and **Speed** at the bottom show what the chat uses. Pick one to change it.
+- To change only the effort, pick the model you're already on.
+- Some changes can't apply to a chat that's already started, like another harness, or a new model or effort on a harness that can't switch mid chat. The menu says so and asks before it starts a new chat. A chat with nothing in it yet just switches.
+
 ## Know your limits
 
 Plans have usage limits. **Usage & budget**, at the bottom of **Models**, shows what your agents have spent, with an optional monthly cap. **Show at** chooses when your plan's usage appears in the top bar: at 50, 80 and 90 percent to start.

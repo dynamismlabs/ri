@@ -5,8 +5,8 @@ import { useState } from 'react';
 import { HarnessMark } from '@/components/settings/harness-connection-ui';
 import { MakeDefaultRow } from '@/components/settings/make-default-row';
 import type { ModelSelection } from '@/components/settings/model-list';
-import { VisibleModelOptions } from '@/components/settings/visible-model-options';
-import { ModelMenuContent, ModelMenuLabel } from '@/components/chat-ui/model-menu/model-menu';
+import { useVisibleModelProviders, VisibleModelOptions } from '@/components/settings/visible-model-options';
+import { focusModelMenuOnOpen, ModelMenuContent, ModelMenuLabel, type ModelMenuPick } from '@/components/chat-ui/model-menu/model-menu';
 import { useSettingsLink } from '@/components/settings/settings-destination';
 import { useHomeStorageScope } from '@/components/home/home-context';
 import { Popover, PopoverTrigger } from '@/components/system/popover';
@@ -32,7 +32,9 @@ export interface LaunchHarnessSelection {
 /**
  * Model picker. Simpler than the composer's equivalent: there's no session
  * to take over yet, so every provider is a plain pick with no "this starts
- * a new chat" confirm.
+ * a new chat" confirm. Picking a model shows its effort levels in place of
+ * the list. Choosing one applies both, closing the menu keeps the marked
+ * effort, and Back returns to the list with nothing changed.
  */
 export function ModelControl({
   size = "compact",
@@ -62,46 +64,97 @@ export function ModelControl({
   const manageModels = useSettingsLink('models');
   const storageScope = useHomeStorageScope();
   const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState<{ harness: ProviderId; model: ModelOption } | null>(null);
   const defaultSelection = useDefaultSelection();
+  const providers = useVisibleModelProviders(selection.harness);
   const { models } = useHarnessModels(selection.harness);
   const currentModel = models.find(model => model.id === selection.model) ?? null;
   const effortOptions = effortOptionsForModel(selection.harness, currentModel);
-  const effortLabel = effortOptions.find(option => option.id === effort)?.label;
+  const currentEffort = effortOptions.find(option => option.id === effort);
   const variantLabel = variant ? currentModel?.variants?.find(option => option.id === variant)?.name ?? variant : undefined;
   const speedOptions = serviceTierOptions(currentModel);
   // An omitted value initializes a new draft. Explicit NULL is a saved
   // legacy selection that still inherits the native provider setting.
   const speed = serviceTier === undefined ? serviceTierForModel(currentModel) : serviceTier;
 
-  const handlePick = (harness: ProviderId, model: ModelOption) => {
-    const harnessKey = harness;
-    // Resolved here rather than in the caller because this is the only place
-    // holding the picked ModelOption — `explicitEffortForModel` needs it to
-    // check the remembered value against what this model actually supports,
-    // falling back to the model's own default when it doesn't.
+  const close = () => {
+    setPending(null);
+    setOpen(false);
+  };
+
+  // Resolved here rather than in the caller because this is the only place
+  // holding the picked ModelOption — `effortForModel` needs it to check the
+  // remembered value against what this model actually supports, falling back
+  // to the model's own default, or to none for a model without effort levels.
+  const markedEffort = (harness: ProviderId, model: ModelOption) =>
+    effortForModel(harness, model, rememberedEfforts?.[harness] ?? (harness === selection.harness ? effort : null) ?? null);
+  const speedFor = (harness: ProviderId, model: ModelOption) =>
+    serviceTierForModel(model, harness === selection.harness ? speed : readProviderSpeed(harness, storageScope));
+
+  const apply = (harness: ProviderId, model: ModelOption, chosen: EffortLevel | null) => {
+    if (harness === selection.harness && model.id === selection.model) {
+      if (chosen && chosen !== effort) onEffortChange(chosen);
+      return;
+    }
     onChange({
       harness,
       model: model.id,
       variant: explicitVariantForModel(model, null),
-      serviceTier: serviceTierForModel(model, harness === selection.harness ? speed : readProviderSpeed(harness, storageScope)),
-      effort: effortForModel(harnessKey, model, rememberedEfforts?.[harness] ?? null),
+      serviceTier: speedFor(harness, model),
+      effort: chosen ?? markedEffort(harness, model),
     });
-    setOpen(false);
   };
 
+  const handlePick = (harness: ProviderId, model: ModelOption) => {
+    const current = harness === selection.harness && model.id === selection.model;
+    const hasEfforts = effortOptionsForModel(harness, model).length > 0;
+    if (hasEfforts && !disabled) {
+      setPending({ harness, model });
+      return;
+    }
+    if (!current) apply(harness, model, null);
+    close();
+  };
+
+  // Tapping outside closes the menu and keeps a pick with its marked effort.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && pending) apply(pending.harness, pending.model, null);
+    if (!next) setPending(null);
+    setOpen(next);
+  };
+
+  const pendingSpeed = pending ? speedFor(pending.harness, pending.model) : null;
+  const pick: ModelMenuPick | null = pending ? {
+    harness: pending.harness,
+    label: pending.model.label,
+    efforts: effortOptionsForModel(pending.harness, pending.model),
+    effort: pending.harness === selection.harness && pending.model.id === selection.model
+      ? effort ?? markedEffort(pending.harness, pending.model)
+      : markedEffort(pending.harness, pending.model),
+    // A same-provider switch keeps a speed only where the new model offers it.
+    note: pending.harness === selection.harness && speed && speed !== 'default' && pendingSpeed !== speed
+      ? `${pending.model.label} doesn't offer ${serviceTierLabel(speed)} speed, so it runs at ${pendingSpeed ? serviceTierLabel(pendingSpeed) : 'its provider default'}.`
+      : undefined,
+    onChoose: (level) => {
+      apply(pending.harness, pending.model, level);
+      close();
+    },
+    onBack: () => setPending(null),
+  } : null;
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <Tip label="Choose a model and adjust its settings">
           <ChipButton
             type="button"
-            aria-label={`Model and settings: ${label}${effortLabel ? `, ${effortLabel} effort` : ''}${variantLabel ? `, ${variantLabel} variant` : ''}${speed ? `, ${serviceTierLabel(speed)}` : ''}`}
+            aria-label={`Model and settings: ${label}${currentEffort ? `, ${currentEffort.label} effort` : ''}${variantLabel ? `, ${variantLabel} variant` : ''}${speed ? `, ${serviceTierLabel(speed)}` : ''}`}
             disabled={disabled}
             variant="secondary"
             size={size}
           >
             <HarnessMark id={selection.harness} />
-            <ModelMenuLabel model={label} effort={size === 'touch' ? undefined : effortLabel} variant={size === 'touch' ? undefined : variantLabel} speed={size === 'touch' ? undefined : speed ?? undefined} />
+            <ModelMenuLabel model={label} effort={size === 'touch' ? currentEffort?.shortLabel : currentEffort?.label} variant={size === 'touch' ? undefined : variantLabel} speed={size === 'touch' ? undefined : speed ?? undefined} />
           </ChipButton>
         </Tip>
       </PopoverTrigger>
@@ -110,9 +163,13 @@ export function ModelControl({
       <LauncherPopoverContent
         align="end"
         className="w-80 max-w-[calc(100vw-1rem)] p-0"
+        onOpenAutoFocus={focusModelMenuOnOpen}
       >
         <ModelMenuContent
           key={open ? 'open' : 'closed'}
+          current={{ harness: selection.harness, label }}
+          providers={providers}
+          pick={pick}
           effort={effort}
           speed={{
             value: speed,
@@ -120,25 +177,25 @@ export function ModelControl({
             options: speedOptions,
             onChange: tier => {
               onChange({ harness: selection.harness, model: selection.model, variant: variant ?? null, effort: effort ?? null, serviceTier: tier });
-              setOpen(false);
+              close();
             },
           }}
           efforts={effortOptions}
           onEffortChange={(level) => {
             onEffortChange(level);
-            setOpen(false);
+            close();
           }}
           variant={currentModel?.variants?.length ? {
             value: variant ?? null,
             options: currentModel.variants,
             onChange: (id) => {
               onChange({ harness: selection.harness, model: selection.model, variant: id, effort: effort ?? null, serviceTier: speed });
-              setOpen(false);
+              close();
             },
           } : undefined}
           disabled={disabled}
           onManageModels={manageModels ? () => {
-            setOpen(false);
+            close();
             manageModels();
           } : undefined}
           footer={defaultSelection?.harness === selection.harness && defaultSelection.model === selection.model && (defaultSelection.serviceTier ?? null) === (speed ?? null)
@@ -147,7 +204,7 @@ export function ModelControl({
         >
           <VisibleModelOptions
             currentProvider={selection.harness}
-            model={selection.model}
+            model={pending?.harness === selection.harness ? pending.model.id : selection.model}
             onPick={handlePick}
             defaultSelection={defaultSelection}
             markProviderSwitches={false}

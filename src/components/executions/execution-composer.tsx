@@ -577,7 +577,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 
     // The session PATCH also stores this provider-bound tuple as the user's
     // next-chat preference on the server.
-    const setModel = (id: string) => {
+    // The model menu passes the effort chosen on its effort screen. Without
+    // one, the chat's effort carries over, checked against the new model.
+    const setModel = (id: string, chosenEffort?: EffortLevel) => {
       setModelMenuOpen(false);
       if (!sessionId || isRunning) return;
       if (id === explicitModel) return;
@@ -589,8 +591,10 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       const nextEffort = effortForModel(
         providerId ?? DEFAULT_HARNESS,
         nextModel,
-        explicitEffort,
+        chosenEffort ?? explicitEffort,
       );
+      // An explicit pick, remembered for this provider like setEffort's.
+      if (chosenEffort && nextEffort) writeProviderEffort(providerId, nextEffort, storageScope);
       if (!canChangeModel && onSwitchProvider && providerId) {
         onSwitchProvider({
           harness: providerId,
@@ -1197,6 +1201,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     } : undefined}
                     currentProviderOnly={!onSwitchProvider}
                     canChangeModel={canChangeModel && !isRunning}
+                    canChangeEffort={canChangeEffort}
+                    running={Boolean(isRunning)}
                     isEmpty={sessionEvents?.length === 0 && !isRunning && !sending}
                     switching={switchingProvider}
                     disabled={updateSession.isPending}
