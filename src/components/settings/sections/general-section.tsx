@@ -33,6 +33,7 @@ import { useAgentViewMode, type AgentViewMode } from '@/lib/client/agent-view-mo
 import { useAgentChatPlace, type AgentChatPlace } from '@/lib/client/agent-chat-place';
 import { useRailStyle, type RailStyle } from '@/lib/client/rail-style';
 import { ChatStatusLinesSetting } from '../chat-status-lines-setting';
+import { TopBarWorkSetting } from '../top-bar-work-setting';
 import { useInactivity, useSetInactiveAfterDays } from '@/hooks/use-inactivity';
 import { DEFAULT_INACTIVE_AFTER_DAYS, formatInactiveAfter, INACTIVE_AFTER_PRESETS } from '@/lib/sessions/inactive';
 
@@ -143,6 +144,7 @@ export function GeneralSection() {
       <ResultPilotSettings />
       <WorkResultGuidanceField />
       <ThemeSettings />
+      <TopBarWorkSetting />
 
       {/* Timezone */}
       <section className="space-y-2">
