@@ -89,7 +89,7 @@ So work gets its own encoding, and meetings keep theirs. Meetings stay as blocks
 
 `src/components/calendar/work/work-hud-pill.tsx`, in the top HUD beside the next meeting. "32h of human work today", and on hover what it came from ("about 32 hours of human work, 26× your time, like a team of 4 for a day", then your time and agent time). Click to open today in the calendar's Day view.
 
-- Has its own switch, **Human work today** under **Top bar** in Settings, General (on to start, remembered per browser, `ri.hud.work`). The calendar's Agent work switch doesn't touch it. Until 2026-12-08 the pill followed that switch, and Trey turned work off in the calendar only to lose the pill he wanted. Each place you see the count is its own choice.
+- Has its own switch, **Human work today** under **Top bar** in Settings, General (on to start, remembered per browser, `ri.hud.work`).
 - Shows from one hour of human work on. Before that there is nothing worth saying.
 - Refreshes every five minutes, a glance rather than a ticker. Each read also asks git.
 - Tablet and desktop widths, next to the other header pills. At medium usable header widths, the wording shortens to "32h human work", then to the hours and people icon when tight. The full explanation and Day view stay available through its tooltip and click. The phone uses its own layout.
