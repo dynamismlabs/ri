@@ -41,10 +41,18 @@ for (const theme of ['light', 'dark']) {
     try {
       await page.goto(`${fixture.url}/?theme=${theme}`);
       const create = page.getByRole('navigation', {name:'Home',exact:true}).getByRole('button', { name: 'Create', exact: true });
-      await expect.poll(() => create.evaluate(el => el.getBoundingClientRect().height)).toBe(48);
-      expect(await create.evaluate(el => el.getBoundingClientRect().width)).toBe(48);
+      // A flush 36px circle inside the bar, never poking above it.
+      await expect.poll(() => create.evaluate(el => el.getBoundingClientRect().height)).toBe(36);
+      expect(await create.evaluate(el => el.getBoundingClientRect().width)).toBe(36);
       expect(await create.evaluate(el => getComputedStyle(el).borderRadius)).toBe('999px');
-      expect(await create.locator('svg').evaluate(el => el.getBoundingClientRect().width)).toBe(22);
+      expect(await create.locator('svg').evaluate(el => el.getBoundingClientRect().width)).toBe(19);
+      // Its tap target still reaches 44px, the touch minimum: 3px past the circle's edge is the button.
+      expect(await create.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        return [document.elementFromPoint(cx, r.top - 3), document.elementFromPoint(cx, r.bottom + 3)].every(hit => hit === el || el.contains(hit));
+      })).toBe(true);
+      expect(await create.evaluate(el => { const nav = el.closest('nav')!.getBoundingClientRect(); return el.getBoundingClientRect().top >= nav.top; })).toBe(true);
       expect(await create.evaluate(el => getComputedStyle(el).boxShadow)).not.toBe('none');
       await page.keyboard.press('Tab');await create.focus();
       expect(await create.evaluate(el => getComputedStyle(el).outlineWidth)).toBe('2px');
