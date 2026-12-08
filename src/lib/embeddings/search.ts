@@ -3,6 +3,7 @@ import { isTeamAuthority } from '@/lib/home/authority';
 import { generateEmbedding } from './embed';
 import { toFtsMatchQuery, normalizeFtsRank, titleMatch } from './fts-query';
 import type { NoteKind } from '@/db/types';
+import { isTerminal, normalizeTaskStatus } from '@/lib/tasks/lifecycle';
 
 export { toFtsMatchQuery, normalizeFtsRank };
 
@@ -104,15 +105,22 @@ const NOTE_RELEVANCE = 'bm25(notes_fts, 10.0, 1.0)'; // title, body
 const MIN_KEYWORD_CANDIDATES = 50;
 
 interface KeywordHit extends SearchHit {
-  /** `titleMatch` of the record's title: 3 the search, 2 starts with it, 1 every word, 0 none. */
+  /** How closely the record's title matches the search (`titleMatch`, 0-4). */
   titleMatch: number;
 }
 
+/** Done or archived work, which a search shows after open work that matches as well. */
+function finished(type: SearchHit['entityType'], status: string | null): boolean {
+  if (type === 'task') return isTerminal(normalizeTaskStatus(status));
+  return type === 'note' && status === 'archived';
+}
+
 /**
- * Keyword search across tasks, notes and stream, best first: records whose
- * title matches the search lead (`titleMatch`), then BM25 with title words
- * weighted highest. `score` is the title tier plus the 0-1 BM25 score within
- * it, so it orders hits but means nothing across searches.
+ * Keyword search across tasks, notes and stream, best first: by how closely
+ * the title matches (`titleMatch`), then open work before done or archived,
+ * then BM25 with title words weighted highest. `score` is the title match
+ * plus a fraction for the rest, so it orders hits but means nothing across
+ * searches.
  */
 export function ftsSearch(query: string, limit = 20, filter: SearchKindFilter = {}): SearchHit[] {
   return keywordHits(query, limit, filter).map(({ entityType, entityId, score }) => ({ entityType, entityId, score }));
@@ -127,20 +135,20 @@ function keywordHits(query: string, limit: number, filter: SearchKindFilter): Ke
   const tables: Array<{ type: SearchHit['entityType']; sql: string }> = [
     {
       type: 'task',
-      sql: `SELECT t.id, t.title, ${TASK_RELEVANCE} AS relevance
+      sql: `SELECT t.id, t.title, t.status, ${TASK_RELEVANCE} AS relevance
             FROM tasks_fts JOIN tasks t ON t.rowid = tasks_fts.rowid
             WHERE tasks_fts MATCH ? ORDER BY relevance LIMIT ?`,
     },
     {
       type: 'note',
-      sql: `SELECT n.id, n.title, ${NOTE_RELEVANCE} AS relevance
+      sql: `SELECT n.id, n.title, n.status, ${NOTE_RELEVANCE} AS relevance
             FROM notes_fts JOIN notes n ON n.rowid = notes_fts.rowid
             WHERE notes_fts MATCH ?${noteKind ? ` AND ${noteKindSql(noteKind)}` : ''} ORDER BY relevance LIMIT ?`,
     },
     {
       // A capture has no title, only its text.
       type: 'stream',
-      sql: `SELECT s.id, NULL AS title, rank AS relevance
+      sql: `SELECT s.id, NULL AS title, NULL AS status, rank AS relevance
             FROM stream_fts JOIN stream s ON s.rowid = stream_fts.rowid
             WHERE stream_fts MATCH ? ORDER BY rank LIMIT ?`,
     },
@@ -149,7 +157,7 @@ function keywordHits(query: string, limit: number, filter: SearchKindFilter): Ke
   const hits: KeywordHit[] = [];
   for (const { type, sql } of tables) {
     if (!searches(type, filter)) continue;
-    let rows: Array<{ id: string; title: string | null; relevance: number }>;
+    let rows: Array<{ id: string; title: string | null; status: string | null; relevance: number }>;
     try {
       rows = db.prepare(sql).all(searchTerm, candidates) as typeof rows;
     } catch {
@@ -157,7 +165,8 @@ function keywordHits(query: string, limit: number, filter: SearchKindFilter): Ke
     }
     for (const row of rows) {
       const tier = titleMatch(row.title, query);
-      hits.push({ entityType: type, entityId: row.id, titleMatch: tier, score: tier + normalizeFtsRank(row.relevance) });
+      const open = finished(type, row.status) ? 0 : 0.5;
+      hits.push({ entityType: type, entityId: row.id, titleMatch: tier, score: tier + open + normalizeFtsRank(row.relevance) / 2 });
     }
   }
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
@@ -170,7 +179,7 @@ const RRF_K = 60;
  * Hybrid search: keyword and semantic hits fused by rank (reciprocal rank
  * fusion), since a BM25 score and a cosine similarity aren't on one scale. A
  * record near the top of both lists wins. Title matches lead as in
- * `ftsSearch`: `score` is the title tier plus the fused rank score.
+ * `ftsSearch`: `score` is the title match (0-4) plus the fused rank score.
  */
 export async function hybridSearch(
   query: string,

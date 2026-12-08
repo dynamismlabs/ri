@@ -166,11 +166,33 @@ describe('vector search', () => {
     // Still being typed, and only some of the words.
     expect(ids(ftsSearch('ri launch blo'))[0]).toBe(named.id);
     expect(ids(ftsSearch('launch blockers'))[0]).toBe(named.id);
+    // Out of order, and another form of a word.
+    expect(ids(ftsSearch('blocker launch'))[0]).toBe(named.id);
     // Without an embedding key the hybrid search keeps the keyword order.
     mocks.generateEmbedding.mockRejectedValue(new Error('no key'));
     expect(ids(await hybridSearch('Ri Launch Blockers')).slice(0, 2)).toEqual([named.id, startsWith.id]);
     // An apostrophe stays part of the word.
     expect(ids(ftsSearch("maya's"))).toEqual([maya.id]);
+  });
+
+  it('shows open work before done or archived work whose title matches as well', async () => {
+    await openAsServer();
+    const q = await import('@/lib/db/queries');
+    const { getRawDb } = await import('@/lib/db');
+    // Last year's task says the words more often, so BM25 alone would put it first.
+    const lastYear = q.createTask({ title: 'Quarterly taxes', body: 'quarterly taxes '.repeat(10) });
+    getRawDb().prepare("UPDATE tasks SET status = 'done' WHERE id = ?").run(lastYear.id);
+    const thisYear = q.createTask({ title: 'Quarterly taxes', body: '' });
+    const oldNote = q.createNote({ title: 'Quarterly taxes', body: 'quarterly taxes '.repeat(10) });
+    getRawDb().prepare("UPDATE notes SET status = 'archived' WHERE id = ?").run(oldNote.id);
+    // A body match stays below any title match, open or not.
+    const mention = q.createTask({ title: 'Accountant call', body: 'Ask about quarterly taxes' });
+
+    const { ftsSearch } = await import('./search');
+    const order = ftsSearch('quarterly taxes').map((hit) => hit.entityId);
+    expect(order[0]).toBe(thisYear.id);
+    expect(order.slice(1, 3).sort()).toEqual([lastYear.id, oldNote.id].sort());
+    expect(order[3]).toBe(mention.id);
   });
 
   it('fuses keyword and semantic ranks, a record high in both above one high in either', async () => {

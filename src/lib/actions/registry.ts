@@ -1464,8 +1464,9 @@ const search_action = defineAction({
   name: 'search',
   description:
     'Keyword + semantic search across tasks, notes, and stream entries. Returns hydrated entities, ' +
-    'best match first: records whose title holds the words lead, then the rest by relevance. score only ' +
-    'orders the results of one search. Use to find context before creating or answering.',
+    'best match first: records whose title holds the words lead, then the rest by relevance, open work ' +
+    'before done or archived. score only orders the results of one search. Use to find context before ' +
+    'creating or answering.',
   params: {
     query: z.string().min(1),
     limit: z.number().int().positive().max(50).optional(),

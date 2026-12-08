@@ -55,7 +55,7 @@ Agents never delete anything. They archive, and archiving can be undone. You can
 
 Search (⌘K or Ctrl+K) finds any task, note, decision or capture from a few of its words, so you don't have to remember where you put something. The filters across the top narrow it to one kind: **All**, **Tasks**, **Notes**, **Decisions**, **Stream**, **Apps** once you have one, and **Commands**. Press Tab to move to the next filter, or click one. Typing `task:` or `>` picks Tasks or Commands too.
 
-What you named a thing is how you look for it, so titles count most. A task or note titled exactly what you typed comes first, then titles that start with it, then titles that hold every word. Records with the words only in their body come after. The last word can be partial, so "launch blo" finds "Launch blockers" while you're still typing.
+What you named a thing is how you look for it, so titles count most. A task or note titled exactly what you typed comes first, then titles that start with it, then titles that hold every word. Records with the words only in their body come after. Open work comes before done or archived work that matches as well. Words can be partial or in any order, so "blocker launch" finds "Launch blockers".
 
 In a team, search has **Chats** in place of **Stream**.
 
