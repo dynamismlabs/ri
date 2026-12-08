@@ -138,8 +138,15 @@ the backup and the folder it's restored into.
 ## Teams
 
 A team's Home backs itself up nightly like a personal one (`startTeamSpace` starts the timer),
-beside its folder until its owner adds places with `ri backup add` in the team's folder. Not yet:
-a Backups section in the team's Settings and failure alerts that reach its owner.
+beside its folder until its owner adds places. The CLI picks a Home by `--root`, never by the
+terminal's folder, so every `ri backup` command takes `--root` (before or after its subcommand),
+and `ri home import` and `ri home claim` do too. The role guard lets a team's folder run `backup`
+and `home claim`, so a team restored with its key can be claimed. Not yet: a Backups section in
+the team's Settings and failure alerts that reach its owner.
+
+A Home restored on another computer has no backup settings there (they stay with the computer),
+so its first backup looks in its places for a folder ending in its id before naming a new one.
+A Home renamed before it was restored carries on in the folder that holds its backups.
 
 ## Telling the person
 

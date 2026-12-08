@@ -51,6 +51,7 @@ export function registerHomeCommand(program: Command) {
     .command('claim')
     .description('Make this device the home for the data in this root')
     .option('--as <device>', "which of the home's devices this is, by name or id, or `new`")
+    .option('--root <dir>', "the Home's folder, when it isn't this computer's default Home")
     .action(async (opts: { as?: string }) => {
       const before = resolveHomeIdentity();
       if (before.state === 'active' && !opts.as) {
@@ -135,6 +136,7 @@ export function registerHomeCommand(program: Command) {
     .command('import <dir>')
     .description('Import an exported home or a backup into this folder, to become its home here once claimed')
     .option('--recovery-key <key>', "a backup's recovery key, which restores its Connectors and sign-ins too")
+    .option('--root <dir>', "the empty folder to import into, when it isn't this computer's default Home")
     .action(async (dir: string, opts: { recoveryKey?: string }) => {
       const { importHome, MoveError } = await import('@/lib/home/move');
       try {

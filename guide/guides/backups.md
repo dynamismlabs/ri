@@ -68,7 +68,14 @@ If you restored onto a new computer, your phone and other devices need its addre
 
 ## Teams
 
-A team you run on this computer backs up every night too, into a folder beside it. To send its backups somewhere else, run `ri backup add` in the team's folder, the same as for your own Ri.
+A team you run on this computer backs up every night too, into a folder beside it. To send its backups somewhere else, use the same commands with the team's folder after `--root`. `ri status` lists the folder of every Home on this computer.
+
+```sh
+ri backup add "/Volumes/Backup Drive/Ri Backups" --root ~/Teams/Acme
+ri backup status --root ~/Teams/Acme
+```
+
+To restore a team, import its backup into an empty folder with `ri home import` followed by the backup, `--recovery-key` and your key, and `--root` with the new folder. Then run `ri home claim --root` with that folder.
 
 ## Other ways to keep a copy
 

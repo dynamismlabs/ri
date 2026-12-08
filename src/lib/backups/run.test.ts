@@ -91,7 +91,7 @@ describe('runBackup', () => {
     const [backup] = listBackups(mine(place));
     expect(backup.dir).toBe(backupIn(place, record!.name!));
     expect(backup.homeId).toBe(HOME_ID);
-    expect(homeFolderName()).toBe(HOME_FOLDER);
+    expect(await homeFolderName()).toBe(HOME_FOLDER);
 
     const files = fs.readdirSync(backup.dir).sort();
     expect(files).toEqual(expect.arrayContaining(['data.db.zst', 'secrets.enc', 'manifest.json', BACKUP_SUMMARY, 'attachments', 'MEMORY.md']));
@@ -264,6 +264,22 @@ describe('Homes sharing a place', () => {
         expect(JSON.parse(fs.readFileSync(path.join(dir, 'ri-20261208-033000', BACKUP_SUMMARY), 'utf8')).homeId).toBe(folderName.startsWith('My') ? homes[0].id : homes[1].id);
       }
     }
+  });
+
+  it('find their folder again after a restore elsewhere, even renamed in between', async () => {
+    const db = seedHome();
+    updateBackupSettings({ places: [folder(place), cloud('b2:bucket')], placeChosen: true });
+    await runBackup({ by: 'schedule' });
+    // Restored on another computer: the backup settings stayed behind, and the Home was renamed.
+    db.prepare('UPDATE home SET name = ?').run('Renamed');
+    db.close();
+    fs.rmSync(path.join(root, '.config', 'backups'), { recursive: true });
+    updateBackupSettings({ places: [cloud('b2:bucket'), folder(place)], placeChosen: true });
+    expect(await homeFolderName()).toBe(HOME_FOLDER);
+    await runBackup({ by: 'schedule', now: new Date(Date.now() + 1000) });
+    expect(fs.readdirSync(place)).toEqual([HOME_FOLDER]);
+    expect(listBackups(mine(place))).toHaveLength(2);
+    expect(fs.readdirSync(bucket('b2', 'bucket'))).toHaveLength(2);
   });
 
   it("keep their folder name when the Home is renamed, so its backups aren't stranded", async () => {

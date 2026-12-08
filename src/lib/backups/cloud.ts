@@ -156,6 +156,16 @@ export async function listRemoteBackups(remote: string, id: string | null, root:
   return { backups, abandoned };
 }
 
+/** The folders at `remote`. None when it doesn't exist yet. */
+export async function listRemoteFolders(remote: string): Promise<string[]> {
+  const binary = findRclone();
+  if (!binary) throw new CloudError('rclone isn\'t installed on this computer.');
+  const listed = await run(binary, ['lsf', '--dirs-only', remote]);
+  if (listed.code === 3) return [];
+  if (listed.code !== 0) throw new CloudError(`Couldn't list ${remote}: ${lastError(listed.stderr)}`);
+  return listed.stdout.split('\n').map((l) => l.trim().replace(/\/$/, '')).filter(Boolean);
+}
+
 /** Remove one backup folder at `remote`. */
 export async function removeRemoteBackup(remote: string, name: string): Promise<void> {
   if (!BACKUP_NAME.test(name)) throw new CloudError(`${name} isn't a backup name.`);

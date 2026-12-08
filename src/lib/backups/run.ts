@@ -35,13 +35,14 @@ import {
   type BackupManifest,
 } from '@/lib/home/backup';
 import { withSourceDatabase } from '@/lib/home/source-db';
-import { CloudError, listRemoteBackups, remoteJoin, removeRemoteBackup, uploadBackup } from './cloud';
+import { CloudError, listRemoteBackups, listRemoteFolders, remoteJoin, removeRemoteBackup, uploadBackup } from './cloud';
 import { BACKUP_NAME, BACKUP_SUMMARY, PARTIAL_NAME, listBackups, thisHomeId, type BackupSummary, type ListedBackup } from './list';
 import { codecFor, compressFile, decompressFile, lockSecrets, recoveryKeyId, unlockSecrets, writeCodec } from './pack';
 import {
   claimRunning,
   currentKeyId,
   folderOf,
+  isFolderName,
   keepFor,
   readBackupSettings,
   recordBackupCheck,
@@ -163,15 +164,37 @@ function homeRecord(root: string): { id: string | null; name: string | null } {
  * This Home's own folder inside every place, like `My Ri (3f9a1c)`: its
  * name, and the random end of its id, so two Homes with the same name
  * never share one. Chosen once and kept in the settings.
+ *
+ * The settings stay on the computer, so a Home restored somewhere else
+ * chooses again. It first looks for a folder its id already ends, in the
+ * places it has, so a Home renamed before it was restored carries on in
+ * the folder that holds its backups.
  */
-export function homeFolderName(root = getAppRoot()): string {
+export async function homeFolderName(root = getAppRoot()): Promise<string> {
   const settings = readBackupSettings();
   if (settings.homeFolder) return settings.homeFolder;
   const record = homeRecord(root);
   const id = (record.id ?? thisHomeId() ?? crypto.createHash('sha256').update(path.resolve(/* turbopackIgnore: true */ root)).digest('hex')).replace(/-/g, '');
+  const suffix = ` (${id.slice(-6)})`;
   const name = (record.name ?? 'Ri').replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '').slice(0, 60) || 'Ri';
-  const folder = `${name} (${id.slice(-6)})`;
+  const folder = (await existingHomeFolder(settings.places, suffix, root)) ?? `${name}${suffix}`;
   return updateBackupSettings({ homeFolder: folder }).homeFolder ?? folder;
+}
+
+/** A folder in one of the places that ends with this Home's id, from before it was restored here. */
+async function existingHomeFolder(places: BackupPlace[], suffix: string, root: string): Promise<string | null> {
+  for (const place of places) {
+    try {
+      const names = place.kind === 'folder'
+        ? fs.readdirSync(/* turbopackIgnore: true */ folderOf(place, root), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)
+        : await listRemoteFolders(place.remote);
+      const found = names.filter((n) => n.endsWith(suffix) && isFolderName(n)).sort()[0];
+      if (found) return found;
+    } catch {
+      // A place that can't be read now gets looked at on the next backup.
+    }
+  }
+  return null;
 }
 
 /** Remove all but the newest `keep` of this Home's backups in a folder. Returns what's kept, newest first. */
@@ -259,7 +282,7 @@ async function backupOnce(opts: Required<Pick<RunBackupOptions, 'now' | 'log'>> 
     const packed = await stageAndPack(root, settings, staging, packedDir, name);
     fs.rmSync(/* turbopackIgnore: true */ staging, { recursive: true, force: true });
 
-    const homeFolder = homeFolderName(root);
+    const homeFolder = await homeFolderName(root);
     const places: PlaceResult[] = [];
     for (const place of settings.places) {
       opts.log(`Saving to ${place.label}...`);
@@ -389,7 +412,7 @@ async function deliverToCloud(packed: PackedBackup, place: Extract<BackupPlace, 
  */
 export async function refreshListings(root = getAppRoot()): Promise<Record<string, string>> {
   const problems: Record<string, string> = {};
-  const homeFolder = homeFolderName(root);
+  const homeFolder = await homeFolderName(root);
   for (const place of readBackupSettings().places) {
     try {
       if (place.kind === 'folder') recordListing(place.id, listBackups(homeDirIn(place, homeFolder, root), root));
@@ -467,7 +490,7 @@ export async function runCheck(placeId: string, name: string, opts: { by: Backup
   if (place.kind !== 'folder') {
     throw new BackupError(`Checking reads a backup back in full, so it works on folders. To check one in ${place.label}, download it and run \`ri backup check\` on that folder.`);
   }
-  const all = listBackups(homeDirIn(place, homeFolderName(root), root), root);
+  const all = listBackups(homeDirIn(place, await homeFolderName(root), root), root);
   recordListing(place.id, all);
   const backup = all.find((b) => b.name === name);
   if (!backup) throw new BackupError(`There's no backup named ${name} in ${place.label}.`);

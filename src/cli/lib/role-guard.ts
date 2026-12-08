@@ -86,7 +86,8 @@ export function refusalFor(commandName: string, subcommand?: string): string | n
   // Home, which verifies the credential and active turn on every operation.
   // Neither an unsigned CLI nor any other personal command gains local access.
   if (isTeamFolder() && commandName === 'agent' && process.env.RI_SESSION_CREDENTIAL && process.env.RI_HOME_TOOLS_URL) return null;
-  if (isTeamFolder() && !TEAM_COMMANDS.has(commandName) && !(commandName === 'home' && subcommand === 'show')) {
+  // A team restored from a backup is claimed like any Home (`ri home import`, then `claim`).
+  if (isTeamFolder() && !TEAM_COMMANDS.has(commandName) && !(commandName === 'home' && (subcommand === 'show' || subcommand === 'claim'))) {
     return `This folder holds a team. \`${APP_SHORT_ID} ${commandName}\` is part of a personal Ri. Use \`${APP_SHORT_ID} team\` here.`;
   }
   if (!DATA_COMMANDS.has(commandName)) return null;

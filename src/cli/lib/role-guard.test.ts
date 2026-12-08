@@ -31,6 +31,9 @@ describe('refusalFor', () => {
     expect(refusalFor('backup')).toBeNull();
     expect(refusalFor('backup', 'status')).toBeNull();
     expect(refusalFor('snapshot')).toMatch(/holds a team/);
+    // A team restored from a backup is claimed like any Home.
+    expect(refusalFor('home', 'claim')).toBeNull();
+    expect(refusalFor('home', 'retire')).toMatch(/holds a team/);
   });
 
   it('lets commands that keep no data run anywhere', () => {

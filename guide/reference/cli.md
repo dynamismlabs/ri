@@ -329,6 +329,10 @@ Back up this Home now, or see and change where its nightly backups go.
 ri backup [options] [command]
 ```
 
+| Option | What it does |
+| --- | --- |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
+
 ### ri backup run
 
 Back up now (what the nightly timer runs)
@@ -340,6 +344,7 @@ ri backup run [options]
 | Option | What it does |
 | --- | --- |
 | `--scheduled` | log for the backup log instead of a person |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
 
 ### ri backup status
 
@@ -352,6 +357,7 @@ ri backup status [options]
 | Option | What it does |
 | --- | --- |
 | `--json` | print it as JSON |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
 
 ### ri backup places
 
@@ -364,6 +370,7 @@ ri backup places [options]
 | Option | What it does |
 | --- | --- |
 | `--json` | print them as JSON (what Settings asks for) |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
 
 ### ri backup add
 
@@ -379,6 +386,7 @@ ri backup add [options] [folder]
 | `--cloud <remote>` | an rclone remote and path, like b2:my-ri-backups |
 | `--label <name>` | what to call it |
 | `--json` | answer as JSON (what Settings asks for) |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
 
 ### ri backup remove
 
@@ -387,6 +395,10 @@ Stop sending backups to a place, by its number, name, folder or remote (its back
 ```sh
 ri backup remove [options] <place>
 ```
+
+| Option | What it does |
+| --- | --- |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
 
 ### ri backup keep
 
@@ -399,6 +411,7 @@ ri backup keep [options] <count>
 | Option | What it does |
 | --- | --- |
 | `--place <place>` | just this place, by number, name, folder or remote. `default` as the count makes it follow the others again |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
 
 ### ri backup check
 
@@ -411,6 +424,7 @@ ri backup check [options] [name]
 | Option | What it does |
 | --- | --- |
 | `--place <place>` | which folder place, by number, name or folder (the first folder when not given) |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
 
 ### ri backup recovery-key
 
@@ -419,6 +433,10 @@ Show the key that opens your backups' Connectors and sign-ins when you restore.
 ```sh
 ri backup recovery-key [options]
 ```
+
+| Option | What it does |
+| --- | --- |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
 
 ## ri export
 
@@ -818,6 +836,7 @@ ri home claim [options]
 | Option | What it does |
 | --- | --- |
 | `--as <device>` | which of the home's devices this is, by name or id, or `new` |
+| `--root <dir>` | the Home's folder, when it isn't this computer's default Home |
 
 ### ri home export
 
@@ -838,6 +857,7 @@ ri home import [options] <dir>
 | Option | What it does |
 | --- | --- |
 | `--recovery-key <key>` | a backup's recovery key, which restores its Connectors and sign-ins too |
+| `--root <dir>` | the empty folder to import into, when it isn't this computer's default Home |
 
 ### ri home retire
 

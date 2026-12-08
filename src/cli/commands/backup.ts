@@ -13,6 +13,9 @@
  *   ri backup recovery-key           the key that opens a backup's secrets
  *   ri backup run --scheduled        what the Home's nightly timer starts
  *
+ * Every one takes --root <dir> for a Home other than the default, like a
+ * team's (`ri status` lists their folders).
+ *
  * Restoring is `ri home import <backup> --recovery-key <key>` in an empty
  * folder, then `ri home claim` and `ri start`.
  */
@@ -234,4 +237,11 @@ export function registerBackupCommand(program: Command) {
       console.log(readBackupSettings().recoveryKey);
       console.log(pc.dim('Keep it somewhere other than this computer, like a password manager.'));
     });
+
+  // A team's Home, or any Home that isn't this computer's default, by its
+  // folder: `ri status` lists them. The CLI picks a Home by --root, never by
+  // the folder a terminal is in.
+  for (const command of [backup, ...backup.commands]) {
+    command.option('--root <dir>', "the Home, when this computer runs several (a team's folder, from `ri status`)");
+  }
 }
