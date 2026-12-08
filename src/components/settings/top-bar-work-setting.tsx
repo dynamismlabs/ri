@@ -8,9 +8,8 @@ import { useHudWork } from '@/lib/client/calendar-work';
 
 /**
  * The top bar's "hours of human work today" pill (docs/work-view.md,
- * "Header"), on its own switch: the calendar's Agent work switch only
- * changes the calendar. Remembered per browser, like that one. A team's top
- * bar has no pill, so a team has no switch either.
+ * "Header"): on to start, remembered per browser. A team's top bar has no
+ * pill, so a team has no switch either.
  */
 export function TopBarWorkSetting() {
   const id = useId();
@@ -25,7 +24,7 @@ export function TopBarWorkSetting() {
           <div>
             <label htmlFor={id} className="text-sm text-foreground">Human work today</label>
             <p id={`${id}-description`} className="mt-0.5 text-[11px] text-muted-foreground/85">
-              How many hours of human work you and your agents have done today. Click it to open today in the calendar. The calendar&apos;s Agent work switch doesn&apos;t change it.
+              How many hours of human work you and your agents have done today. Click it to open today in the calendar.
             </p>
           </div>
           <Switch id={id} size="sm" checked={on} aria-describedby={`${id}-description`} onCheckedChange={setOn} />

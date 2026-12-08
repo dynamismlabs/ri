@@ -10,9 +10,6 @@ import { useCallback, useSyncExternalStore } from 'react';
  *   and your agents worked and what it adds up to. Off, it's just a calendar.
  * - **In the top bar** (`useHudWork`, in Settings): today's hours of human
  *   work in a pill. Off hides only the pill.
- *
- * They were one switch until 2026-12-08, so turning the calendar's off also
- * hid the pill.
  */
 
 export const CALENDAR_WORK_KEY = 'ri.calendar.work';
