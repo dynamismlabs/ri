@@ -17,8 +17,8 @@ it('gives channels made before the events existed the new events, keeping what t
   const a = channel([...OLD_EVENTS]);
   const b = channel([]);
   backfillNewEvents();
-  expect(q.getNotificationChannel(a.id)?.events).toEqual([...OLD_EVENTS, 'agent.message', 'system.disk_low']);
-  expect(q.getNotificationChannel(b.id)?.events).toEqual(['agent.message', 'system.disk_low']);
+  expect(q.getNotificationChannel(a.id)?.events).toEqual([...OLD_EVENTS, 'agent.message', 'system.disk_low', 'system.backup_failed']);
+  expect(q.getNotificationChannel(b.id)?.events).toEqual(['agent.message', 'system.disk_low', 'system.backup_failed']);
 });
 
 it('runs once: a channel turned off afterwards stays off, even the only one', () => {
@@ -32,17 +32,20 @@ it('runs once: a channel turned off afterwards stays off, even the only one', ()
 it('adds only the event added since a channel last changed', () => {
   const between = channel([...OLD_EVENTS, 'agent.message'], '2026-11-04T01:50:00.000Z');
   backfillNewEvents();
-  expect(q.getNotificationChannel(between.id)?.events).toEqual([...OLD_EVENTS, 'agent.message', 'system.disk_low']);
+  expect(q.getNotificationChannel(between.id)?.events).toEqual([...OLD_EVENTS, 'agent.message', 'system.disk_low', 'system.backup_failed']);
+  const sinceDiskLow = channel([...OLD_EVENTS], '2026-12-01T00:00:00.000Z');
+  backfillNewEvents();
+  expect(q.getNotificationChannel(sinceDiskLow.id)?.events).toEqual([...OLD_EVENTS, 'system.backup_failed']);
 });
 
 it('leaves a channel changed since the event was added', () => {
-  const recent = channel([...OLD_EVENTS], '2026-12-01T00:00:00.000Z');
+  const recent = channel([...OLD_EVENTS], '2026-12-09T00:00:00.000Z');
   backfillNewEvents();
   expect(q.getNotificationChannel(recent.id)?.events).toEqual([...OLD_EVENTS]);
 });
 
 it('new channels get the events by default', () => {
-  expect(defaultChannelEvents()).toEqual(expect.arrayContaining(['agent.message', 'system.disk_low']));
+  expect(defaultChannelEvents()).toEqual(expect.arrayContaining(['agent.message', 'system.disk_low', 'system.backup_failed']));
 });
 
 it('does nothing with no channels', () => {

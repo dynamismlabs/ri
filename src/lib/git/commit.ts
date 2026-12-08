@@ -13,8 +13,8 @@
  * snapshot in git history. Pairs well with `<app> snapshot` (local dated
  * artifact) and `scripts/backup.ts` (cloud push).
  *
- * Does not push — the user's remote is their choice. Configure with
- * `git -C <brain> remote add origin <url>` and push from a cron or manually.
+ * Does not push. A real Home's database soon outgrows what git hosts accept,
+ * so copies off the computer are `ri backup`'s job (docs/backups.md).
  */
 
 import fs from 'node:fs';

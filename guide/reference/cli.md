@@ -20,6 +20,7 @@ This page is generated from the code by `pnpm guide:reference`. Edit the code, n
 | `ri acp` | Connect a configured Ri agent to Buzz over ACP stdio |
 | `ri snapshot` | Write a local, dated snapshot (DB + markdown) to `<app-root>/snapshots/` |
 | `ri commit` | Flush the mirror and git-commit the brain dir (init git if needed) |
+| `ri backup` | Back up this Home now, or see and change where its nightly backups go |
 | `ri export` | Force a full sync of the live markdown mirror |
 | `ri agent` | Ri's actions. Typed, auto-generated CLI twin of Ri's MCP. |
 | `ri skills` | Install and manage the skills this app ships for agent sessions |
@@ -319,6 +320,123 @@ Flush the mirror and git-commit the brain dir (init git if needed)
 ```sh
 ri commit [options]
 ```
+
+## ri backup
+
+Back up this Home now, or see and change where its nightly backups go.
+
+```sh
+ri backup [options] [command]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
+
+### ri backup run
+
+Back up now (what the nightly timer runs)
+
+```sh
+ri backup run [options]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--scheduled` | log for the backup log instead of a person |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
+
+### ri backup status
+
+Every place backups go, how the last backup went there, and the backups there.
+
+```sh
+ri backup status [options]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--json` | print it as JSON |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
+
+### ri backup places
+
+Places Ri can see on this computer, and the cloud storage rclone has set up.
+
+```sh
+ri backup places [options]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--json` | print them as JSON (what Settings asks for) |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
+
+### ri backup add
+
+Add a place backups go: a folder, this computer, or cloud storage set up in rclone.
+
+```sh
+ri backup add [options] [folder]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--this-computer` | the folder beside the Home, on this computer |
+| `--cloud <remote>` | an rclone remote and path, like b2:my-ri-backups |
+| `--label <name>` | what to call it |
+| `--json` | answer as JSON (what Settings asks for) |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
+
+### ri backup remove
+
+Stop sending backups to a place, by its number, name, folder or remote (its backups stay)
+
+```sh
+ri backup remove [options] <place>
+```
+
+| Option | What it does |
+| --- | --- |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
+
+### ri backup keep
+
+How many backups each place keeps (the oldest are removed), or one place's own number with --place.
+
+```sh
+ri backup keep [options] <count>
+```
+
+| Option | What it does |
+| --- | --- |
+| `--place <place>` | just this place, by number, name, folder or remote. `default` as the count makes it follow the others again |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
+
+### ri backup check
+
+Read a backup in a folder back and prove it would restore (the newest when no name is given)
+
+```sh
+ri backup check [options] [name]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--place <place>` | which folder place, by number, name or folder (the first folder when not given) |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
+
+### ri backup recovery-key
+
+Show the key that opens your backups' Connectors and sign-ins when you restore.
+
+```sh
+ri backup recovery-key [options]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
 
 ## ri export
 
@@ -718,6 +836,7 @@ ri home claim [options]
 | Option | What it does |
 | --- | --- |
 | `--as <device>` | which of the home's devices this is, by name or id, or `new` |
+| `--root <dir>` | the Home's folder, when it isn't this computer's default Home |
 
 ### ri home export
 
@@ -729,11 +848,16 @@ ri home export [options] <dir>
 
 ### ri home import
 
-Import an exported home into this folder, to become its home here once claimed.
+Import an exported home or a backup into this folder, to become its home here once claimed.
 
 ```sh
 ri home import [options] <dir>
 ```
+
+| Option | What it does |
+| --- | --- |
+| `--recovery-key <key>` | a backup's recovery key, which restores its Connectors and sign-ins too |
+| `--root <dir>` | the empty folder to import into, when it isn't this computer's default Home |
 
 ### ri home retire
 

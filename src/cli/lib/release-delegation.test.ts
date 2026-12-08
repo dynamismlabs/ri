@@ -111,3 +111,16 @@ it('takes a command\'s own --root before anything picks a Home or a release', ()
   selectExplicitRoot('team', undefined, '/homes/new-team', untouched);
   expect(untouched.RI_ROOT).toBeUndefined();
 });
+
+it("takes `ri backup`'s --root before or after its subcommand", () => {
+  const before: Record<string, string | undefined> = {};
+  selectExplicitRoot('backup', '/homes/team', undefined, before);
+  expect(before.RI_ROOT).toBe('/homes/team');
+  const after: Record<string, string | undefined> = {};
+  selectExplicitRoot('backup', undefined, '/homes/team', after);
+  expect(after.RI_ROOT).toBe('/homes/team');
+  // Other commands only take their own subcommand's.
+  const other: Record<string, string | undefined> = {};
+  selectExplicitRoot('agent', '/homes/team', undefined, other);
+  expect(other.RI_ROOT).toBeUndefined();
+});

@@ -51,6 +51,7 @@ export function registerHomeCommand(program: Command) {
     .command('claim')
     .description('Make this device the home for the data in this root')
     .option('--as <device>', "which of the home's devices this is, by name or id, or `new`")
+    .option('--root <dir>', "the Home's folder, when it isn't this computer's default Home")
     .action(async (opts: { as?: string }) => {
       const before = resolveHomeIdentity();
       if (before.state === 'active' && !opts.as) {
@@ -133,16 +134,22 @@ export function registerHomeCommand(program: Command) {
 
   home
     .command('import <dir>')
-    .description('Import an exported home into this folder, to become its home here once claimed')
-    .action(async (dir: string) => {
+    .description('Import an exported home or a backup into this folder, to become its home here once claimed')
+    .option('--recovery-key <key>', "a backup's recovery key, which restores its Connectors and sign-ins too")
+    .option('--root <dir>', "the empty folder to import into, when it isn't this computer's default Home")
+    .action(async (dir: string, opts: { recoveryKey?: string }) => {
       const { importHome, MoveError } = await import('@/lib/home/move');
       try {
-        const manifest = importHome(dir);
+        const { manifest, secretsLeftOut } = await importHome(dir, { recoveryKey: opts.recoveryKey });
         console.log(pc.green(`Imported ${count(manifest.files.length, 'file')} into ${getAppRoot()}, verified.`));
+        if (secretsLeftOut) {
+          console.log(pc.yellow('  Without the recovery key, Connectors, paired devices and teams were left out. Reconnect them in Settings,'));
+          console.log(pc.yellow('  or start over in an empty folder with --recovery-key to bring them back.'));
+        }
         console.log(
           [
             "  It won't run until it's claimed here. Next:",
-            '  1. Where it ran until now: `ri home retire --to <this address>`.',
+            '  1. If the old one still runs somewhere: `ri home retire --to <this address>` there.',
             '  2. Here: `ri home claim`, then `ri start`.',
           ].join('\n'),
         );

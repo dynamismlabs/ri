@@ -4,6 +4,8 @@
     "always-on",
     "updates",
     "data-and-backups",
+    "backups",
+    "cloud-backups",
     "other-agents",
     "harnesses",
     "notifications",

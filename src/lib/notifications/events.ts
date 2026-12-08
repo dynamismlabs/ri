@@ -67,6 +67,13 @@ export const EVENT_CATALOG = [
     routing: 'matrix',
     defaultOn: true,
   },
+  {
+    type: 'system.backup_failed',
+    label: 'Backup failed',
+    description: "A nightly backup didn't finish. Once per failing streak.",
+    routing: 'matrix',
+    defaultOn: true,
+  },
 ] as const satisfies readonly EventCatalogEntry[];
 
 export type NotificationEventType = (typeof EVENT_CATALOG)[number]['type'];
