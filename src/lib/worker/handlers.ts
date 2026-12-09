@@ -564,7 +564,7 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           const target = earlier && earlier !== source ? earlier : path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId));
           const resumed = fs.existsSync(target)
             ? { path: target, branch: payload.resume.branch, baseSha: payload.resume.baseSha ?? '', warning: null }
-            : await resumeWorktreeForSession({ ws, worktreePath: target, branch: payload.resume.branch, baseSha: payload.resume.baseSha ?? '', sessionId: payload.chatSessionId });
+            : await resumeWorktreeForSession({ ws, worktreePath: target, branch: payload.resume.branch, sessionId: payload.chatSessionId });
           const made = resumed ?? (await createWorktreeForSession({ ws, sessionId: payload.chatSessionId, sessionLabel: payload.label, baseBranchOverride: payload.baseBranch }));
           result = { worktreePath: made.path, branchName: made.branch, baseSha: made.baseSha || null, warning: made.warning, isolated: true };
         } else if (noted?.worktreePath && fs.existsSync(noted.worktreePath)) {

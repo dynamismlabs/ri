@@ -7,6 +7,9 @@
  * Chromium with the app's CSS. The session, its save and the chat column are
  * fixtures, so no server is behind it: a save lands in the fixture's session
  * the way the refetch after a real one does.
+ *
+ * An archived chat that can't reopen says why above its composer, and reopens
+ * from there once it can.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
@@ -17,12 +20,12 @@ const LONG = 'Rework the onboarding checklist so every step names the person who
 
 const STUBS: Record<string, string> = {
   '@/hooks/use-execution': `
-    import { useSyncExternalStore } from 'react';
+    import { useState, useSyncExternalStore } from 'react';
     const params = new URLSearchParams(location.search);
     const orphan = params.has('orphan');
     const label = params.has('untitled') ? null : params.get('label') ?? 'Roast curve notes';
     let session = {
-      id: 'chat-1', type: 'execution', status: 'active', workspaceId: params.get('workspace') ?? 'agent-1',
+      id: 'chat-1', type: 'execution', status: params.has('archived') ? 'archived' : 'active', workspaceId: params.get('workspace') ?? 'agent-1',
       executionId: orphan ? null : 'exec-1', label: orphan || params.has('untitled') ? label : 'First chat',
       execution: orphan ? null : { id: 'exec-1', label },
     };
@@ -39,16 +42,28 @@ const STUBS: Record<string, string> = {
       for (const f of listeners) f();
     } });
     export const useExecutionChats = () => ({ data: { sessions: [] } });
-    export const useContinueSession = () => ({ isPending: false, mutate() {} });`,
+    window.__away = true;
+    export const useContinueSession = () => {
+      const [state, set] = useState({ isPending: false, isError: false, error: null });
+      return { ...state, mutate() {
+        set({ isPending: true, isError: false, error: null });
+        setTimeout(() => {
+          if (window.__away) return set({ isPending: false, isError: true, error: new Error(window.__why) });
+          session = { ...session, status: 'active' };
+          set({ isPending: false, isError: false, error: null });
+          for (const f of listeners) f();
+        }, 30);
+      } };
+    };`,
   '@/components/executions/execution-chat-column': `
-    import { jsx } from 'react/jsx-runtime';
+    import { jsx, jsxs } from 'react/jsx-runtime';
     import { useSession } from '@/hooks/use-execution';
     export const useExecutionChat = (id) => {
       const { data } = useSession(id);
       return { session: data, workspace: { id: data.workspaceId, name: data.workspaceId === 'agent-1' ? 'Field Notes' : 'Roast Lab', isGit: false }, isRunning: false, hasBackgroundTasks: false };
     };
     export const useStartExecutionChat = () => ({ start() {}, isPending: false });
-    export const ExecutionChatColumn = () => jsx('textarea', { 'aria-label': 'Steer this chat', className: 'flex-1' });`,
+    export const ExecutionChatColumn = ({ notice, composerDisabledReason }) => jsxs('div', { className: 'flex flex-1 flex-col', children: [notice, jsx('textarea', { 'aria-label': 'Steer this chat', className: 'flex-1', disabled: !!composerDisabledReason })] });`,
   '@/hooks/use-workspaces': `
     export const useMarkSessionRead = () => ({ mutate() {} });
     export const useWorkspace = () => ({ data: null });`,
@@ -66,7 +81,7 @@ const STUBS: Record<string, string> = {
   '@/components/chat/harness-chat': `export const HarnessChatSession = () => null;`,
   '@/components/chat/chat-lookup-state': `export const ChatLookupState = () => null;`,
   '@/lib/entity-refs/open-file-event': `export const useOpenFileListener = () => {};`,
-  '@/lib/api/client': `export const apiErrorStatus = () => undefined;`,
+  '@/lib/api/client': `export const apiErrorStatus = () => undefined; export const apiErrorText = (error) => error.message;`,
 };
 
 const stubs: Plugin = {
@@ -263,6 +278,38 @@ it('keeps the other agent named before a chat from another agent', async () => {
     expect(await h2.textContent()).toBe('Roast Lab ›\u00a0');
     await page.screenshot({ path: '/tmp/ri-beside-rename-elsewhere.png', clip: { x: 0, y: 0, width: 540, height: 80 } });
     await field(page).press('Escape');
+  } finally {
+    await page.close();
+  }
+});
+
+// A long path with nowhere to break, as a worktree's is.
+const AWAY = "Ri can't find the drive or folder with this chat's work, /Volumes/ExternalSSD/worktrees/market-standard-marketing-site/market-standard-marketing-site-1a2b3c. Connect the drive and try again.";
+
+it.each([520, 340])('says why an archived chat could not reopen, and reopens it once it can (%spx wide)', async (width) => {
+  const page = await open(`archived&width=${width}`);
+  try {
+    await page.evaluate((why) => { (window as unknown as { __why: string }).__why = why; }, AWAY);
+    await page.getByText('This chat is archived.').waitFor();
+    expect(await page.getByRole('textbox', { name: 'Steer this chat' }).isDisabled()).toBe(true);
+
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    const notice = page.getByRole('alert');
+    await notice.waitFor();
+    expect(await notice.textContent()).toContain(AWAY);
+    const retry = page.getByRole('button', { name: 'Try again', exact: true });
+    const [box, button] = [(await notice.boundingBox())!, (await retry.boundingBox())!];
+    // Beside the reason, or below it where there isn't room.
+    expect(box.x + box.width <= button.x || box.y + box.height <= button.y).toBe(true);
+    expect(box.width).toBeGreaterThanOrEqual(240);
+    expect(button.x + button.width).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: `/tmp/ri-archived-notice-${width}.png`, clip: { x: 0, y: 0, width, height: 260 } });
+
+    // The drive is back.
+    await page.evaluate(() => { (window as unknown as { __away: boolean }).__away = false; });
+    await retry.click();
+    await notice.waitFor({ state: 'detached' });
+    expect(await page.getByRole('textbox', { name: 'Steer this chat' }).isDisabled()).toBe(false);
   } finally {
     await page.close();
   }

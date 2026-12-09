@@ -150,10 +150,11 @@ export interface BuildOptions {
 }
 export interface BuildResult { id: string; version: string; commit: string; log: string }
 
+/** Never `git worktree prune`: it forgets every worktree that isn't on disk right now, and git stops
+ * working in a chat's once the drive it's on is connected again. */
 async function removeWorktree(checkout: string, worktree: string, run: Run, log: number) {
-  if (fs.existsSync(/* turbopackIgnore: true */ worktree)) await run('git', ['-C', checkout, 'worktree', 'remove', '--force', worktree], { cwd: checkout, log }).catch(() => {});
   fs.rmSync(/* turbopackIgnore: true */ worktree, { recursive: true, force: true });
-  await run('git', ['-C', checkout, 'worktree', 'prune'], { cwd: checkout, log }).catch(() => {});
+  await run('git', ['-C', checkout, 'worktree', 'remove', '--force', worktree], { cwd: checkout, log }).catch(() => {});
 }
 
 /** Build the commit into a release and stage it in the shared store. The Homes

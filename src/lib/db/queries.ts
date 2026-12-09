@@ -9265,14 +9265,16 @@ export function resetOrphanedSetupScripts(): number {
  * call repopulates them. Used by the "Continue" flow when reopening an archived
  * execution whose worktree was torn down — the row's `worktreePath` still
  * points at the deleted directory after archive, so we null it (along with
- * `branchName` / `baseSha`) and bump `setupStartedAt` so the UI's
+ * `branchName` / `baseSha`, when it starts over) and bump `setupStartedAt` so the UI's
  * "setting up..." anchor reads as starting now, not at the original create.
+ *
+ * `keepBranch` leaves the branch on the row for a chat that reopens on it, so
+ * a reopen that fails, or a server that stops partway, still knows whose it is.
  */
-export function resetExecutionForReprovision(executionId: string): ExecutionRecord | null {
+export function resetExecutionForReprovision(executionId: string, { keepBranch = false } = {}): ExecutionRecord | null {
   return updateExecution(executionId, {
     worktreePath: null,
-    branchName: null,
-    baseSha: null,
+    ...(keepBranch ? {} : { branchName: null, baseSha: null }),
     setupStartedAt: new Date().toISOString(),
     setupError: null,
   });

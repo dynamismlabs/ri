@@ -70,7 +70,7 @@ export function worktreesFolder(): string {
 class DriveTimeout extends Error {}
 
 /** `work`, unless the drive takes longer than DRIVE_TIMEOUT_MS to answer. */
-async function withinDriveTimeout<T>(work: Promise<T>): Promise<T> {
+export async function withinDriveTimeout<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new DriveTimeout()), DRIVE_TIMEOUT_MS);
@@ -133,6 +133,11 @@ function isInside(child: string, parent: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+/** The one of Ri's own folders that `folder` is in, if it's in one. */
+function risFolderWith(folder: string): string | null {
+  return [getAppRoot(), getWorkDir()].find((own) => isInside(folder, own)) ?? null;
+}
+
 /** What went wrong making or writing to a chosen folder, in words that say what to do. */
 function cannotUse(folder: string, err: unknown): WorktreesFolderError {
   if (err instanceof DriveTimeout) return new WorktreesFolderError('unavailable', `The drive with ${folder} isn't responding. Try again once it is.`);
@@ -177,9 +182,8 @@ export async function setWorktreesFolder(input: string | null): Promise<Worktree
     return worktreesFolderSettings();
   }
   // Ri manages what's in its own folders and may clear them, so worktrees stay out.
-  for (const own of [getAppRoot(), getWorkDir()]) {
-    if (isInside(folder, own)) throw new WorktreesFolderError('invalid', `${folder} is inside Ri's own folder, ${own}. Choose a folder outside it.`);
-  }
+  const own = risFolderWith(folder);
+  if (own) throw new WorktreesFolderError('invalid', `${folder} is inside Ri's own folder, ${own}. Choose a folder outside it.`);
   try {
     // Succeeds only for a folder: a file there, or in the way, fails with EEXIST or ENOTDIR.
     await withinDriveTimeout(fs.promises.mkdir(/* turbopackIgnore: true */ folder, { recursive: true }));
@@ -211,6 +215,17 @@ function unavailableMessage(folder: string, problem: WorktreesFolderProblem): st
   }
 }
 
+/**
+ * The folders the person chose for worktrees, which Ri never makes again by itself, so one that's
+ * missing may be on a drive that isn't connected. An agent's Worktree root inside Ri's own folder
+ * isn't one: that's on the computer's own disk, and Ri makes it again whenever it needs it.
+ */
+function foldersThePersonChose(worktreeRoot: string | null): string[] {
+  const folders = [chosenFolder()];
+  if (worktreeRoot && path.isAbsolute(worktreeRoot) && !risFolderWith(worktreeRoot)) folders.push(worktreeRoot);
+  return folders.filter((folder) => folder !== null);
+}
+
 /** Where a Mac puts the drives connected to it, each as a folder that's there only while it's connected. */
 const MAC_DRIVES = process.platform === 'darwin' ? '/Volumes' : null;
 
@@ -240,21 +255,27 @@ async function driveIsAway(target: string, drives: string | null): Promise<boole
  * The difference matters: a worktree that's gone is made again, and the chat starts over in it. One
  * on a drive that isn't connected still holds the chat's work, so Ri leaves the chat pointing at it
  * and the chat carries on there once the drive is back.
+ *
+ * `worktreeRoot` is the agent's own Worktree root, when it has one.
  */
-export async function worktreeOutOfReach(worktreePath: string, drives: string | null = MAC_DRIVES): Promise<string | null> {
+export async function worktreeOutOfReach(worktreePath: string, worktreeRoot: string | null, drives: string | null = MAC_DRIVES): Promise<string | null> {
   let problem = await folderProblem(worktreePath);
   if (problem !== 'denied' && problem !== 'unresponsive') {
     if (!problem) return null;
-    const chosen = chosenFolder();
     if (await driveIsAway(worktreePath, drives)) problem = 'missing';
-    else problem = chosen && isInside(worktreePath, chosen) ? await folderProblem(chosen) : null;
+    else {
+      problem = null;
+      for (const folder of foldersThePersonChose(worktreeRoot)) {
+        if (isInside(worktreePath, folder)) problem ??= await folderProblem(folder);
+      }
+    }
   }
   switch (problem) {
     case null:
       return null;
     case 'missing':
     case 'file':
-      return `Ri can't find the drive or folder with this chat's work, ${worktreePath}. Connect the drive and try again. The chat carries on there once it's back.`;
+      return `Ri can't find the drive or folder with this chat's work, ${worktreePath}. Connect the drive and try again. The chat carries on there once it's back. If it's gone for good, start a new chat.`;
     case 'denied':
       return `Ri isn't allowed to open the folder with this chat's work, ${worktreePath}. Check its permissions and try again.`;
     case 'unresponsive':

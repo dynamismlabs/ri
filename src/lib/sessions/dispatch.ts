@@ -22,6 +22,7 @@
 import { ActionError } from '@/lib/actions/types';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import { uuidv7 } from 'uuidv7';
 import {
@@ -55,7 +56,9 @@ import type { CreateWorktreeForSessionResult } from '@/lib/workspaces';
 import type { UncommittedList } from '@/lib/workspaces/uncommitted-files';
 import {
   createWorktreeForSession,
+  gitHasWorktree,
   resumeWorktreeForSession,
+  WorktreeResumeError,
   archiveSessionWorktree,
   preflightArchiveSessionWorktree,
   runWorktreeScript,
@@ -439,13 +442,13 @@ export interface ProvisionArgs {
    * recreate the worktree at the *original* path with the *original*
    * branch checked out — preserves git state and keeps Claude's
    * cwd-derived transcript dir valid so `--resume <sid>` finds the
-   * existing JSONL. Falls through to fresh `createWorktreeForSession` if
-   * the resume path isn't usable (branch deleted out-of-band, etc).
+   * existing JSONL. Falls through to fresh `createWorktreeForSession` only
+   * if the branch was deleted out-of-band.
    */
   resume?: {
-    worktreePath: string;
+    /** Null when it's out of reach, and the branch goes where new worktrees do. */
+    worktreePath: string | null;
     branch: string;
-    baseSha: string;
   };
 }
 
@@ -493,7 +496,12 @@ export function provisionWorktreeForSession(args: ProvisionArgs): Promise<void> 
 }
 
 async function provisionOnce(args: ProvisionArgs): Promise<void> {
-  const { ws, executionId, sessionId, label, baseBranchOverride, prNumber, resume } = args;
+  const { ws, executionId, sessionId, label, baseBranchOverride, prNumber } = args;
+  // A branch on a row with no worktree is one a reopen kept when it couldn't
+  // finish (`resetExecutionForReprovision`). Retrying picks it up again.
+  const row = getExecution(executionId);
+  const kept = row?.branchName && row.baseSha && !row.worktreePath ? { worktreePath: null, branch: row.branchName } : undefined;
+  const resume = args.resume ?? kept;
   try {
     let worktree: CreateWorktreeForSessionResult | null = null;
 
@@ -502,15 +510,14 @@ async function provisionOnce(args: ProvisionArgs): Promise<void> {
         ws,
         worktreePath: resume.worktreePath,
         branch: resume.branch,
-        baseSha: resume.baseSha,
         sessionId,
       });
-      // `resumeWorktreeForSession` returns null when the resume path isn't
-      // usable (branch was deleted, path was somehow taken, etc.). In that
-      // case we fall through to the fresh-create path below — the user
-      // still gets a working worktree, just not at the original path /
-      // branch. Claude's transcript will be invisible to the fresh CLI
-      // session in that case (different cwd → different project dir).
+      // `resumeWorktreeForSession` returns null when the branch was deleted
+      // and its path can't be had either. In that case we fall through to
+      // the fresh-create path below — the user still gets a working
+      // worktree, just not at the original path / branch. Claude's
+      // transcript will be invisible to the fresh CLI session in that case
+      // (different cwd → different project dir).
     }
 
     if (!worktree) {
@@ -545,8 +552,8 @@ async function provisionOnce(args: ProvisionArgs): Promise<void> {
       void runBackgroundProvisioning(executionId, ws, worktree.path, worktree.branch);
     }
   } catch (err) {
-    // A worktrees folder's message is written for the person, so it shows as it is.
-    const msg = err instanceof WorktreesFolderError ? err.message : err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    // These are written for the person, so they show as they are.
+    const msg = err instanceof WorktreesFolderError || err instanceof WorktreeResumeError ? err.message : err instanceof Error ? `${err.name}: ${err.message}` : String(err);
     console.error(`[dispatch] worktree provisioning failed for execution ${executionId}:`, msg);
     recordExecutionSetupError(executionId, msg);
   }
@@ -872,6 +879,11 @@ export interface ContinueExecutionSessionArgs {
  * → `claude --resume <sid>` finds the existing transcript → conversation
  * continues without loss.
  *
+ * When that path can't be had, the branch is checked out in the folder new
+ * worktrees go in, so the chat never loses its commits. A worktree that's
+ * only out of reach, on a drive that isn't connected, is left alone and
+ * reopening fails until it's back.
+ *
  * If the original branch was deleted out-of-band (manual `git branch -D`
  * or similar), `resumeWorktreeForSession` returns null and we fall back
  * to creating a fresh worktree off `ws.baseBranch`. The chat history is
@@ -969,12 +981,30 @@ export async function continueExecutionSession(
   // Before anything changes: work on a drive that isn't connected is out of
   // reach, not gone. Reprovisioning would forget the worktree and its branch,
   // and the chat would start over once the drive is back.
+  let outOfReach: string | null = null;
   if (!isLive && session.worktreePath) {
-    const outOfReach = await worktreeOutOfReach(session.worktreePath);
-    if (outOfReach && session.execution?.status === 'active') throw new WorktreesFolderError('unavailable', outOfReach);
-    // Archiving already removed this one's worktree, so nothing there is at
-    // stake. It only needs somewhere to go, which throws when it has nowhere.
-    if (outOfReach) await worktreeRootForAgent(ws);
+    outOfReach = await worktreeOutOfReach(session.worktreePath, ws.worktreeRoot);
+    // Archived while its drive was away, so its worktree was never removed.
+    const left = session.execution?.status === 'archived' && (worktreeAlive || !!outOfReach) && await gitHasWorktree(ws, session.worktreePath);
+    if (outOfReach && (left || session.execution?.status === 'active')) throw new WorktreesFolderError('unavailable', outOfReach);
+    // Archiving removed this one's worktree as usual, so none of its work is
+    // there. Its branch reopens in the folder new chats use now, unless that's
+    // the one out of reach.
+    if (outOfReach && session.worktreePath.startsWith(path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), path.sep))) {
+      throw new WorktreesFolderError('unavailable', outOfReach);
+    }
+    // Looking can take a while on a slow drive, and opening this chat somewhere
+    // else may have reopened it meanwhile.
+    const current = getExecution(session.executionId);
+    if (current?.status !== session.execution?.status || current?.worktreePath !== session.worktreePath) {
+      return getChatSessionWithExecution(args.sessionId);
+    }
+    // The drive is back, and the chat's work is where it left it.
+    if (left) {
+      unarchiveExecution(session.executionId);
+      invalidateHarnessSession(args.sessionId);
+      return getChatSessionWithExecution(args.sessionId);
+    }
   }
 
   if (session.status === 'archived') {
@@ -988,9 +1018,8 @@ export async function continueExecutionSession(
     const resumeContext =
       session.worktreePath && session.branchName && session.baseSha
         ? {
-            worktreePath: session.worktreePath,
+            worktreePath: outOfReach ? null : session.worktreePath,
             branch: session.branchName,
-            baseSha: session.baseSha,
           }
         : undefined;
 
@@ -998,8 +1027,8 @@ export async function continueExecutionSession(
     // kept the column for the archived view to show "this session was on
     // branch X"). Null it now so the row reads as "setting up" and the
     // background provisioner doesn't early-return thinking it's already
-    // done.
-    resetExecutionForReprovision(session.executionId);
+    // done. The branch stays: it's the one the chat reopens on.
+    resetExecutionForReprovision(session.executionId, { keepBranch: true });
     // Drop any in-process executor handle for this chat. The cached
     // `AgentSession` is keyed by chat id and may still hold a reference to
     // a subprocess that died (or worse, is hanging) when its worktree was

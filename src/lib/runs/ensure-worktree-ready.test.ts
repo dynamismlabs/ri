@@ -198,4 +198,20 @@ describe('ensureWorktreeReady', () => {
       await setWorktreesFolder(null);
     }
   });
+
+  it("git workspace, the agent's own Worktree root on a drive that is not connected → the same", async () => {
+    const drive = path.join(tmpBase, 'agent-drive');
+    const onDrive = path.join(drive, 'worktrees', 'wt');
+    const ws = await makeWorkspace(true);
+    q.updateWorkspace(ws, { worktreeRoot: path.join(drive, 'worktrees') });
+    fs.mkdirSync(onDrive, { recursive: true });
+    const execution = makeExecution(ws, onDrive);
+    const before = q.getExecution(execution.id);
+    const { ensureWorktreeReady } = await import('./dispatch');
+
+    fs.renameSync(drive, drive + '-away');
+    expect(await ensureWorktreeReady('chat1', execution)).toEqual({ ok: false, error: expect.stringContaining('Connect the drive') });
+    expect(provisionWorktreeForSession).not.toHaveBeenCalled();
+    expect(q.getExecution(execution.id)).toEqual(before);
+  });
 });

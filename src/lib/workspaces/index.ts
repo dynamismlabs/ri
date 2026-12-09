@@ -16,7 +16,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import slugify from '@sindresorhus/slugify';
-import { worktreeRootForAgent } from './worktrees-folder';
+import { withinDriveTimeout, worktreeRootForAgent } from './worktrees-folder';
 import { sanitizeChildEnv } from '@/lib/utils/sanitize-child-env';
 import type { WorkspaceRecord } from '@/db/types';
 
@@ -500,6 +500,31 @@ function lostBranchRace(err: unknown, branch: string): boolean {
 }
 
 /**
+ * Whether git has a worktree at `worktreePath`, on disk now or not. Archiving
+ * takes a chat's worktree out of git, so one that's still there was never
+ * removed: its drive was away at the time, and it holds whatever the chat left
+ * in it. True when git can't say, so nothing is given up on a guess.
+ */
+export async function gitHasWorktree(ws: WorkspaceRecord, worktreePath: string): Promise<boolean> {
+  // git looks at each worktree as it lists them, and a hung drive never answers.
+  const listed = await withinDriveTimeout(gitOut(ws.cwd, ['worktree', 'list', '--porcelain'])).catch(() => null);
+  if (listed === null) return true;
+  return listed
+    .split('\n')
+    .some((line) => line.startsWith('worktree ') && path.resolve(/* turbopackIgnore: true */ line.slice('worktree '.length)) === worktreePath);
+}
+
+/** A chat's branch is there, but it couldn't be checked out anywhere. The message is for the person. */
+export class WorktreeResumeError extends Error {
+  constructor(branch: string, cause: unknown) {
+    const text = cause && typeof cause === 'object' && 'stderr' in cause && cause.stderr ? String(cause.stderr) : cause instanceof Error ? cause.message : '';
+    const said = text.split('\n').findLast((line) => line.startsWith('fatal:'))?.slice('fatal:'.length).trim() || text.trim();
+    super(`Ri couldn't reopen this chat on its branch, ${branch}.${said ? ` Git says: ${said}` : ''}`, { cause });
+    this.name = 'WorktreeResumeError';
+  }
+}
+
+/**
  * Resume an archived session by recreating its worktree at the *original*
  * path with the *original* branch checked out. Companion to
  * `createWorktreeForSession`: rather than spawning a fresh branch off
@@ -510,11 +535,16 @@ function lostBranchRace(err: unknown, branch: string): boolean {
  * `~/.claude/projects/<escape(cwd)>/<sid>.jsonl` — find their existing
  * state without a migration step.
  *
- * Returns `null` to signal "fall back to `createWorktreeForSession`":
- *   - the workspace isn't git,
- *   - the original path is somehow still occupied,
- *   - the `workspace.create` call failed (branch deleted, branch already
- *     checked out elsewhere, etc).
+ * The branch matters more than the path. When the original path can't be had
+ * (its drive isn't connected and the worktrees folder is somewhere else now,
+ * or something took it), the branch is checked out in the folder new
+ * worktrees go in. When that fails too, such as a branch checked out
+ * elsewhere, this throws rather than start over on a fresh branch, which
+ * would leave the chat's commits on a branch it no longer knows about.
+ *
+ * Returns `null` to signal "fall back to `createWorktreeForSession`": the
+ * workspace isn't git, or the branch is gone and the original path can't be
+ * had either.
  *
  * Implemented via `lib.workspace.create({ reuseBranch: true })` (added in
  * `@agentex/workspace@0.0.4`): if the branch exists, the lib does
@@ -523,53 +553,72 @@ function lostBranchRace(err: unknown, branch: string): boolean {
  * create-new path, which produces a fresh branch at the same path off
  * `ws.baseBranch`. Either outcome lands at the same cwd, which is what
  * matters for Claude transcript discovery.
+ *
+ * Never called for a worktree that may only be out of reach
+ * (`worktreeOutOfReach`): it clears git's record of the one at the original path.
  */
 export async function resumeWorktreeForSession(args: {
   ws: WorkspaceRecord;
-  worktreePath: string;
+  /** Null when it's no longer known: a reopen that failed keeps only the branch. */
+  worktreePath: string | null;
   branch: string;
-  baseSha: string;
   sessionId: string;
 }): Promise<CreateWorktreeForSessionResult | null> {
   const { ws, worktreePath, branch, sessionId } = args;
-  if (!ws.isGit) return null;
-  if (existsSync(worktreePath)) return null;
-  if (!ws.baseBranch) return null;
+  if (!ws.isGit || !ws.baseBranch) return null;
+  const branchKept = (await gitOut(ws.cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])) !== null;
 
-  const lib = await loadLib();
-  try {
-    const handle = await lib.workspace.create({
-      kind: 'git',
-      source: ws.cwd,
-      baseBranch: ws.baseBranch,
-      path: worktreePath,
-      branch,
-      reuseBranch: true,
-      // The repository's local files are brought in below, as for a new
-      // worktree: never failing it over one this device doesn't have.
-      applyFromSource: false,
-    });
-    if (handle.kind !== 'git') return null;
-    const localFiles = await bringLocalFiles(handle, ws.cwd, ws.name);
-
-    // filesToCopy (.env etc.) + the setupCommand both run in the background
-    // after the worktree is marked ready (see `provisionWorktreeForSession`) —
-    // a recreated worktree is just as fresh as a brand-new one, and we don't
-    // block on either.
-
-    return {
-      path: handle.path,
-      branch,
-      baseSha: handle.git.baseSha,
-      // Resume recreates the ORIGINAL branch at its original base — there is
-      // no remote refresh to caveat.
-      warning: localFiles,
-    };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`[resumeWorktreeForSession] workspace.create failed for session ${sessionId}:`, msg);
-    return null;
+  let failure: unknown = null;
+  if (worktreePath && !existsSync(/* turbopackIgnore: true */ worktreePath)) {
+    // A worktree whose folder was deleted by hand is still in git, which then
+    // refuses its path and its branch. Without --force, so a folder that
+    // turned up this instant isn't deleted with work in it.
+    await gitOut(ws.cwd, ['worktree', 'remove', worktreePath]);
+    try {
+      return await checkOutBranchAt(ws, worktreePath, branch);
+    } catch (err) {
+      failure = err;
+      console.error(`[resumeWorktreeForSession] could not check out ${branch} at ${worktreePath} for session ${sessionId}:`, err instanceof Error ? err.message : err);
+    }
   }
+  if (!branchKept) return null;
+
+  const root = await worktreeRootForAgent(ws);
+  const leaf = buildWorktreeLeaf(ws.slug, sessionId);
+  const target = [leaf, ...[2, 3, 4, 5].map((n) => `${leaf}-${n}`)]
+    .map((name) => path.join(/* turbopackIgnore: true */ root, name))
+    .find((candidate) => candidate !== worktreePath && !existsSync(/* turbopackIgnore: true */ candidate));
+  try {
+    if (target) return await checkOutBranchAt(ws, target, branch);
+  } catch (err) {
+    failure = err;
+  }
+  throw new WorktreeResumeError(branch, failure);
+}
+
+/** A worktree at `target` on `branch`: the one that's there, or a new one off the base when there isn't one. */
+async function checkOutBranchAt(ws: WorkspaceRecord, target: string, branch: string): Promise<CreateWorktreeForSessionResult> {
+  const lib = await loadLib();
+  const handle = await lib.workspace.create({
+    kind: 'git',
+    source: ws.cwd,
+    baseBranch: ws.baseBranch!,
+    path: target,
+    branch,
+    reuseBranch: true,
+    // The repository's local files are brought in below, as for a new
+    // worktree: never failing it over one this device doesn't have.
+    applyFromSource: false,
+  });
+  if (handle.kind !== 'git') throw new Error('Expected git workspace handle');
+  // filesToCopy (.env etc.) + the setupCommand both run in the background
+  // after the worktree is marked ready (see `provisionWorktreeForSession`) —
+  // a recreated worktree is just as fresh as a brand-new one, and we don't
+  // block on either.
+  //
+  // The original branch is at its original base, so there's no remote
+  // refresh to caveat.
+  return { path: handle.path, branch, baseSha: handle.git.baseSha, warning: await bringLocalFiles(handle, ws.cwd, ws.name) };
 }
 
 /**

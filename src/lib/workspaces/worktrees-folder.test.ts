@@ -201,47 +201,65 @@ describe('a worktree that is out of reach', () => {
   it('is not one that is there', async () => {
     await setWorktreesFolder(chosen());
     fs.mkdirSync(worktree(), { recursive: true });
-    expect(await worktreeOutOfReach(worktree())).toBeNull();
+    expect(await worktreeOutOfReach(worktree(), null)).toBeNull();
   });
 
   it('is not one that was removed from a folder that is still there', async () => {
     await setWorktreesFolder(chosen());
-    expect(await worktreeOutOfReach(worktree())).toBeNull();
+    expect(await worktreeOutOfReach(worktree(), null)).toBeNull();
     // Nor one in Ri's own folder, which Ri makes again whenever it needs it.
-    expect(await worktreeOutOfReach(path.join(defaultWorktreesFolder(), 'bounce', 'bounce-1a2b3c'))).toBeNull();
+    expect(await worktreeOutOfReach(path.join(defaultWorktreesFolder(), 'bounce', 'bounce-1a2b3c'), null)).toBeNull();
   });
 
   it('is one whose worktrees folder went away with its drive', async () => {
     await setWorktreesFolder(chosen());
     fs.rmSync(path.join(sandbox, 'Dev'), { recursive: true });
-    const why = await worktreeOutOfReach(worktree());
+    const why = await worktreeOutOfReach(worktree(), null);
     expect(why).toContain(worktree());
     expect(why).toContain('Connect the drive');
     // A worktree outside that folder was never on the drive.
-    expect(await worktreeOutOfReach(path.join(sandbox, 'elsewhere', 'bounce-1a2b3c'))).toBeNull();
+    expect(await worktreeOutOfReach(path.join(sandbox, 'elsewhere', 'bounce-1a2b3c'), null)).toBeNull();
+  });
+
+  it("is one whose agent's own Worktree root went away with its drive", async () => {
+    const root = path.join(sandbox, 'Agent drive', 'worktrees');
+    const inRoot = path.join(root, 'bounce-1a2b3c');
+    fs.mkdirSync(root, { recursive: true });
+    expect(await worktreeOutOfReach(inRoot, root)).toBeNull();
+    fs.rmSync(path.join(sandbox, 'Agent drive'), { recursive: true });
+    expect(await worktreeOutOfReach(inRoot, root)).toContain('Connect the drive');
+    // Both folders count: the root can be inside the one in Settings.
+    await setWorktreesFolder(chosen());
+    const nested = path.join(chosen(), 'mine');
+    expect(await worktreeOutOfReach(path.join(nested, 'bounce-1a2b3c'), nested)).toContain('Connect the drive');
+  });
+
+  it("is not one in a Worktree root inside Ri's own folder, which Ri makes again", async () => {
+    const root = path.join(defaultWorktreesFolder(), 'removed');
+    expect(await worktreeOutOfReach(path.join(root, 'bounce-1a2b3c'), root)).toBeNull();
   });
 
   it('is one on a drive that is not connected, whatever the settings say now', async () => {
     const drives = path.join(sandbox, 'Volumes');
     fs.mkdirSync(drives);
     const onDrive = path.join(drives, 'SSD', 'worktrees', 'bounce', 'bounce-1a2b3c');
-    expect(await worktreeOutOfReach(onDrive, drives)).toContain('Connect the drive');
+    expect(await worktreeOutOfReach(onDrive, null, drives)).toContain('Connect the drive');
     // An ejected drive can leave its empty folder behind.
     fs.mkdirSync(path.join(drives, 'SSD'));
-    expect(await worktreeOutOfReach(onDrive, drives)).toContain('Connect the drive');
+    expect(await worktreeOutOfReach(onDrive, null, drives)).toContain('Connect the drive');
   });
 
   it.skipIf(process.platform === 'win32')('is not one removed from a drive that is connected', async () => {
     // /dev is a device of its own on every Mac and Linux computer, as a connected drive is.
     expect(fs.statSync('/dev').dev).not.toBe(fs.statSync('/').dev);
-    expect(await worktreeOutOfReach('/dev/ri-no-such-folder/bounce-1a2b3c', '/')).toBeNull();
+    expect(await worktreeOutOfReach('/dev/ri-no-such-folder/bounce-1a2b3c', null, '/')).toBeNull();
   });
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('is one Ri may not open', async () => {
     const locked = path.join(sandbox, 'locked');
     fs.mkdirSync(locked, { mode: 0o000 });
     try {
-      expect(await worktreeOutOfReach(path.join(locked, 'bounce', 'bounce-1a2b3c'))).toContain("isn't allowed");
+      expect(await worktreeOutOfReach(path.join(locked, 'bounce', 'bounce-1a2b3c'), null)).toContain("isn't allowed");
     } finally {
       fs.chmodSync(locked, 0o755);
     }
