@@ -10,6 +10,7 @@
  */
 import type { z } from 'zod';
 import type { Action, ActionContext, HttpRequest, Provider, RiskLevel, Toolkit } from './types';
+import { IntegrationError } from './errors';
 
 export function defineProvider(provider: Provider): Provider {
   return provider;
@@ -103,7 +104,28 @@ export function httpAction<S extends z.ZodTypeAny, O = unknown>(spec: HttpAction
     async execute(ctx: ActionContext, input: z.output<S>): Promise<O> {
       const req = spec.request(input, { config: ctx.config });
       const raw = await ctx.http.request<unknown>({ ...req, mutating });
-      return spec.output ? spec.output(raw) : (raw as O);
+      if (!spec.output) return raw as O;
+      try {
+        return spec.output(raw);
+      } catch (error) {
+        throw unreadableResponse(error) ?? error;
+      }
     },
   };
+}
+
+/**
+ * A response that fails an action's output schema is the provider's shape, not the caller's
+ * mistake. Say where in a sentence (a Zod error's own message is its issues as JSON, which a
+ * person reading an app's error can't use), and call it `provider_error`, as the runtime's
+ * own output check does.
+ */
+function unreadableResponse(error: unknown): IntegrationError | null {
+  const issues = (error as { issues?: unknown } | null)?.issues;
+  if ((error as { name?: unknown } | null)?.name !== 'ZodError' || !Array.isArray(issues)) return null;
+  const where = (issues as { path?: (string | number)[]; message?: string }[])
+    .slice(0, 3)
+    .map((issue) => `${issue.path?.length ? issue.path.join('.') : 'the response'}: ${issue.message ?? 'unexpected value'}`);
+  if (issues.length > 3) where.push(`${issues.length - 3} more`);
+  return new IntegrationError('provider_error', `The service sent a response Ri couldn't read (${where.join('; ')})`, { cause: error });
 }
