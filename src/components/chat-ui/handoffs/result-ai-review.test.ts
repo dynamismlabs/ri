@@ -35,7 +35,7 @@ describe('persisted reviewer attention', () => {
   });
   it('does not present an exited reviewer without a saved report as completed evidence', () => {
     const html = renderToStaticMarkup(createElement(ResultAiReview, { review: { ...review, status: 'failed', statusReason: 'missing_report' }, result, hasSuccessor: false, canFeedback: false, onFeedback: vi.fn() }));
-    expect(html).toContain('AI review ended without a report');
+    expect(html).toContain('The review ended without a report');
     expect(html).not.toContain('AI review recorded');
     expect(html).not.toContain('Open saved AI report');
     expect(html).not.toContain('>Cancel<');
