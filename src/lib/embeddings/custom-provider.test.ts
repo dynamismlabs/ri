@@ -121,7 +121,8 @@ describe('services', () => {
 describe('search settings', () => {
   it('start with EmbeddingGemma on this computer', () => {
     expect(readSearchSettings()).toEqual({ choice: { kind: 'local', model: 'embeddinggemma' }, keys: { services: [], custom: false } });
-    expect(resolveProvider()).toMatchObject({ kind: 'local', unavailable: expect.stringMatching(/turned off here/) });
+    // Turned off for tests, or, on an Intel Mac, no engine at all.
+    expect(resolveProvider()).toMatchObject({ kind: 'local', unavailable: expect.stringMatching(/turned off here|Intel Macs/) });
   });
 
   it('seal a key per service, keep it when switching away and back, and never send another provider’s key to a new address', async () => {

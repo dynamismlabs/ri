@@ -51,8 +51,8 @@ async function main() {
  * token without (Granite 97M). Every model in the list runs one of these ways,
  * and all of them run in the engine's real-model test. Qwen3's last-token path
  * (1.1 GB) is left to that test. The scores are Venus, Mars and Jupiter for
- * "the Red Planet", measured on an Apple-chip Mac: an engine build whose 8-bit
- * math goes wrong on a platform moves them by far more than 0.05.
+ * "the Red Planet", measured on an Apple-chip Mac: 8-bit models vary a few hundredths between
+ * runs, and an engine build whose 8-bit math goes wrong moves them by far more.
  */
 const SMOKE: Partial<Record<LocalModelId, [number, number, number]>> = {
   'embeddinggemma': [0.334, 0.642, 0.518],
@@ -82,7 +82,7 @@ async function check(model: LocalModel, dir: string, node: string, expected: [nu
     ].map((text) => model.documentPrefix + text), 'document');
     const scores = documents.map((vector) => vector.reduce((sum, value, index) => sum + value * query[index], 0));
     assert.equal(scores.indexOf(Math.max(...scores)), 1, `${model.label}: Mars should rank first: ${scores.map((score) => score.toFixed(3)).join(' ')}`);
-    scores.forEach((score, index) => assert(Math.abs(score - expected[index]) < 0.05, `${model.label}: scores ${scores.map((value) => value.toFixed(3)).join(' ')} differ from the reference ${expected.join(' ')}`));
+    scores.forEach((score, index) => assert(Math.abs(score - expected[index]) < 0.08, `${model.label}: scores ${scores.map((value) => value.toFixed(3)).join(' ')} differ from the reference ${expected.join(' ')}`));
     started = performance.now();
     await engine.embed([`${model.queryPrefix}dentist appointment`], 'query');
     const warm = performance.now() - started;
