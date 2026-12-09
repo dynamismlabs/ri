@@ -10,7 +10,7 @@ import { Button } from '@/components/system/button';
 import { useResult, useResultCapabilities, useRetryResultFeedback } from '@/hooks/use-results';
 import { apiErrorText } from '@/lib/api/client';
 import type { WorkResultDetailResponse } from '@/lib/api/results';
-import type { HandoffPlacement } from '@/components/chat-ui/activity/transcript-grouping';
+import { handoffSummaryInMessage, type HandoffPlacement } from '@/components/chat-ui/activity/transcript-grouping';
 import { dispositionLabel, orderedNewest } from './presentation';
 import { ResultAiReview } from './result-ai-review';
 import { ResultBody } from './result-body';
@@ -50,8 +50,9 @@ function SavedResult({ detail, exact, placement, sessionId }: { detail: WorkResu
 
   if (inChat && (placement?.replaced || detail.successorId)) return <ReplacedHandoff result={result} />;
 
-  // In a chat, the turn's final message already says what the body says, so the card has no headline of its own.
-  const summarized = inChat && !!placement?.summarized;
+  // In a chat, the final message is the answer. The card drops its own headline and summary only when that
+  // message already says at least as much, so a message that points at the handoff never hides what matters.
+  const summarized = inChat && !!placement && handoffSummaryInMessage(placement, result.body);
   const showReview = primary && (aiReviews.length > 0 || aiEnabled);
   const decision = primary ? walkthrough.decision : undefined;
   const nextStep = primary && actionable && !decision ? walkthrough.nextStep : undefined;

@@ -1,7 +1,7 @@
 import type { ChatEventRecord } from '@/lib/api/dto/records';
 import { describe, expect, it } from 'vitest';
 
-import { buildTranscriptNodes, formatSpan, handoffPlacements, placeHandoffsLast, summarizeCounts, type TranscriptNode } from './transcript-grouping';
+import { buildTranscriptNodes, formatSpan, handoffPlacements, handoffSummaryInMessage, placeHandoffsLast, summarizeCounts, type TranscriptNode } from './transcript-grouping';
 
 let seq = 0;
 function ev(source: string, extra: Partial<ChatEventRecord> = {}): ChatEventRecord {
@@ -291,10 +291,22 @@ describe('handoffs in the transcript', () => {
       ev('user'), ev('agent', { content: 'Checking', phase: 'commentary' }), progressOnly,
     ];
     const done = handoffPlacements(events, false);
-    expect(done.get(first.id)).toEqual({ replaced: true, actionable: false, summarized: true });
-    expect(done.get(second.id)).toEqual({ replaced: false, actionable: false, summarized: true });
-    expect(done.get(progressOnly.id)).toEqual({ replaced: false, actionable: true, summarized: false });
+    expect(done.get(first.id)).toEqual({ replaced: true, actionable: false, summarized: true, answerLength: 'Built it.'.length });
+    expect(done.get(second.id)).toEqual({ replaced: false, actionable: false, summarized: true, answerLength: 'Fixed the step.'.length });
+    expect(done.get(progressOnly.id)).toEqual({ replaced: false, actionable: true, summarized: false, answerLength: 0 });
     // While its turn still runs, the next step waits.
     expect(handoffPlacements(events, true).get(progressOnly.id)?.actionable).toBe(false);
+  });
+
+  it('keeps the card\'s summary visible unless the final message says at least as much', () => {
+    // The message is the answer. One that only points at the handoff must not hide what the handoff says.
+    const pointer = 'Found three bugs. Details are in the handoff.';
+    const events = [ev('user'), ev('agent', { content: 'Recording the findings now.' }), ev('agent', { content: pointer }), handoff('r1')];
+    const placement = handoffPlacements(events, false).get(events[3].id)!;
+    expect(placement.answerLength).toBe(pointer.length);
+    const body = 'Three bugs block the merge: the new API key can reach the old endpoint, temporary errors skip records, and a retry loses the batch.';
+    expect(handoffSummaryInMessage(placement, body)).toBe(false);
+    expect(handoffSummaryInMessage({ ...placement, answerLength: body.length }, body)).toBe(true);
+    expect(handoffSummaryInMessage({ summarized: false, answerLength: 0 }, '')).toBe(false);
   });
 });

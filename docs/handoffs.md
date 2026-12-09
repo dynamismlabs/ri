@@ -1,6 +1,6 @@
 # Handoffs: making finished work quick to check
 
-Status: current design, revised December 8, 2026. It replaces the record-keeping surface of the durable results pilot ([spec](durable-results-spec.md), [pilot](durable-results-pilot.md), [personal](durable-results-personal.md)). Storage, actions, AI review and retention from those documents still apply.
+Status: current design, revised December 8 and 9, 2026. It replaces the record-keeping surface of the durable results pilot ([spec](durable-results-spec.md), [pilot](durable-results-pilot.md), [personal](durable-results-personal.md)). Storage, actions, AI review and retention from those documents still apply.
 
 ## Why it changed
 
@@ -31,7 +31,9 @@ So a handoff is for understanding and steering first, checking second. In order:
 
 ## The design
 
-**A handoff is the turn's answer.** It renders at the end of its turn, after the final message, whether the turn is live or done (`placeHandoffsLast` in `src/components/chat-ui/activity/transcript-grouping.ts`). In a chat it renders nothing until it has loaded, so it appears once at full size. When the turn has a final message, that message is the summary: the card has no headline, and the body moves behind **Show details** (`HandoffPlacement.summarized`).
+**The final message is the answer, and the handoff never replaces it.** The handoff renders at the end of its turn, after the final message, whether the turn is live or done (`placeHandoffsLast` in `src/components/chat-ui/activity/transcript-grouping.ts`). In a chat it renders nothing until it has loaded, so it appears once at full size. Agents are told to write the final message as if there were no handoff, every finding and decision included, and never to point at the handoff for them. The card drops its headline and moves its body behind **Show details** only when the turn's final message is at least as long as that body (`handoffSummaryInMessage`). A message that just points at the handoff keeps the summary on the card.
+
+Why: the first instructions asked for "a short plain-English final message" and told agents not to repeat the handoff in it. Codex followed that literally. In the week of December 1, 271 of its 445 final messages were shorter than the handoff's own body, against 30 of 223 for Claude. On December 9 a Codex review of PR #138 ended with "Findings and regression evidence are in the handoff", and the owner had to ask "Tell me in the chat". Duplicating a summary costs a few lines. Hiding a finding costs a wrong merge.
 
 **Every action looks like a button.** Filled with an edge (`handoff-card.css`, hooked by `data-handoff`, since Ri's Button owns `data-slot`). Nothing appears only on hover, and there is no ⋯ menu. Its page link sits under **Show details**.
 

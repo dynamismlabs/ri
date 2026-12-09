@@ -201,8 +201,19 @@ export interface HandoffPlacement {
   replaced: boolean;
   /** Nothing the person said has come after it, and its turn is done, so its next step is still the next step. */
   actionable: boolean;
-  /** Its turn has a final message, which already says the summary, so the card leaves the body to Details. */
+  /** Its turn has a final message. */
   summarized: boolean;
+  /**
+   * Characters in that final message. The message is the answer and has to
+   * stand on its own, so the card leaves its summary to Details only when the
+   * message says at least as much (`handoffSummaryInMessage`).
+   */
+  answerLength: number;
+}
+
+/** The card's summary stays visible unless the turn's final message is at least as long, so a thin "see the handoff" never hides what matters. */
+export function handoffSummaryInMessage(placement: Pick<HandoffPlacement, 'summarized' | 'answerLength'>, body: string): boolean {
+  return placement.summarized && placement.answerLength >= body.trim().length;
 }
 
 /** Placement for each handoff event, keyed by event id. `events` in render order. */
@@ -218,7 +229,9 @@ export function handoffPlacements(events: ChatEventRecord[], isRunning: boolean)
   turns.forEach((turn, index) => {
     const live = isRunning && index === turns.length - 1 && turn.start + turn.events.length === events.length;
     const followedByPerson = turn.start + turn.events.length < events.length;
-    const summarized = turn.events.some(isAnswer);
+    const answers = turn.events.filter(isAnswer);
+    const summarized = answers.length > 0;
+    const answerLength = (answers.at(-1)?.content ?? '').trim().length;
     for (const event of turn.events) {
       const resultId = handoffRaw(event)?.resultId;
       if (event.source !== 'work_result') continue;
@@ -226,6 +239,7 @@ export function handoffPlacements(events: ChatEventRecord[], isRunning: boolean)
         replaced: typeof resultId === 'string' && replacedIds.has(resultId),
         actionable: !live && !followedByPerson,
         summarized,
+        answerLength,
       });
     }
   });
