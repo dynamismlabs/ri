@@ -56,7 +56,7 @@ export function SearchSection() {
 
       <ChoiceGroup asChild name="search-provider" value={selected} disabled={useLocal.isPending} onValueChange={(value) => choose(value as Option)}>
         <div role="group" aria-label="What indexes your records" className="space-y-6">
-          <Group title="On this computer" note={status.localSupported ? 'Your records stay on this computer, and it costs nothing. Best first, by how well each found the right task in a test on real tasks. The model downloads by itself and is kept out of backups.' : status.localUnavailable}>
+          <Group title="On this computer" note={status.localSupported ? 'Your records stay on this computer, and it costs nothing. Most accurate first, from a test on real tasks. The model downloads by itself and is kept out of backups.' : status.localUnavailable}>
             {LOCAL_MODEL_IDS.map((id) => {
               const model = LOCAL_MODELS[id];
               return (
@@ -64,7 +64,8 @@ export function SearchSection() {
                   title={<>{model.label}<span className="font-normal text-muted-foreground">{model.maker}</span>{id === DEFAULT_LOCAL_MODEL && <StatusBadge>Recommended</StatusBadge>}<InUse when={active === `local:${id}`} /></>}
                   description={<>
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                      <span className="flex items-center gap-1">Quality <Dots value={model.quality} /></span>
+                      <span className="flex items-center gap-1">Speed <Dots value={model.speed} color="bg-emerald-500" /></span>
+                      <span className="flex items-center gap-1">Accuracy <Dots value={model.accuracy} color="bg-blue-500" /></span>
                       <span>{model.languages}</span>
                       <span>{mb(localModelBytes(model))} download</span>
                       <span>Up to {memory(model.memory)}</span>
@@ -107,12 +108,12 @@ export function SearchSection() {
 const memory = (megabytes: number) => megabytes >= 1000 ? `${(megabytes / 1024).toFixed(1)} GB memory` : `${Math.round(megabytes / 10) * 10} MB memory`;
 
 /** Five dots for a 1 to 10 rating, the way Voice shows its models. */
-function Dots({ value }: { value: number }) {
+function Dots({ value, color }: { value: number; color: string }) {
   const filled = Math.round(value / 2);
   return (
     <span className="inline-flex items-center gap-0.5" role="img" aria-label={`${filled} of 5`}>
       {Array.from({ length: 5 }, (_, index) => (
-        <span key={index} className={`inline-block h-1.5 w-1.5 rounded-full ${index < filled ? 'bg-blue-500' : 'bg-muted-foreground/20'}`} />
+        <span key={index} className={`inline-block h-1.5 w-1.5 rounded-full ${index < filled ? color : 'bg-muted-foreground/20'}`} />
       ))}
     </span>
   );

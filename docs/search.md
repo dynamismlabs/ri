@@ -51,6 +51,8 @@ meaning half works. People's version: `guide/guides/search.md`.
     The first quick check (a 4-word title finding its own task) ranked them
     wrongly: it measured word overlap, not meaning. All read up to 2,048
     tokens (BGE Small 512), so a search never waits long behind one record.
+    Settings shows Speed and Accuracy dots per model, as Voice does, from
+    the same test (`speed` and `accuracy` in `model.ts`).
   - **With an API key:** OpenAI, Google Gemini, Voyage AI, Jina AI, Mistral
     (`services.ts`). Each lists exactly the fields it takes: Gemini, Voyage
     and Mistral reject unknown fields, Voyage rejects `encoding_format:

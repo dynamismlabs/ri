@@ -23,7 +23,7 @@ In **Settings**, under **Search**, pick one of these. Switching indexes every re
 
 Free and private. The model downloads by itself when you pick it, and only the one you use is kept.
 
-Settings lists every model Ri can run, best first. The order comes from a test on real tasks: searches that describe a task without using its words, and how often each model found the right one. Each row shows that quality as dots, plus the languages it reads, its download and how much memory it uses.
+Settings lists every model Ri can run, most accurate first. The order comes from a test on real tasks: searches that describe a task without using its words, and how often each model found the right one. Each row shows its speed and accuracy as dots, the way Voice shows its models, plus the languages it reads, its download and how much memory it uses.
 
 | Model | Languages | Download | Good for |
 | --- | --- | --- | --- |
