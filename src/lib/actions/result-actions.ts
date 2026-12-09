@@ -36,7 +36,7 @@ const walkthroughShape = {
   next_step: workResultNextStepSchema.optional()
     .describe('The one thing you will do when they say go, as a button. label is short ("Merge PR #80"). message is sent to this chat as the person\'s reply ("Looks good. Merge PR #80."). Leave it out when you send a decision.'),
   decision: handoffDecisionSchema.optional()
-    .describe('A choice the person makes before you go on, shown as buttons: a question and two to four options, each like {"label":"Merge now","detail":"Tests cover every fix.","message":"Merge now.","recommended":true}. Recommend at most one. Each option\'s message is sent to this chat as their reply. Don\'t ask the question again in your final message.'),
+    .describe('A choice the person makes before you go on, shown as buttons: a question and two to four options, each like {"label":"Merge now","detail":"Tests cover every fix.","message":"Merge now.","recommended":true}. Recommend at most one. Each option\'s message is sent to this chat as their reply. Ask the question in your final message too: the card adds the buttons.'),
   details: z.string().max(100_000).optional().describe('Markdown for the technical record: commits, branches, files, test counts, IDs. Shown folded.'),
 };
 type WalkthroughWire = { [K in keyof typeof walkthroughShape]?: z.infer<(typeof walkthroughShape)[K]> };

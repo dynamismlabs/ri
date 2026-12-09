@@ -28,7 +28,8 @@ vi.mock('./result-ai-review', () => ({ ResultAiReview: () => createElement('p', 
 
 import { ResultRenderer } from './result-renderer';
 
-const IN_CHAT: HandoffPlacement = { replaced: false, actionable: true, summarized: true };
+// A final message that says at least as much as the card's summary.
+const IN_CHAT: HandoffPlacement = { replaced: false, actionable: true, summarized: true, answerLength: 1000 };
 
 function render(props: { exact?: boolean; placement?: HandoffPlacement } = {}) {
   return renderToStaticMarkup(createElement(ResultRenderer, { resultId: 'saved', sessionId: 'chat', ...props }));
@@ -96,6 +97,12 @@ describe('a handoff in the chat', () => {
     const html = render({ placement: { ...IN_CHAT, summarized: false } });
     expect(html).toContain('Tasks repeat weekly');
     expect(html.indexOf('Set Repeat to Weekly and the next date shows.')).toBeLessThan(html.indexOf('Check it yourself'));
+  });
+
+  it('keeps the summary on the card when the final message only points at the handoff', () => {
+    const html = render({ placement: { ...IN_CHAT, answerLength: 'Details are in the handoff.'.length } });
+    expect(html).toContain('Tasks repeat weekly');
+    expect(html.indexOf('Set Repeat to Weekly and the next date shows.')).toBeLessThan(html.indexOf('Show details'));
   });
 
   it('says where a local-only link opens when it is the only one', () => {

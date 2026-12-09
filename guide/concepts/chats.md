@@ -95,7 +95,7 @@ A handoff stays the last thing in the chat, so a finished command never sits bet
 
 ## When a chat finishes work
 
-A chat that finishes something you'll check, use or decide on hands it off to you. The chat's last message says what changed and what comes next. The handoff under it is how you understand the work, check it and steer it in a minute, without reading back through the chat:
+A chat that finishes something you'll check, use or decide on hands it off to you. The chat's last message tells you everything that matters: what it did or found, what that means, and what it needs from you. The handoff under it adds ways to open the work, check it and act on it in a minute, without reading back through the chat. If that last message only points at the handoff, the handoff shows its own summary too:
 
 - **Open it.** Buttons for the work itself. **Open locally** shows on the computer running it, and a link that opens on any device shows everywhere. The pull request shows its live checks, and a published package or document has its own button.
 - **Screenshots** you can open and page through with the arrow keys, and any files the chat made.

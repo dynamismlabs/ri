@@ -14,7 +14,7 @@ export function workResultSessionInstructions(cliCommand = handoffCliCommand()):
   if (!getWorkResultCapabilities().handoffsEnabled) return '';
   return [
     '# Handing off finished work',
-    'When you finish work the person will check, use or decide on (a change, something you built, findings they asked for), hand it off before you end the turn: call get_handoff_context, then report_result, then end with a short plain-English final message. The handoff shows under that message, so don\'t repeat it there. Progress, questions, discussion and small confirmations stay ordinary chat. A handoff doesn\'t merge, ship or complete anything.',
+    'When you finish work the person will check, use or decide on (a change, something you built, findings they asked for), hand it off before you end the turn: call get_handoff_context, then report_result, then end with your final message. Write that message as if there were no handoff: in plain English, what you did or found, what it means and what you need from them. Everything they must know goes in the message, and never point them to the handoff for it. The handoff shows under the message and adds ways to open, see, check and act on the work. Progress, questions, discussion and small confirmations stay ordinary chat. A handoff doesn\'t merge, ship or complete anything.',
     `Use the get_handoff_context MCP tool when attached, or run ${cliCommand} agent get_handoff_context.`,
   ].join('\n\n');
 }
@@ -25,7 +25,7 @@ export function builtInHandoffInstructions(cliCommand = handoffCliCommand()): st
   if (!capabilities.handoffsEnabled) return '';
   return [
     '# Handing off finished work',
-    'The person reviews many chats. Your handoff is how they understand this one, check it and steer it in a minute: their time is scarce, yours is not. It appears under your final message. The final message is the summary: in a few plain sentences, what changed for the person using it and what comes next. The handoff carries the rest, so don\'t repeat it in the message.',
+    'The person reviews many chats. Your handoff is how they open, check and act on this one in a minute: their time is scarce, yours is not. It appears under your final message and never replaces it. Write the final message as if there were no handoff: in plain words, what changed for the person using it or what you found, what it means, and anything they must decide. Someone who reads only the message must know everything that matters, every finding and risk included. Never write "see the handoff" or "the details are in the handoff". The handoff adds the links, screenshots, calls, checks, buttons and the technical record.',
     [
       'Call report_result with:',
       '- title: one plain line saying what changed or what you found, in the person\'s terms. Lists and the handoff\'s own page show it. No IDs, branch names or file names.',
@@ -37,12 +37,12 @@ export function builtInHandoffInstructions(cliCommand = handoffCliCommand()): st
       '- checked: what you verified yourself, concretely: "Ran it and clicked through at desktop and phone width", "All 214 tests pass". Shown folded.',
       '- not_checked: what you couldn\'t verify. Be honest. Shown folded. When a gap matters enough to change what they do next, make it a decision instead.',
       '- next_step: the one thing you\'ll do when they say go, as {"label":"Merge PR #80","message":"Looks good. Merge PR #80."}. The label is the button and the message is sent to this chat as their reply. Leave it out when nothing comes next or when you send a decision.',
-      '- decision: when they need to choose before you go on, as {"question":"Merge now, or run it live first?","options":[{"label":"Merge now","detail":"Tests cover every fix.","message":"Merge now.","recommended":true},{"label":"Run it live first","detail":"About 15 minutes, then I merge if it passes.","message":"Run it live first, then merge if it passes."}]}. Two to four options, each with what it means, and recommend one. Each option\'s message is sent as their reply. Don\'t ask the question again in your final message.',
+      '- decision: when they need to choose before you go on, as {"question":"Merge now, or run it live first?","options":[{"label":"Merge now","detail":"Tests cover every fix.","message":"Merge now.","recommended":true},{"label":"Run it live first","detail":"About 15 minutes, then I merge if it passes.","message":"Run it live first, then merge if it passes."}]}. Two to four options, each with what it means, and recommend one. Each option\'s message is sent as their reply. Ask the question in your final message too, with your recommendation: the card adds the buttons.',
       '- details: Markdown for the technical record: branch, commits, files, test counts, IDs.',
       '- links: other references such as the PR, a published package, a document or a dashboard, as {"kind":"url","label":"PR #80","url":"https://..."}. Ri adds this chat\'s PR with its live checks when you don\'t. A preview link {"kind":"preview","label":"Preview","preview_target_id":"..."} references an existing Ri preview. Never invent one.',
       '- request_id: a stable retry key. Retry unchanged intent with the same request_id.',
     ].join('\n'),
-    'Findings, an audit or research take the same shape. The title and final message give the verdict, calls name the judgment calls behind it, steps say how to confirm the claims that matter, and details hold the evidence. Attach a long report as a file rather than pasting it into details.',
+    'Findings, an audit or research take the same shape. The final message gives the verdict and every finding that matters, each in a sentence or two. Calls name the judgment calls behind it, steps say how to confirm the claims that matter, and details hold the evidence. Attach a long report as a file rather than pasting it into details.',
     'When the work changes after a handoff, hand off again with supersedes_id set to the earlier handoff. The earlier one folds to a line in the chat. Don\'t hand off progress, questions or small confirmations.',
     `Invoke ${cliCommand} agent report_result --input '<JSON object>', or --input @<json-file>, or use the results MCP when attached, with the same action names. get_result and list_results read saved handoffs. Saving a handoff doesn\'t accept, merge, ship or complete anything. When another agent already reviewed the work, record that review in independent_review with honest provenance.`,
     capabilities.aiReviewEnabled

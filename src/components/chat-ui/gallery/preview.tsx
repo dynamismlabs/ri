@@ -377,12 +377,13 @@ function ArtifactCollection() {
  */
 function Handoffs() {
   if (config.state === 'page') return <ResultRenderer resultId={RECORD_ID} exact />;
+  // The final message stands on its own, so the card leaves its summary to Show details.
   const answer = config.state === 'findings'
-    ? 'I finished the release check. One bug blocks today\'s release. Everything else is ready.'
+    ? 'Hold today\'s release for one bug. A coupon applied at checkout still charges the full price, so a member using FRIDAY10 pays $20 instead of $18. The other eleven changes are ready to ship. I\'ll fix the coupon price once you say go.'
     : config.state === 'decision'
-      ? 'Tasks can now repeat weekly, and the next date shows on the card. One choice before I merge.'
-      : 'Tasks can now repeat weekly, and the next date shows under the due date. It\'s ready to merge.';
-  const placement = { replaced: false, actionable: true, summarized: true };
+      ? 'Tasks can now repeat weekly. Set Repeat to Weekly and the next date appears under the due date, and marking a task done makes next week\'s copy right away. Before I merge, one choice: merge now, or check it on the Windows app first. I recommend merging now.'
+      : 'Tasks can now repeat weekly. Set Repeat to Weekly and the next date appears under the due date, and marking a task done makes next week\'s copy right away. All the task tests pass, and it\'s ready to merge.';
+  const placement = { replaced: false, actionable: true, summarized: true, answerLength: answer.length };
   return <div className="space-y-4">
     {config.state === 'replaced' && <ResultRenderer resultId={HANDOFF_EARLIER_ID} placement={{ ...placement, replaced: true }} sessionId={CHAT_ID} />}
     <ExecutionEvent event={event('agent', { content: answer })} sessionId={CHAT_ID} />
