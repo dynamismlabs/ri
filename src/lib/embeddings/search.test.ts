@@ -301,6 +301,53 @@ describe('vector search', () => {
     expect(String(found.find((hit) => hit.id === edited.id)!.changedAt) > '2026').toBe(true);
   });
 
+  it('counts a team\u2019s edit to a record saved here as a change, though it adds no version', async () => {
+    await openAsServer();
+    const q = await import('@/lib/db/queries');
+    const { getRawDb } = await import('@/lib/db');
+    const db = getRawDb();
+    q.saveTeamConnection({ id: 'team-123', name: 'Team', url: 'https://team.test', memberId: 'member', memberName: 'Me', role: 'member' });
+    const recently = new Date(Date.now() - 2 * 86_400_000);
+    const note = (updatedAt: string, body: string) => q.saveNoteProjection({
+      teamId: 'team-123', sourceNoteId: 'remote-note', state: 'active',
+      fields: { title: 'Zebra shared note', body, url: null },
+      source: { addedAt: updatedAt, bodyRevision: 1, updatedAt, syncedAt: updatedAt, area: null },
+    });
+    const task = (updatedAt: string, body: string) => q.saveTaskProjection({
+      teamId: 'team-123', sourceTaskId: 'remote-task', state: 'active',
+      fields: { title: 'Zebra shared task', description: null, body, outcome: null, hardDeadline: null, status: 'todo' },
+      source: { assigned: true, addedAt: null, bodyRevision: 1, statusChangedCount: 0, updatedAt, syncedAt: updatedAt, area: null, assignee: null },
+    });
+    note('2025-01-02T18:00:00.000Z', 'Stripes');
+    task('2025-01-02T18:00:00.000Z', 'Stripes');
+    const age = () => {
+      db.prepare("UPDATE notes SET created_at = '2025-01-02T18:00:00.000Z'").run();
+      db.prepare("UPDATE tasks SET created_at = '2025-01-02T18:00:00.000Z'").run();
+    };
+    age();
+    const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    mocks.resolution = { kind: 'local', unavailable: 'The search model is still downloading.' };
+    const { ftsSearch, hybridSearchWithEntities, latestRecords } = await import('./search');
+    // Saved here long ago and only synced since: nothing has changed.
+    expect(ftsSearch('zebra', 20, { since })).toEqual([]);
+
+    // Teammates edit both. A team's times come in either stored format.
+    const savedNote = note(recently.toISOString(), 'Stripes, and spots');
+    const savedTask = task(recently.toISOString().slice(0, 19).replace('T', ' '), 'Stripes, and spots');
+    const both = [savedNote.id, savedTask.id].sort();
+    expect(q.listEntityVersions('note', savedNote.id)).toEqual([]);
+    expect(ftsSearch('zebra', 20, { since }).map((hit) => hit.entityId).sort()).toEqual(both);
+    expect(latestRecords(10, { since }).map((hit) => hit.entityId).sort()).toEqual(both);
+    const day = recently.toISOString().slice(0, 10);
+    const { GET } = await import('@/lib/server/operations/search');
+    const context = { headers: new Headers(), url: 'http://ri.test/api/search', nextUrl: new URL('http://ri.test/api/search'), signal: new AbortController().signal };
+    const found = await GET({ query: { q: 'zebra', period: 'week' } }, context);
+    expect(found.ok && found.data.map((hit) => hit.changedAt.slice(0, 10))).toEqual([day, day]);
+    expect((await hybridSearchWithEntities('zebra')).map((hit) => String(hit.changedAt).slice(0, 10))).toEqual([day, day]);
+    // Found by when it was made too, so a range in the past still holds it.
+    expect(ftsSearch('zebra', 20, { since: '2025-01-01T00:00:00.000Z', until: '2025-02-01T00:00:00.000Z' }).map((hit) => hit.entityId).sort()).toEqual(both);
+  });
+
   it('searches by meaning only with the model whose vectors are stored', async () => {
     await insertEmbedding('task', 'stored', unitVector(0));
     mocks.embed.mockResolvedValue([unitVector(0)]);

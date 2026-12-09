@@ -1,5 +1,5 @@
-import { getNote, getStream, getTask, listContentChangedAt } from '@/lib/db/queries';
-import { ftsSearch, hybridSearch, latestRecords, vectorSearch, type SearchHit } from '@/lib/embeddings/search';
+import { getNote, getStream, getTask } from '@/lib/db/queries';
+import { ftsSearch, hybridSearch, latestRecords, listChangedAt, vectorSearch, type SearchHit } from '@/lib/embeddings/search';
 import { isSearchPeriod, periodStart, SEARCH_PERIOD_IDS } from '@/lib/search/period';
 import { reply, searchParams, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
@@ -58,17 +58,15 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, _request: Opera
       }
     }
 
-    // When each record's content last changed. A record without a version hasn't since it was made.
-    const ids = (type: SearchHit['entityType']) => hits.filter((hit) => hit.entityType === type).map((hit) => hit.entityId);
-    const changed = { task: listContentChangedAt('task', ids('task')), note: listContentChangedAt('note', ids('note')) };
+    const changedAt = listChangedAt(hits);
     const results = hits.map(hit => {
       if (hit.entityType === 'task') {
         const entity = getTask(hit.entityId);
-        return entity ? { ...entity, entityType: 'task' as const, score: hit.score, changedAt: changed.task.get(entity.id) ?? entity.createdAt } : null;
+        return entity ? { ...entity, entityType: 'task' as const, score: hit.score, changedAt: changedAt.get(entity.id) ?? entity.createdAt } : null;
       }
       if (hit.entityType === 'note') {
         const entity = getNote(hit.entityId);
-        return entity ? { ...entity, entityType: 'note' as const, score: hit.score, changedAt: changed.note.get(entity.id) ?? entity.createdAt } : null;
+        return entity ? { ...entity, entityType: 'note' as const, score: hit.score, changedAt: changedAt.get(entity.id) ?? entity.createdAt } : null;
       }
       if (hit.entityType === 'stream') {
         const entity = getStream(hit.entityId);

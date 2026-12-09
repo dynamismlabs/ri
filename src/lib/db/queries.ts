@@ -2646,22 +2646,6 @@ export function listEntityVersions(
   return (opts.limit ? base.limit(opts.limit) : base).all();
 }
 
-/**
- * When each record's content last changed, for those that have a version.
- * The rest haven't changed since they were made. Not `updatedAt`, which
- * opening a record or moving it in a list bumps too.
- */
-export function listContentChangedAt(entityType: EntityVersionEntityType, entityIds: string[]): Map<string, string> {
-  if (entityIds.length === 0) return new Map();
-  const rows = getDb()
-    .select({ id: entityVersions.entityId, at: sql<string>`max(${entityVersions.createdAt})` })
-    .from(entityVersions)
-    .where(and(eq(entityVersions.entityType, entityType), inArray(entityVersions.entityId, entityIds)))
-    .groupBy(entityVersions.entityId)
-    .all();
-  return new Map(rows.map((row) => [row.id, row.at]));
-}
-
 export function getEntityVersion(id: string): EntityVersionRecord | null {
   const db = getDb();
   return db.select().from(entityVersions).where(eq(entityVersions.id, id)).get() ?? null;
@@ -10793,6 +10777,8 @@ export function searchChatSessions(opts: {
   /** The agent surface can include personal main and content conversations. */
   types?: ChatSessionRecord['type'][];
   userId?: string;
+  /** Only chats last active from this instant on. */
+  since?: string;
 }): ChatSearchResult[] {
   const match = toFtsMatchQuery(opts.query);
   const terms = searchTerms(opts.query);
@@ -10819,6 +10805,10 @@ export function searchChatSessions(opts: {
   if (opts.status) {
     conds.push('cs.status = :status');
     filterParams.status = opts.status;
+  }
+  if (opts.since) {
+    conds.push('julianday(COALESCE(cs.last_activity_at, cs.started_at)) >= julianday(:since)');
+    filterParams.since = opts.since;
   }
   if (opts.workspaceId) {
     conds.push('cs.workspace_id = :workspaceId');

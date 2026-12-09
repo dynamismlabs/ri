@@ -231,4 +231,12 @@ it('finds chats within a time by when they were last active, and says when that 
   expect(await member.team.ai.searchChats.query({ query: 'zebra', period: 'month' })).toEqual([]);
   getRawDb().prepare('UPDATE chat_sessions SET last_activity_at = ? WHERE id = ?').run(new Date().toISOString(), chat.id);
   expect(await member.team.ai.searchChats.query({ query: 'zebra', period: 'month' })).toMatchObject([{ id: chat.id }]);
+
+  // However many older chats match better, they can't take the recent one's place.
+  for (let i = 0; i < 51; i++) {
+    const older = q.createChatSession({ type: 'coordinator', harness: 'codex', model: 'gpt-6.1-sol', workspaceId: fixture.workspace.id, deviceId: q.getHome()!.hostDeviceId, surfaceKind: q.TEAM_CHAT_SURFACE, createdByMemberId: fixture.owner.member.id });
+    getRawDb().prepare("UPDATE chat_sessions SET label = 'Zebra', last_activity_at = '2025-03-10T12:00:00.000Z' WHERE id = ?").run(older.id);
+  }
+  expect(await member.team.ai.searchChats.query({ query: 'zebra' })).toHaveLength(10);
+  expect(await member.team.ai.searchChats.query({ query: 'zebra', period: 'month' })).toMatchObject([{ id: chat.id }]);
 });

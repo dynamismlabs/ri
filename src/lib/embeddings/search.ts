@@ -40,13 +40,32 @@ function noteKindSql(kind: NoteKind, alias: string): string {
 }
 
 /**
- * When a record's content last changed: its newest version, or when it was
- * made. Never `updated_at`, which opening a record or moving it in a list
- * bumps too (docs/search.md).
+ * When a record's content last changed, as SQL over its row: its newest
+ * version, or when it was made. A team's record saved here gets no version
+ * when the team edits it, so it goes by when the team last changed it too.
+ * Never `updated_at`, which opening a record or moving it in a list bumps
+ * (docs/search.md). One format out, whichever way each was stored.
  */
 function changedAtSql(type: SearchHit['entityType'], alias: string): string {
-  if (type === 'stream') return `${alias}.created_at`;
-  return `COALESCE((SELECT MAX(v.created_at) FROM entity_versions v WHERE v.entity_type = '${type}' AND v.entity_id = ${alias}.id), ${alias}.created_at)`;
+  const instant = (value: string) => `strftime('%Y-%m-%dT%H:%M:%fZ', ${value})`;
+  const made = instant(`${alias}.created_at`);
+  if (type === 'stream') return made;
+  const edited = `(SELECT MAX(v.created_at) FROM entity_versions v WHERE v.entity_type = '${type}' AND v.entity_id = ${alias}.id)`;
+  const changedAtTeam = `json_extract(${alias}.source, '$.updatedAt')`;
+  return `MAX(${made}, COALESCE(${instant(edited)}, ''), COALESCE(${instant(changedAtTeam)}, ''))`;
+}
+
+/** When each hit's content last changed, by its entity ID. */
+export function listChangedAt(hits: Array<Pick<SearchHit, 'entityType' | 'entityId'>>): Map<string, string> {
+  const db = getRawDb();
+  return new Map(ENTITY_TYPES.flatMap((type) => {
+    const ids = hits.filter((hit) => hit.entityType === type).map((hit) => hit.entityId);
+    if (ids.length === 0) return [];
+    return db
+      .prepare(`SELECT r.id, ${changedAtSql(type, 'r')} AS changedAt FROM ${ENTITY_TABLES[type]} r WHERE r.id IN (SELECT value FROM json_each(?))`)
+      .raw()
+      .all(JSON.stringify(ids)) as Array<[string, string]>;
+  }));
 }
 
 /** What a record must pass beyond its type, as SQL over its row. `@since` and `@until` come from `periodParams`. */

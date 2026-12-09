@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseInstant } from '@/lib/dates';
 import { periodStart, SEARCH_PERIOD_IDS } from '@/lib/search/period';
 import { getWorkDir } from '@/lib/config/paths';
 import { closeExecutionChat } from '@/lib/sessions/close-chat';
@@ -182,10 +181,7 @@ export const teamAiRouter = router({
   /** The team's chats by name or by what was said in them, bounded. */
   searchChats: memberProcedure.input(z.object({ query: z.string().min(1).max(200), period: z.enum(SEARCH_PERIOD_IDS).optional() }).strict()).query(({ ctx, input }) => {
     me(ctx);
-    const since = periodStart(input.period ?? 'any');
-    // Read further back when a period will leave some out, so the list still fills.
-    const hits = q.searchChatSessions({ query: input.query, teamChats: true, limit: since ? 50 : 10 });
-    return hits.filter((hit) => !since || parseInstant(hit.lastActivityAt ?? hit.startedAt) >= new Date(since)).slice(0, 10).map((hit) => ({
+    return q.searchChatSessions({ query: input.query, teamChats: true, limit: 10, since: periodStart(input.period ?? 'any') }).map((hit) => ({
       id: hit.id,
       label: hit.label,
       archived: hit.status === 'archived',
