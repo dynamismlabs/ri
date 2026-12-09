@@ -27,7 +27,7 @@ Use the same override interpreter directly when `RI_SPEECH_BUILD_PYTHON` was sup
 
 The source bundle includes:
 
-- The 20 exact vendor source inputs with original archive bytes. `source-catalog.json` records their upstream URLs, versions, sizes and hashes from the pinned vendor recipe.
+- The 20 exact vendor source inputs with original archive bytes. `source-catalog.json` records their upstream URLs, versions, sizes and hashes from the pinned vendor recipe. An archive whose host goes down can list `mirrors`, other addresses serving the same bytes (Debian's copy of alsa-lib, for one). Fetching tries them only when a host can't be reached, and every copy must match the pinned size and hash.
 - The complete PyAV and pyav-ffmpeg source repositories at immutable commits. The vendor tree contains its build scripts, GitHub workflow and all applied patches. PyAV's tree contains the wheel build recipe and selected vendor version.
 - All 154 preserved upstream notices, their provenance index, Ri's helper/build/verification scripts, pinned dependency lock and these instructions.
 - A machine-readable `materials-manifest.json` binding every bundled path to its size and SHA-256, and a sibling `.sha256` for the archive itself.

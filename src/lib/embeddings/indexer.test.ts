@@ -95,6 +95,25 @@ describe('the search index', () => {
     expect(vectors()).toBe(2);
   });
 
+  it('replaces a Home’s OpenAI vectors from before it recorded their model', async () => {
+    // Homes indexed with OpenAI before this change hold 1536-wide vectors and
+    // no record of which model made them.
+    const task = q.createTask({ title: 'Book the dentist', rawInput: 'Book the dentist' });
+    q.createNote({ title: 'Trip ideas', body: 'Lisbon in spring' });
+    await runSearchIndex({ provider: provider({ model: 'text-embedding-3-small', dimensions: 1536 }).provider });
+    getRawDb().prepare('DELETE FROM embeddings_space').run();
+    expect(vectors()).toBe(2);
+    // Saved after the key went away, so it never got a vector.
+    getRawDb().prepare('DELETE FROM embeddings WHERE entity_id = ?').run(task.id);
+    const local = provider({ model: 'local:embeddinggemma-300m-q4@5090578', dimensions: 768 });
+    await runSearchIndex({ provider: local.provider });
+    expect(readSpace(getRawDb())).toEqual({ model: 'local:embeddinggemma-300m-q4@5090578', dimensions: 768 });
+    expect(vecDimensions(getRawDb())).toBe(768);
+    expect(local.embed).toHaveBeenCalledTimes(2);
+    expect(rows().map((row) => row.entity_type)).toEqual(['note', 'task']);
+    expect(vectors()).toBe(2);
+  });
+
   it('keeps the newer text when a record changes while its vector is being made', async () => {
     const task = q.createTask({ title: 'Older', rawInput: 'Older' });
     const pending = deferred<Float32Array[]>();

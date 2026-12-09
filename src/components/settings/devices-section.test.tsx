@@ -1,6 +1,6 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { parseHTML } from 'linkedom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -32,12 +32,16 @@ beforeEach(() => {
   }
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  // Query updates land in a microtask inside act, not in a timer that can fire
+  // after this test's window is gone (React reads window.event on every update).
+  notifyManager.setScheduler(queueMicrotask);
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   root = createRoot(document.getElementById('root')!);
 });
 afterEach(async () => {
   await act(async () => root.unmount());
   qc.clear();
+  notifyManager.setScheduler((callback) => setTimeout(callback, 0));
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
