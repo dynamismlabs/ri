@@ -22,6 +22,7 @@ import { HUMAN_LINES_PER_HOUR } from '@/lib/work/lines';
 import { resultActions } from './result-actions';
 import { emailActions } from './email-actions';
 import { docsActions } from './docs-actions';
+import { backupActions } from './backup-actions';
 import { agentConnectionActions } from './agent-connection-actions';
 import { getWorkResultSourceWorkspace } from '@/lib/work-results/reviewer-preferences';
 import { normalizeWorkResultGuidance, WorkResultGuidanceError } from '@/lib/instructions/preferences';
@@ -1463,8 +1464,10 @@ const get_day_shape_action = defineAction({
 const search_action = defineAction({
   name: 'search',
   description:
-    'Hybrid semantic + keyword search across tasks, notes, and stream entries. Returns hydrated ' +
-    'entities with relevance scores. Use to find context before creating or answering.',
+    'Keyword + semantic search across tasks, notes, and stream entries. Returns hydrated entities, ' +
+    'best match first: records whose title holds the words lead, then the rest by relevance, open work ' +
+    'before done or archived. score only orders the results of one search. Use to find context before ' +
+    'creating or answering.',
   params: {
     query: z.string().min(1),
     limit: z.number().int().positive().max(50).optional(),
@@ -3557,6 +3560,7 @@ export const typedActions = [
   describe_paths,
   describe_schema,
   ...docsActions,
+  ...backupActions,
   list_tasks_action,
   list_deadlines_action,
   get_task_action,

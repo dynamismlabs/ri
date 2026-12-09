@@ -129,15 +129,17 @@ home) and opens Settings, Devices on the remote address (`PHONE_SETUP_ANCHOR`), 
 offers Back to pairing. The address saved there lands in the shared base-URL cache, so the line
 in the chat turns into the pairing form by itself.
 
-Settings has no setup checklist. Until 2026-11-18 it opened on Get started while anything was
-left, a progress bar over remote access, notifications, Connectors, the agent browser and using
-Ri in other agents. Those are extras, and listed as steps they read as part of getting Ri ready:
-a tester without the background spent his first evening trusting certificates to connect an
-agent Ri already ran on. The main chat offers each extra once, when what the person says calls
-for it (`EXTRAS_SECTION` in `src/lib/coordinator/harness-surface.ts`). The heartbeat is one of them: while
-it's off, the main chat offers it when the person connects an account worth watching or mentions
-missing things there (docs/heartbeat-spec.md §17). Settings opens where it
-was last left, Profile at first, and `?settings=get-started` opens Profile.
+Settings has its Get started checklist again (removed 2026-11-18, back 2026-12-07). While
+anything is left, a generic open lands on it: tell your assistant about you, pick a default model,
+set a remote URL, turn on notifications, connect an app, set up the agent browser, and choose where
+backups go (`use-setup-checklist.ts`). It was removed after a tester without the background spent
+his first evening trusting certificates to connect an agent Ri already ran on. Trey's reading on
+2026-12-07: the checklist was fine, and the problem was Ri in other agents (MCP), which read as how
+you add agents to Ri. So that one stays out of Get started. The main chat also offers each extra
+once, when what the person says calls for it (`EXTRAS_SECTION` in
+`src/lib/coordinator/harness-surface.ts`). The heartbeat is one of them: while it's off, the main
+chat offers it when the person connects an account worth watching or mentions missing things there
+(docs/heartbeat-spec.md §17).
 
 ## When it shows
 

@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Search, type LucideIcon } from 'lucide-react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { cn } from '@/lib/utils';
-import { SECTIONS, type SectionId } from './settings-sections';
+import { SECTIONS, GET_STARTED_SECTION, type SectionId } from './settings-sections';
 import { closeSettings } from './settings-store';
 
 /** Shared desktop sidebar and mobile navigation for personal and team settings. */
@@ -24,12 +24,13 @@ export interface SettingsNavItem<Id extends string> {
 }
 
 export function SettingsNavigation<Id extends string>({
-  active, onSelect, sections, label = 'Settings',
+  active, onSelect, sections, label = 'Settings', pinned,
 }: {
   active: Id;
   onSelect: (id: Id) => void;
   sections: readonly SettingsNavItem<Id>[];
   label?: string;
+  pinned?: SettingsNavItem<Id> & { count: string };
 }) {
   const [query, setQuery] = useState('');
   const activeButton = useRef<HTMLButtonElement>(null);
@@ -58,6 +59,25 @@ export function SettingsNavigation<Id extends string>({
         className="relative mb-1 hidden w-full sm:flex"
         leading={<Search />}
       />
+
+      {pinned && !q && (
+        <MenuAction
+          type="button"
+          onClick={() => onSelect(pinned.id)}
+          ref={active === pinned.id ? activeButton : undefined}
+          aria-current={active === pinned.id ? 'page' : undefined}
+          className="mb-0.5 flex shrink-0 items-center gap-2 whitespace-nowrap text-left"
+        >
+          <pinned.icon
+            size={15}
+            className={cn('shrink-0', active === pinned.id ? 'text-foreground' : 'text-muted-foreground')}
+          />
+          <span>{pinned.label}</span>
+          <StatusBadge size="count" className="ml-auto tabular-nums">
+            {pinned.count}
+          </StatusBadge>
+        </MenuAction>
+      )}
 
       {matches.map((section) => {
         const Icon = section.icon;
@@ -89,10 +109,11 @@ export function SettingsNavigation<Id extends string>({
   );
 }
 
-/** Personal settings link Plugins to the Apps library. */
-export function SettingsNav({ active, onSelect }: {
+/** Personal settings keep the setup checklist and link Plugins to the Apps library. */
+export function SettingsNav({ active, onSelect, getStarted }: {
   active: SectionId;
   onSelect: (id: SectionId) => void;
+  getStarted?: { done: number; total: number } | null;
 }) {
   const { setActiveView } = useDashboard();
   const select = (id: SectionId) => {
@@ -101,5 +122,6 @@ export function SettingsNav({ active, onSelect }: {
       setActiveView({ kind: 'apps', route: '' });
     } else onSelect(id);
   };
-  return <SettingsNavigation active={active} onSelect={select} sections={SECTIONS} />;
+  return <SettingsNavigation active={active} onSelect={select} sections={SECTIONS}
+    pinned={getStarted ? { ...GET_STARTED_SECTION, count: `${getStarted.done}/${getStarted.total}` } : undefined} />;
 }

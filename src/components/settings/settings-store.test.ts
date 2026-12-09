@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const hooks = vi.hoisted(() => ({ changed: vi.fn(), subscribe: undefined as undefined | ((listener: () => void) => () => void) }));
 vi.mock('react', () => ({ useSyncExternalStore: (subscribe: typeof hooks.subscribe, snapshot: () => unknown) => { hooks.subscribe = subscribe; return snapshot(); } }));
-import { closeSettings, openSettings, setSettingsAnchor, setSettingsSection, useSettingsStore } from './settings-store';
+import { closeSettings, consumeAutoLand, openSettings, setSettingsAnchor, setSettingsSection, useSettingsStore } from './settings-store';
 
 beforeEach(() => { closeSettings(); hooks.changed.mockClear(); });
 
@@ -36,9 +36,17 @@ it('does not reopen a closed modal when an old pane completes work', () => {
   expect(useSettingsStore().anchor).toBeNull();
 });
 
-it('reopens where you last were when nothing names a section', () => {
+it('lets the modal choose where a plain open lands, while a named section keeps its target', () => {
   openSettings('voice');
+  expect(useSettingsStore()).toMatchObject({ open: true, section: 'voice', autoLand: false });
+  closeSettings();
+  // The gear, the palette or the phone menu: Get started while setup is left, else where you were.
+  openSettings();
+  expect(useSettingsStore()).toMatchObject({ open: true, section: 'voice', autoLand: true });
+  setSettingsSection('get-started');
+  expect(useSettingsStore()).toMatchObject({ section: 'get-started', autoLand: false });
   closeSettings();
   openSettings();
-  expect(useSettingsStore()).toMatchObject({ open: true, section: 'voice', anchor: null });
+  consumeAutoLand();
+  expect(useSettingsStore()).toMatchObject({ open: true, section: 'get-started', autoLand: false });
 });

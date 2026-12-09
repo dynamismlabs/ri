@@ -18,7 +18,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ClockArrowUp, Mic, Repeat, Square, Loader2, Check, X } from 'lucide-react';
+import { ClockArrowUp, Mic, MicOff, Repeat, Square, Loader2, Check, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
@@ -26,6 +26,10 @@ import { LiveWaveform } from '@/components/ui/live-waveform';
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { useConversationAudience } from '@/hooks/use-conversation-audience';
 import { useTouchFirst } from '@/hooks/use-touch-first';
+import { useViewportTier } from '@/hooks/use-viewport-tier';
+import { useMobileKeyboardOpen } from '@/hooks/use-mobile-keyboard';
+import { openSettings } from '@/components/settings/settings-store';
+import { MobileStatusShelf } from '@/components/chat-ui/mobile-status-shelf';
 import { useUserState, useUpdateUserState } from '@/hooks/use-user-state';
 import {
   useUpdateSession,
@@ -172,6 +176,10 @@ interface ExecutionComposerProps {
   harness: HarnessId | null;
   /** Rendered after the + menu, in the left cluster. */
   leadingActions?: ReactNode;
+  /** Phone status shelf pills rendered before Up next and collaboration. */
+  mobileShelfStart?: ReactNode;
+  /** Phone status shelf pills rendered after Up next and collaboration. */
+  mobileShelfEnd?: ReactNode;
   disabled?: boolean;
   disabledReason?: string;
   /** Helper copy under the composer, sets expectations. */
@@ -243,6 +251,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       serviceTier,
       harness,
       leadingActions,
+      mobileShelfStart,
+      mobileShelfEnd,
       disabled,
       disabledReason,
       helperText,
@@ -266,6 +276,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const [editorFocused, setEditorFocused] = useState(false);
     // The same signal the editor reads for Enter, so Send names the key that sends.
     const touchFirst = useTouchFirst();
+    const isPhone = useViewportTier() === 'phone';
+    const keyboardOpen = useMobileKeyboardOpen();
     // Whether ⌘I comes to this composer, when there's more than one on screen.
     const [hotkeyTarget, setHotkeyTarget] = useState(true);
     const editorRef = useRef<ChatInputEditorHandle | null>(null);
@@ -577,7 +589,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 
     // The session PATCH also stores this provider-bound tuple as the user's
     // next-chat preference on the server.
-    const setModel = (id: string) => {
+    // The model menu passes the effort chosen on its effort screen. Without
+    // one, the chat's effort carries over, checked against the new model.
+    const setModel = (id: string, chosenEffort?: EffortLevel) => {
       setModelMenuOpen(false);
       if (!sessionId || isRunning) return;
       if (id === explicitModel) return;
@@ -589,8 +603,10 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       const nextEffort = effortForModel(
         providerId ?? DEFAULT_HARNESS,
         nextModel,
-        explicitEffort,
+        chosenEffort ?? explicitEffort,
       );
+      // An explicit pick, remembered for this provider like setEffort's.
+      if (chosenEffort && nextEffort) writeProviderEffort(providerId, nextEffort, storageScope);
       if (!canChangeModel && onSwitchProvider && providerId) {
         onSwitchProvider({
           harness: providerId,
@@ -918,21 +934,21 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 
     // Status line below the composer — voice / error / disabled / helper.
     // Transcribing shows inside the composer, where it can be read.
+    // Voice unavailability moves to a quiet muted mic button in the toolbar so
+    // it never takes permanent lines below every chat box.
     const statusLine = voice.isRecording
       ? 'Recording, tap stop when you’re done'
       : voice.isTranscribing
         ? null
         : voice.error
           ? voice.error
-          : voice.unsupportedReason && !voice.isSupported
-            ? `Voice unavailable: ${voice.unsupportedReason}`
-            : disabled && disabledReason
-              ? disabledReason
-              : hasPendingUploads
-                ? 'Waiting for upload to finish…'
-                : !disabled && helperText
-                  ? helperText
-                  : null;
+          : disabled && disabledReason
+            ? disabledReason
+            : hasPendingUploads
+              ? 'Waiting for upload to finish…'
+              : !disabled && helperText
+                ? helperText
+                : null;
     const statusIsError = !!voice.error;
 
     // The "⌘I to focus" nudge: an empty, idle composer that ⌘I would reach.
@@ -951,41 +967,67 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       }
       editor?.focus();
     };
+    const queueStripProps = {
+      messages: queued,
+      working: !!isRunning,
+      sendNowStopsTurn: !takesMessagesMidTurn,
+      busyId: sendQueuedNow.isPending ? sendQueuedNow.variables?.id : null,
+      onSendNow: (message: QueuedMessage) => sendQueuedNow.mutate(message),
+      onEdit: (message: QueuedMessage) => void editQueued(message),
+      onDelete: (message: QueuedMessage) => removeQueued.mutate(message),
+      onReschedule: (message: QueuedMessage, at: Date) => rescheduleQueued.mutate({ message, sendAt: at.toISOString() }),
+      schedules: upNextSchedules,
+      onPauseSchedule: pauseSchedule,
+      onRepeatSchedule: (schedule: UpNextSchedule, repeat: RepeatChoice) => updateTrigger.mutate({
+        id: schedule.id,
+        kind: repeat.kind,
+        intervalSeconds: repeat.kind === 'every' ? repeat.intervalSeconds : null,
+        cronExpression: repeat.kind === 'cron' ? repeat.cronExpression : null,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      }, { onError: scheduleFailed }),
+      onMoveCheckIn: (schedule: UpNextSchedule, at: Date) => updateTrigger.mutate({ id: schedule.id, runAt: at.toISOString() }, { onError: scheduleFailed }),
+      onEditSchedule: (schedule: UpNextSchedule) => openSchedulesWindow({ triggerId: schedule.id }),
+      onDeleteSchedule: (schedule: UpNextSchedule) => deleteTrigger.mutate(schedule.id, { onError: scheduleFailed }),
+      limit: limited ? chatLimit : null,
+    };
+
     return (
       <div className="flex-shrink-0" onKeyDown={handleKeyDown}>
-        {queueAvailable && (
-          <MessageQueueStrip
-            messages={queued}
-            working={!!isRunning}
-            sendNowStopsTurn={!takesMessagesMidTurn}
-            busyId={sendQueuedNow.isPending ? sendQueuedNow.variables?.id : null}
-            onSendNow={(message) => sendQueuedNow.mutate(message as QueuedMessage)}
-            onEdit={(message) => void editQueued(message as QueuedMessage)}
-            onDelete={(message) => removeQueued.mutate(message as QueuedMessage)}
-            onReschedule={(message, at) => rescheduleQueued.mutate({ message: message as QueuedMessage, sendAt: at.toISOString() })}
-            schedules={upNextSchedules}
-            onPauseSchedule={pauseSchedule}
-            onRepeatSchedule={(schedule, repeat) => updateTrigger.mutate({
-              id: schedule.id,
-              kind: repeat.kind,
-              intervalSeconds: repeat.kind === 'every' ? repeat.intervalSeconds : null,
-              cronExpression: repeat.kind === 'cron' ? repeat.cronExpression : null,
-              timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-            }, { onError: scheduleFailed })}
-            onMoveCheckIn={(schedule, at) => updateTrigger.mutate({ id: schedule.id, runAt: at.toISOString() }, { onError: scheduleFailed })}
-            onEditSchedule={(schedule) => openSchedulesWindow({ triggerId: schedule.id })}
-            onDeleteSchedule={(schedule) => deleteTrigger.mutate(schedule.id, { onError: scheduleFailed })}
-            limit={limited ? chatLimit : null}
-          />
+        {isPhone ? (
+          <MobileStatusShelf hidden={keyboardOpen}>
+            {mobileShelfStart}
+            {queueAvailable && (
+              <MessageQueueStrip
+                {...queueStripProps}
+                onSendNow={(message) => queueStripProps.onSendNow(message as QueuedMessage)}
+                onEdit={(message) => queueStripProps.onEdit(message as QueuedMessage)}
+                onDelete={(message) => queueStripProps.onDelete(message as QueuedMessage)}
+                onReschedule={(message, at) => queueStripProps.onReschedule(message as QueuedMessage, at)}
+                presentation="pill"
+              />
+            )}
+            <CoordinationControls sessionId={sessionId} presentation="pill" />
+            {mobileShelfEnd}
+          </MobileStatusShelf>
+        ) : (
+          queueAvailable && (
+            <MessageQueueStrip
+              {...queueStripProps}
+              onSendNow={(message) => queueStripProps.onSendNow(message as QueuedMessage)}
+              onEdit={(message) => queueStripProps.onEdit(message as QueuedMessage)}
+              onDelete={(message) => queueStripProps.onDelete(message as QueuedMessage)}
+              onReschedule={(message, at) => queueStripProps.onReschedule(message as QueuedMessage, at)}
+            />
+          )
         )}
         {/* No top padding: a band of solid background above the card would
             cut scrolling transcript text off short of the card's edge. */}
-        <ChatComposer disabled={disabled && !showStopButton} hint="⇧⇥ to cycle modes" status={statusLine} statusIsError={statusIsError}>
+        <ChatComposer disabled={disabled && !showStopButton} hint="⇧⇥ to cycle modes" status={statusLine} statusIsError={statusIsError} reserveStatus={voiceActive}>
             {externalConversation && <p className="break-words px-3 pt-2 text-xs text-muted-foreground" role="status">
               {externalConversation.provider === 'slack' ? 'Slack' : 'Buzz'} · {externalConversation.name} · {externalConversation.enabled ? `Shared with ${externalConversation.channelId}. Messages and replies return there.` : 'External delivery is paused.'}
               {externalConversation.team && ' Visible to the Ri team.'}
             </p>}
-            <CoordinationControls sessionId={sessionId} />
+            <CoordinationControls sessionId={sessionId} presentation={isPhone ? 'approvals-only' : 'band'} />
             {armedChoice && (
               // Send later from the + menu: the next message goes at this time, or on repeat.
               <div data-slot="composer-band" className="flex items-center gap-2">
@@ -1197,6 +1239,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     } : undefined}
                     currentProviderOnly={!onSwitchProvider}
                     canChangeModel={canChangeModel && !isRunning}
+                    canChangeEffort={canChangeEffort}
+                    running={Boolean(isRunning)}
                     isEmpty={sessionEvents?.length === 0 && !isRunning && !sending}
                     switching={switchingProvider}
                     disabled={updateSession.isPending}
@@ -1238,7 +1282,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                 </Tip>
               )}
 
-              {showVoiceButton && (
+              {showVoiceButton ? (
                   <IconButton
                     type="button"
                     onClick={voice.toggleRecording}
@@ -1260,7 +1304,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                       <Mic size={13} />
                     )}
                   </IconButton>
-              )}
+              ) : !voiceActive && voice.unsupportedReason ? (
+                  <VoiceUnavailableButton reason={voice.unsupportedReason} touch={touchFirst} disabled={disabled} />
+              ) : null}
 
               {/* Send hides from the mic until the transcript is in —
                 nothing to send before then. Stop owns the slot during a
@@ -1320,6 +1366,60 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     );
   },
 );
+
+// ─── VoiceUnavailableButton ───────────────────────────────────
+
+/**
+ * Quiet muted mic button shown when voice input isn't configured or its local
+ * provider is offline. Opening it explains why and links to Voice settings,
+ * without taxing every chat box with permanent warning copy underneath.
+ */
+function VoiceUnavailableButton({
+  reason,
+  touch,
+  disabled,
+}: {
+  reason: string;
+  touch: boolean;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <IconButton
+          type="button"
+          disabled={disabled}
+          label="Voice unavailable"
+          tooltip="Voice unavailable"
+          variant="ghost"
+          size={touch ? 'touch' : 'sm'}
+        >
+          <MicOff size={13} className="opacity-60" />
+        </IconButton>
+      </PopoverTrigger>
+      <PopoverContent side="top" align="end" padding="md" className="w-72 max-w-[calc(100vw-1.5rem)] space-y-2.5">
+        <div className="space-y-1">
+          <div className="text-[12.5px] font-semibold text-foreground">Voice unavailable</div>
+          <p className="text-[12px] leading-snug text-muted-foreground">{reason}</p>
+        </div>
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setOpen(false);
+              openSettings('voice');
+            }}
+          >
+            Voice settings
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 // ─── ModePicker ───────────────────────────────────────────────
 

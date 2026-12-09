@@ -41,7 +41,7 @@ import { ComposerAddMenu } from '@/components/chat-ui/add-menu/composer-add-menu
 import { ComposerMentionRows } from '@/components/chat-ui/add-menu/composer-mention-rows';
 import { ConfirmProvider } from '@/components/system/confirm-dialog';
 import { WorkContext, type WorkActivity, type WorkNavigation } from '@/contexts/work-context';
-import { ModelMenuContent, ModelMenuLabel } from '@/components/chat-ui/model-menu/model-menu';
+import { focusModelMenuOnOpen, ModelMenuContent, ModelMenuLabel } from '@/components/chat-ui/model-menu/model-menu';
 import { HarnessMark } from '@/components/settings/harness-connection-ui';
 import { ModelMenuProvider } from '@/components/chat-ui/model-menu/model-menu-provider';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
@@ -184,7 +184,7 @@ function SharedConversation() {
               size="xs"
               className="inline-flex items-center gap-1.5"
             ><HarnessMark id="claude" /><ModelMenuLabel model={models.find(option => option.id === model)!.label} /></Button></Tip></PopoverTrigger>
-            <PopoverContent padding="none" className="w-80" align="start"><ModelMenuContent disabled={off}>
+            <PopoverContent padding="none" className="w-80" align="start" onOpenAutoFocus={focusModelMenuOnOpen}><ModelMenuContent disabled={off}>
               <ModelMenuProvider harness="claude" models={models} additionalModels={[]} selectedModel={model} disabled={off} onSelect={option => { setModel(option.id); setModelMenuOpen(false); }} />
             </ModelMenuContent></PopoverContent>
           </Popover>
@@ -379,7 +379,9 @@ function Handoffs() {
   if (config.state === 'page') return <ResultRenderer resultId={RECORD_ID} exact />;
   const answer = config.state === 'findings'
     ? 'I finished the release check. One bug blocks today\'s release. Everything else is ready.'
-    : 'Weekly repeat is done. It\'s running locally, and on a beamd link so you can try it on your phone.';
+    : config.state === 'decision'
+      ? 'Tasks can now repeat weekly, and the next date shows on the card. One choice before I merge.'
+      : 'Tasks can now repeat weekly, and the next date shows under the due date. It\'s ready to merge.';
   const placement = { replaced: false, actionable: true, summarized: true };
   return <div className="space-y-4">
     {config.state === 'replaced' && <ResultRenderer resultId={HANDOFF_EARLIER_ID} placement={{ ...placement, replaced: true }} sessionId={CHAT_ID} />}

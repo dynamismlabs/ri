@@ -1,0 +1,130 @@
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { parseHTML } from 'linkedom';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+await vi.hoisted(async () => {
+  const { parseHTML } = await import('linkedom');
+  const { window, document } = parseHTML('<!doctype html><html><body></body></html>');
+  vi.stubGlobal('window', window);
+  vi.stubGlobal('document', document);
+});
+
+const mocks = vi.hoisted(() => ({ devices: [] as unknown[] }));
+vi.mock('@/hooks/use-devices', () => ({ useDevices: () => ({ data: mocks.devices, isLoading: false }) }));
+vi.mock('@/lib/api/settings', () => ({ settingsApi: { getBaseUrls: vi.fn().mockResolvedValue({}) } }));
+vi.mock('@/lib/api/devices', () => ({ devicesApi: { list: vi.fn(), pair: vi.fn(), update: vi.fn(), remove: vi.fn(), addKey: vi.fn(), revokeKey: vi.fn() } }));
+vi.mock('@/components/system/confirm-dialog', () => ({ useConfirm: () => vi.fn() }));
+vi.mock('@/components/settings/qr-code', () => ({ QrCode: () => null }));
+import { DevicesSection } from './devices-section';
+
+const NOW = new Date('2026-12-08T12:00:00.000Z');
+let root: Root;
+let qc: QueryClient;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  const { window, document } = parseHTML('<!doctype html><html><body><div id="root"></div></body></html>');
+  for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'CustomEvent', 'Event', 'MutationObserver']) {
+    vi.stubGlobal(name, name === 'window' ? window : name === 'document' ? document : window[name as keyof typeof window]);
+  }
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  root = createRoot(document.getElementById('root')!);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  qc.clear();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3600_000).toISOString();
+function key(id: string, name: string, role: string, lastUsedAt: string | null = null) {
+  return { id, name, prefix: 'ri_live', suffix: id.slice(-4), env: 'live', createdAt: hoursAgo(100), lastUsedAt, expiresAt: null, revokedAt: null, role, current: false };
+}
+function device(id: string, name: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id, name, kind: 'computer', platform: 'darwin', hostname: null, status: 'active', isHome: false, isThisDevice: false, runsAgents: true, lastSeenAt: null,
+    worker: { enrolled: true, connected: false, protocol: 1, version: '0.1.2', reportedState: null },
+    keys: [key(`${id}-worker`, `${name} worker`, 'worker')],
+    ...overrides,
+  };
+}
+
+async function render() {
+  await act(async () => root.render(createElement(QueryClientProvider, { client: qc }, createElement(DevicesSection))));
+}
+function list(title: string) {
+  const section = document.querySelector<HTMLElement>(`section[aria-label="${title}"]`);
+  return [...(section?.querySelectorAll<HTMLElement>('li[data-device]') ?? [])].map((row) => ({
+    name: row.querySelector('.font-medium')?.textContent,
+    line: row.querySelector('[data-device-line]')?.textContent,
+    dot: row.querySelector<HTMLElement>('[data-availability-dot]')?.dataset.availabilityDot ?? null,
+  }));
+}
+
+it('lists computers with a dot, the Home first, and every other device with when it was last active', async () => {
+  mocks.devices = [
+    device('macbook', 'MacBook', { isThisDevice: true, worker: { enrolled: true, connected: true, protocol: 1, version: '0.1.2', reportedState: 'awake' } }),
+    device('phone', 'iPhone', { kind: 'phone', runsAgents: false, worker: null, keys: [key('phone-key', 'iPhone', 'sign_in', hoursAgo(2))] }),
+    device('mini', 'Mac Mini', { isHome: true, worker: null, keys: [key('home-key', 'Home key', 'home')] }),
+    device('air', 'MacBook Air', { worker: { enrolled: true, connected: false, protocol: 1, version: '0.1.2', reportedState: 'asleep' } }),
+  ];
+  await render();
+  expect(list('Computers')).toEqual([
+    { name: 'Mac Mini', line: 'Home', dot: 'online' },
+    { name: 'MacBook', line: 'Online · This computer', dot: 'online' },
+    { name: 'MacBook Air', line: 'Asleep', dot: 'asleep' },
+  ]);
+  // A phone is a window: no dot, just when it was last active.
+  expect(list('Other devices')).toEqual([{ name: 'iPhone', line: 'Phone · Last active 2h ago', dot: null }]);
+  // The old role badges are gone: the line says it.
+  expect(document.body.textContent).not.toMatch(/Runs Ri and agents|Runs agents/);
+});
+
+it('folds keys and build facts under Details, one device at a time', async () => {
+  mocks.devices = [
+    device('mini', 'Mac Mini', { isHome: true, worker: null, keys: [key('home-key', 'Home key', 'home')], release: { version: '0.1.2', build: 'abcdef0123456789', source: 'published' } }),
+    device('macbook', 'MacBook'),
+  ];
+  await render();
+  expect(document.body.textContent).not.toContain('Home key');
+  expect(document.body.textContent).not.toContain('Ri 0.1.2');
+  const toggle = document.querySelector<HTMLButtonElement>('[aria-label="Show keys and details for Mac Mini"]')!;
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  await act(async () => toggle.click());
+  const details = document.querySelector<HTMLElement>('li[data-device="mini"] [data-device-details]')!;
+  expect(details.textContent).toContain('Home key');
+  expect(details.textContent).toContain('Ri 0.1.2');
+  expect(document.querySelector('[aria-label="Hide keys and details for Mac Mini"]')?.getAttribute('aria-expanded')).toBe('true');
+  // The other device stays folded.
+  expect(document.querySelector('li[data-device="macbook"] [data-device-details]')).toBeNull();
+});
+
+it('keeps what is still on its way on the row, without opening Details', async () => {
+  mocks.devices = [
+    device('mini', 'Mac Mini', { isHome: true, worker: null }),
+    device('macbook', 'MacBook', {
+      lastSeenAt: hoursAgo(3),
+      worker: { enrolled: true, connected: false, protocol: 1, version: '0.1.2', reportedState: null, compatibility: { state: 'compatible', capabilities: [], pendingEvents: 2, pendingCommands: 1, openTurns: 1 } },
+    }),
+  ];
+  await render();
+  const row = document.querySelector<HTMLElement>('li[data-device="macbook"]')!;
+  expect(row.querySelector('[data-device-line]')?.textContent).toBe('Offline, last seen 3h ago');
+  expect(row.textContent).toContain('3 results waiting to reach your Ri.');
+  expect(row.textContent).toContain('Waiting for 1 execution to finish before updating.');
+  expect(row.querySelector('[data-device-details]')).toBeNull();
+});
+
+it('marks a laptop Home, whose schedules run only while it is awake', async () => {
+  mocks.devices = [device('mbp', 'MacBook Pro', { isHome: true, portable: true, worker: null })];
+  await render();
+  expect(list('Computers')).toEqual([{ name: 'MacBook Pro', line: 'Home', dot: 'online' }]);
+  expect(document.body.textContent).toContain("A laptop, so schedules run while it's awake.");
+  expect(document.querySelector('section[aria-label="Other devices"]')).toBeNull();
+});

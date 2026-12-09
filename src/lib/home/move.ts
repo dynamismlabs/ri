@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getAppRoot, getConnectionPath, getDbPath } from '@/lib/config/paths';
-import { createHomeBackup, restoreHomeBackup, verifyHomeBackup, type BackupManifest } from './backup';
+import { createHomeBackup, RecoveryKeyError, restoreHomeBackup, verifyHomeBackup, type BackupManifest, type RestoreResult } from './backup';
 import { assertStopped, RetireError } from './retire';
 
 export class MoveError extends Error {}
@@ -43,11 +43,20 @@ export async function exportHome(outDir: string): Promise<BackupManifest> {
   return manifest;
 }
 
-/** Import an exported home into this folder, which must have none. It waits to be claimed. */
-export function importHome(backupDir: string): BackupManifest {
+/**
+ * Import an exported home, or a backup, into this folder, which must have
+ * none. It waits to be claimed. A backup's secrets open with its recovery
+ * key, and are left out without one.
+ */
+export async function importHome(backupDir: string, opts: { recoveryKey?: string } = {}): Promise<RestoreResult> {
   if (fs.existsSync(getConnectionPath())) {
     throw new MoveError('This folder is connected to a home elsewhere. Import into a folder of its own.');
   }
   if (fs.existsSync(getDbPath())) throw new MoveError('This folder already has a home. Import into a folder of its own.');
-  return restoreHomeBackup({ backupDir: path.resolve(backupDir), root: getAppRoot() });
+  try {
+    return await restoreHomeBackup({ backupDir: path.resolve(backupDir), root: getAppRoot(), recoveryKey: opts.recoveryKey });
+  } catch (err) {
+    if (err instanceof RecoveryKeyError) throw new MoveError(err.message);
+    throw err;
+  }
 }

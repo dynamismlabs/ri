@@ -11,11 +11,13 @@ await vi.hoisted(async () => {
   vi.stubGlobal('document', document);
 });
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), identity: vi.fn(), personal: vi.fn(), logo: null as string | null, assign: vi.fn(), settings: vi.fn(), home: null as { home: { id: string; kind: 'personal' | 'team'; name: string; color?: string | null } } | null }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), identity: vi.fn(), personal: vi.fn(), logo: null as string | null, assign: vi.fn(), settings: vi.fn(), openSettings: vi.fn(), devices: [] as unknown[], devicesEnabled: [] as boolean[], home: null as { home: { id: string; kind: 'personal' | 'team'; name: string; color?: string | null } } | null }));
 vi.mock('@/lib/spaces/my-ri-client', () => ({ myRiClient: { spaces: { list: { query: mocks.list }, identity: { query: mocks.identity }, personalContext: { query: mocks.personal } } } }));
 vi.mock('@/lib/spaces/client-cache', () => ({ teamConnectionsKey: () => ['teams'], teamIdentityKey: (id: string) => ['team-identity', id], myRiContextKey: () => ['my-ri'] }));
 vi.mock('@/hooks/use-user-state', () => ({ useCoordinatorIdentity: () => ({ imageUrl: mocks.logo }) }));
 vi.mock('@/components/home/home-context', () => ({ useOptionalHomeContext: () => mocks.home }));
+vi.mock('@/hooks/use-devices', () => ({ useDevices: (options: { enabled?: boolean } = {}) => { mocks.devicesEnabled.push(options.enabled ?? true); return { data: options.enabled === false ? undefined : mocks.devices }; } }));
+vi.mock('@/components/settings/settings-store', () => ({ openSettings: mocks.openSettings }));
 import { SpaceSelector } from './space-selector';
 
 let root: Root;
@@ -26,6 +28,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.home = null;
   mocks.logo = null;
+  mocks.devices = [];
+  mocks.devicesEnabled = [];
   mocks.identity.mockResolvedValue({ logoFileName: null });
   mocks.personal.mockResolvedValue({ home: { id: 'my-ri', kind: 'personal', name: 'Trey', color: null } });
   const { window, document } = parseHTML('<!doctype html><html><body><div id="root"></div></body></html>');
@@ -172,4 +176,67 @@ it("keeps the plain marks, and asks My Ri nothing, when nobody picked a color", 
   await openMenu();
   expect(document.querySelectorAll('[data-space-color]')).toHaveLength(0);
   expect(mocks.personal).not.toHaveBeenCalled();
+});
+
+function computer(id: string, name: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id, name, kind: 'computer', platform: 'darwin', hostname: null, status: 'active', isHome: false, isThisDevice: false, runsAgents: true,
+    lastSeenAt: null, keys: [],
+    worker: { enrolled: true, connected: false, protocol: 1, version: '0.1.2', reportedState: null },
+    ...overrides,
+  };
+}
+const HOME = computer('mini', 'Mac Mini', { isHome: true, worker: null });
+const PHONE = computer('phone', 'iPhone', { kind: 'phone', runsAgents: false, worker: null });
+
+function rows() {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"][data-availability]')].map(row => ({
+    name: row.querySelector('.ri-choice-title')?.textContent,
+    line: row.querySelector('.ri-choice-description')?.textContent,
+    availability: row.dataset.availability,
+  }));
+}
+
+it.each(['wide', 'collapsed', 'phone'] as const)('lists My Ri\'s computers with a dot each in the %s selector, even with no team', async variant => {
+  delete document.documentElement.dataset.riSpace;
+  mocks.home = { home: { id: 'personal', kind: 'personal', name: 'My Ri' } };
+  mocks.list.mockResolvedValue([]);
+  mocks.devices = [
+    computer('macbook', 'MacBook', { isThisDevice: true, worker: { enrolled: true, connected: true, protocol: 1, version: '0.1.2', reportedState: 'awake' } }),
+    PHONE,
+    HOME,
+    computer('imac', 'iMac', { worker: { enrolled: true, connected: false, protocol: 1, version: '0.1.2', reportedState: 'asleep' } }),
+    computer('linux', 'Linux box', { lastSeenAt: null }),
+  ];
+  await render(variant);
+  await openMenu();
+  expect(document.querySelector('[data-slot="dropdown-menu-label"]')?.textContent).toBe('Computers');
+  // The Home first and marked Home. A phone is a window, so it has no row.
+  expect(rows()).toEqual([
+    { name: 'Mac Mini', line: 'Home', availability: 'online' },
+    { name: 'MacBook', line: 'Online · This computer', availability: 'online' },
+    { name: 'iMac', line: 'Asleep', availability: 'asleep' },
+    { name: 'Linux box', line: 'Offline', availability: 'offline' },
+  ]);
+  const imac = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(row => row.textContent?.includes('iMac'))!;
+  await act(async () => imac.click());
+  expect(mocks.openSettings).toHaveBeenCalledWith('devices');
+});
+
+it('shows no Computers with only the Home, which is always online while you can see it', async () => {
+  delete document.documentElement.dataset.riSpace;
+  mocks.home = { home: { id: 'personal', kind: 'personal', name: 'My Ri' } };
+  mocks.devices = [HOME, PHONE];
+  await render('wide');
+  await openMenu();
+  expect(document.body.textContent).not.toContain('Computers');
+  expect(rows()).toEqual([]);
+});
+
+it("keeps My Ri's computers out of a team's space, and asks for none there", async () => {
+  mocks.devices = [HOME, computer('macbook', 'MacBook')];
+  await render('wide');
+  await openMenu();
+  expect(document.body.textContent).not.toContain('Computers');
+  expect(mocks.devicesEnabled.every(enabled => !enabled)).toBe(true);
 });

@@ -1,0 +1,15 @@
+/* Single horizontal row of contextual status pills above the phone composer.
+   Never wraps or stacks vertically, so extra states never steal chat height. */
+html:root [data-slot="mobile-status-shelf"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  white-space: nowrap;
+  padding: 2px 12px 6px;
+}
+
+html:root [data-slot="mobile-status-shelf"]:empty {
+  display: none;
+}

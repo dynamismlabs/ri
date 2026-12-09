@@ -15,15 +15,29 @@ export const workResultLinkSchema = z.discriminatedUnion('kind', [
 ]);
 
 const walkthroughLine = z.string().trim().min(1).max(500);
+const buttonLabel = z.string().trim().min(1).max(60);
+const replyMessage = z.string().trim().min(1).max(2000);
+
+/** The go step: one button whose message is sent to the chat as the person's reply. */
+export const workResultNextStepSchema = z.object({ label: buttonLabel, message: replyMessage }).strict();
+
+/** A choice for the person: two to four options as buttons, at most one recommended. */
+export const handoffDecisionSchema = z.object({
+  question: walkthroughLine,
+  options: z.array(z.object({ label: buttonLabel, detail: walkthroughLine.optional(), message: replyMessage, recommended: z.boolean().optional() }).strict()).min(2).max(4),
+}).strict().refine((decision) => decision.options.filter((option) => option.recommended).length <= 1, 'Recommend at most one option')
+  .refine((decision) => new Set(decision.options.map((option) => option.label.toLowerCase())).size === decision.options.length, 'Each option needs its own label');
 
 /** The parts that make checking a handoff cheap. Every part is optional, so a
  * handoff without one still saves, and each is short enough to read at a glance. */
 export const workResultWalkthroughSchema = z.object({
   tryIt: z.array(workResultLinkSchema).max(6).optional(),
+  calls: z.array(z.object({ call: walkthroughLine, why: walkthroughLine.optional() }).strict()).max(4).optional(),
   steps: z.array(z.object({ step: walkthroughLine, expect: walkthroughLine.optional() }).strict()).max(8).optional(),
   checked: z.array(walkthroughLine).max(12).optional(),
   notChecked: z.array(walkthroughLine).max(12).optional(),
-  nextStep: z.object({ label: z.string().trim().min(1).max(60), message: z.string().trim().min(1).max(2000) }).strict().optional(),
+  nextStep: workResultNextStepSchema.optional(),
+  decision: handoffDecisionSchema.optional(),
   details: z.string().max(100_000).optional(),
 }).strict();
 

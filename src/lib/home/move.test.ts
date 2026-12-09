@@ -163,8 +163,8 @@ describe('export, import, retire, claim', () => {
       process.env.RI_WORK_DIR = path.join(miniRoot, '.work');
       const identity = await import('@/lib/home/identity');
       identity.resetHomeIdentityCache();
-      importHome(out);
-      expect(() => importHome(out)).toThrow('This folder already has a home. Import into a folder of its own.');
+      await importHome(out);
+      await expect(importHome(out)).rejects.toThrow('This folder already has a home. Import into a folder of its own.');
       expect(identity.resolveHomeIdentity()).toMatchObject({ state: 'needs_claim', reason: 'no_machine_identity' });
 
       // Claimed as the Mini it already knew: the same device, now the host.

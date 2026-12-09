@@ -8,6 +8,7 @@ import { personalAppsRouter } from '@/lib/integrations/apps-router';
 import { hubAppsRouter } from '@/lib/integrations/hub/router';
 import { appBuildsRouter } from '@/lib/apps/router';
 import { worktreesFolderRouter } from '@/lib/workspaces/worktrees-folder-router';
+import { backupsRouter } from '@/lib/backups/router';
 import { mcpSettingsRouter } from '@/lib/mcp-apps/settings-router';
 import { appMentionsRouter } from '@/lib/mcp-apps/mentions-router';
 import { integrationSourcesRouter } from '@/lib/integrations/sources/router';
@@ -111,6 +112,8 @@ export const appRouter = router({
   appBuilds: appBuildsRouter,
   // Where new chats' worktrees go on this computer (Settings, This computer).
   worktreesFolder: worktreesFolderRouter,
+  // Nightly backups and where they go (Settings, Backups, docs/backups.md).
+  backups: backupsRouter,
   mcpSettings: mcpSettingsRouter,
   appMentions: appMentionsRouter,
   // Managed connection sources (Composio) and their accounts (docs/connector-service-spec.md).

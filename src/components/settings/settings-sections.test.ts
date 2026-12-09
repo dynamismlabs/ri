@@ -5,12 +5,15 @@ describe('sectionFromParam', () => {
   it('opens a section by its id', () => {
     expect(sectionFromParam('plugins')).toBe('plugins');
     expect(sectionFromParam('models')).toBe('models');
+    expect(sectionFromParam('backups')).toBe('backups');
+  });
+
+  it('opens Get started by its id, so saved links to it still land there', () => {
+    expect(sectionFromParam('get-started')).toBe('get-started');
   });
 
   it('follows ids that saved links and OAuth returns still carry', () => {
     expect(sectionFromParam('connectors')).toBe('plugins');
-    // Get started is gone, and a link to it opens Profile.
-    expect(sectionFromParam('get-started')).toBe('profile');
   });
 
   it('opens nothing for an unknown or missing value', () => {

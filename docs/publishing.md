@@ -211,6 +211,32 @@ To pull a bad release, run it with `withdraw` and the version. Nothing moves to 
 
 A version can only be published once. To fix a mistake, publish the next one.
 
+## Arch Linux
+
+Arch and Omarchy get Ri from the AUR as `ri-bin`, which repackages the stable release's deb for x86_64 and aarch64 (`desktop/aur-package.mjs`), the way most Electron apps reach Arch. pacman owns the app, so it never replaces itself. When asked to update, it says the AUR helper updates it (`desktop/shell-update.ts` reads `resources/package-type`, which the package sets to `pacman`). `pacman -Syu` alone doesn't update AUR packages. The runtime inside it updates from the feed exactly as in the deb. The package installs the app in `/opt/Ri`, a `ri-desktop` command and the launcher entry. It leaves `/usr/bin/ri` alone: on Arch that's Ruby's documentation tool (`ruby-rdoc`), and pacman refuses two packages that claim one file. **Add `ri` to Terminal** in Settings puts Ri's own command in `~/.local/bin`, as on any Linux.
+
+`.github/workflows/aur.yml` keeps it current. After every run of **Publish a release** it reads the stable channel from its signed feed entry, checked against the release root key (`RI_RELEASE_PUBLIC_KEY`) and the newer of the two keys files, as installations do. When the AUR is behind, it:
+
+1. downloads both debs and checks each one's attestation against its signing certificate, which must name this version's tag and `release.yml` (`--signer-workflow`, `--source-ref`). The attestation's own description is written by the workflow, so it isn't trusted. Each deb's checksum must also match the release's `downloads.json`.
+2. writes `PKGBUILD` and `ri-bin.install`, and builds the package in an Arch container
+3. installs it, checks every library the app, its helpers and its native modules link is there, and lints it with namcap
+4. opens the app's window as an ordinary user through `ri-desktop`, with Chromium's sandbox on, under a virtual X display, and saves a picture of it in the run's `ri-bin` artifact (`desktop/aur/window-smoke.mjs`)
+5. installs `ruby-rdoc` beside it and removes the package again
+6. from main only, in the protected `aur` environment, pushes `PKGBUILD`, `.SRCINFO` and `ri-bin.install` to the AUR. It refuses if the AUR changed since step 2 read it.
+
+A new version starts at pkgrel 1. A change to the packaging, once it reaches main, publishes the same version with the next pkgrel. The AUR never moves back to an older version. A withdrawn stable publishes nothing, and the AUR keeps its version until the next promote. If the shell itself has to be pulled, publish a fixed version. Anything on the AUR the script didn't write, an epoch or a pkgrel like `2.1`, stops it with an error instead of publishing over it: make the next release by hand, or put `.SRCINFO` back to a plain version. Pull requests that change the packaging run steps 1 to 5 and never publish, and neither does a run by hand from another branch. Run it by hand with `gh workflow run aur.yml`, with `-f version=<x.y.z>` to package a version other than stable's.
+
+What the checks don't cover: the aarch64 package is built and checked by hash but never installed, since GitHub has no Arch ARM container, and the window opens under X, not Wayland. Before the first publish, build the package with `makepkg -si` from a run's `ri-bin` artifact on a real Arch or Omarchy computer, such as the Try Omarchy VM, and open Ri from the launcher.
+
+Publishing needs the AUR account that maintains `ri-bin` and an SSH key:
+
+1. Make a key for CI only: `ssh-keygen -t ed25519 -N '' -C ri-bin -f aur`.
+2. Create an account at [aur.archlinux.org](https://aur.archlinux.org) and paste `aur.pub` into **My Account**, under SSH Public Key.
+3. Add the contents of `aur` as the secret `AUR_SSH_PRIVATE_KEY` of the `aur` environment, which only main may use: `gh secret set AUR_SSH_PRIVATE_KEY --env aur < aur`. Then delete both files.
+4. Run `gh workflow run aur.yml`. The first push creates the package.
+
+Without the secret, the workflow builds and checks the package, then warns that nothing was published.
+
 ## Installing
 
 ```sh
@@ -219,6 +245,8 @@ ri start
 ```
 
 Or download the app for Mac, Windows or Linux from the newest release.
+
+On Arch Linux and Omarchy, `yay -S ri-bin` (or any AUR helper) installs the app.
 
 ## A dmg by hand
 
@@ -240,6 +268,7 @@ With `CSC_NAME` set to the certificate's name without "Developer ID Application:
 - **Windows doesn't update itself, and isn't signed.** Its installer is attached to each release and listed for the website, with no feed entry, so people install newer versions by hand. Without a code signing certificate, Windows warns on first run ("Windows protected your PC"). `release.yml` has an optional signing step, off until a provider is chosen and its secret `WINDOWS_SIGNING_CREDENTIALS` added. The step then needs the provider's signing command, and refuses to publish until it has one.
 - **The dmg itself isn't notarized.** The app inside it is signed, notarized and stapled, which is what Gatekeeper checks when it opens. A notarized dmg would also skip the check when the disk image opens.
 - **The deb's app doesn't update itself.** A copy installed from the `.deb` belongs to the package manager, so the app never replaces itself (`desktop/shell-update.ts`) and says so when asked to update. People get a newer app by installing the newer deb. The runtime inside it, which runs the Home and serves the pages the app shows, is staged into the installation's store on first launch and updates from the feed like any other, so most changes still arrive without a new deb. An apt repository would let `apt upgrade` cover the app too.
+- **The repository has no license file.** The deb says `License: unknown` and the Arch package says `LicenseRef-unknown`. Choosing a license changes both: `license` in `package.json` for the deb, and `renderPkgbuild` in `desktop/aur-package.mjs`.
 - **The Linux builds run on the oldest Ubuntu GitHub still offers**, since native modules only work on systems at least as new as the one that built them. When GitHub retires `ubuntu-22.04`, move to the next one and note which servers that leaves behind.
 
 GitHub Releases are free for a public repository, and so are its Actions minutes.

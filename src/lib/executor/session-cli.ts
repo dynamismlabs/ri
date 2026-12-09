@@ -73,6 +73,25 @@ function cliEntry(repo: string): { args: string[]; env: Record<string, string> }
   return fs.existsSync(/* turbopackIgnore: true */ built) ? { args: [built], env: {} } : null;
 }
 
+/**
+ * This server's own CLI as a command to run directly, without the launcher
+ * or a shell: Node, the CLI entry, and the environment the launcher would
+ * pin (this Home's folders, this checkout). For processes the server starts
+ * itself, like backups (src/lib/backups/schedule.ts). Null when the checkout
+ * has no CLI.
+ */
+export function ownCliCommand(): { file: string; args: string[]; env: Record<string, string> } | null {
+  const repo = path.resolve(/* turbopackIgnore: true */ runtimeRepository());
+  const entry = cliEntry(repo);
+  if (!entry) return null;
+  const env: Record<string, string> = { [APP_ROOT_ENV]: getAppRoot(), RI_RUNTIME_REPO: repo, ...entry.env };
+  for (const name of [DB_PATH_ENV, CONFIG_DIR_ENV, WORK_DIR_ENV]) {
+    const value = process.env[name];
+    if (value) env[name] = value;
+  }
+  return { file: process.execPath, args: entry.args, env };
+}
+
 /** What the launcher would contain for this server. Pure apart from reading the checkout. */
 export function planSessionCli(): SessionCliPlan | null {
   const repo = path.resolve(/* turbopackIgnore: true */ runtimeRepository());

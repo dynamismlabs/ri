@@ -32,7 +32,8 @@ type Env = Record<string, string | undefined>;
 /** A command told its Home's folder uses it, before anything picks a Home or a
  * release. `team create` and `update --root` read theirs themselves. */
 export function selectExplicitRoot(command: string, commandRoot: unknown, actionRoot: unknown, env: Env = process.env) {
-  const root = command === 'service' ? commandRoot : ['team', 'update'].includes(command) ? undefined : actionRoot;
+  // `ri backup --root <dir> add ...` hands --root to `backup` itself.
+  const root = command === 'service' ? commandRoot : ['team', 'update'].includes(command) ? undefined : command === 'backup' ? actionRoot ?? commandRoot : actionRoot;
   if (typeof root === 'string' && root) env[APP_ROOT_ENV] = path.resolve(/* turbopackIgnore: true */ root);
 }
 

@@ -54,7 +54,7 @@ beforeAll(async () => {
               <output hidden aria-label="Launch selection">{JSON.stringify(launch)}</output>
             </DialogPrimitive.Content>
           </DialogPrimitive.Root> : <>
-            <ComposerProviderMenu open={open} onOpenChange={setOpen} currentProvider="codex" model={model} fallbackLabel={model === 'gpt-6.1-sol' ? '6.1 Sol' : '6 Astra'} effort={effort} serviceTier={speed} onSelectSpeed={setSpeed} onSelectEffort={setEffort} onSelectVariant={()=>{}} onSelectModel={setModel} onSwitchProvider={setSwitched} canChangeModel={!params.has('busy')} isEmpty={params.has('empty')} switching={params.has('switching')} selectionDisabled={params.has('busy')} />
+            <ComposerProviderMenu size={params.has('touch') ? 'touch' : 'compact'} open={open} onOpenChange={setOpen} currentProvider="codex" model={model} fallbackLabel={model === 'gpt-6.1-sol' ? '6.1 Sol' : '6 Astra'} effort={effort} serviceTier={speed} onSelectSpeed={setSpeed} onSelectEffort={setEffort} onSelectVariant={()=>{}} onSelectModel={(id,next)=>{setModel(id);if(next)setEffort(next);}} onSwitchProvider={params.has('no-switch') ? undefined : setSwitched} currentProviderOnly={params.has('no-switch')} canChangeModel={!params.has('busy') && !params.has('fixed')} canChangeEffort={!params.has('fixed')} running={params.has('busy')} isEmpty={params.has('empty')} switching={params.has('switching')} selectionDisabled={params.has('busy')} />
             <output hidden aria-label="Speed selection">{speed}</output>
             <output hidden aria-label="Selection">{model + ':' + effort}</output>
             <output hidden aria-label="Switched">{JSON.stringify(switched)}</output>
@@ -95,6 +95,9 @@ beforeAll(async () => {
           claude:[{id:'opus',label:'Opus',supportedEfforts:['low','medium','high','max']}],
           cursor:[{id:'disconnected-model',label:'Disconnected model'}],opencode:[],antigravity:[]
         }};
+        // This module loads once per mocked hook, so the fixture is shaped once.
+        if(!fixture.shaped) {
+        fixture.shaped = true;
         if(location.search.includes('all-enabled')) {
           fixture.models.codex.push({id:'gpt-6-sol',label:'6 Sol'},{id:'gpt-6-luna',label:'6 Luna'},{id:'gpt-5.6-sol',label:'5.6 Sol'},{id:'gpt-5.6-terra',label:'5.6 Terra'},{id:'gpt-5.6-luna',label:'5.6 Luna'});
           fixture.models.claude.push({id:'fable',label:'Fable'},{id:'sonnet',label:'Sonnet'},{id:'haiku',label:'Haiku'});
@@ -116,6 +119,7 @@ beforeAll(async () => {
           fixture.models.codex[1].serviceTiers = [{id:'default',name:'Standard',availability:'available'},{id:'priority',name:'Fast',availability:'unavailable',reason:'Disabled by provider'}];
           fixture.models.claude[0].serviceTiers = [{id:'default',name:'Standard',availability:'available'},{id:'fast',name:'Fast',availability:'unknown'}];
         }
+        }
         const extra = {codex:[{id:'gpt-6-luna',label:'6 Luna',supportedEfforts:['low','medium','high']},{id:'retired',label:'Retired model',availability:'unavailable'}],claude:[{id:'sonnet',label:'Sonnet',supportedEfforts:['low','medium','high']}],cursor:[],opencode:[],antigravity:[]};
         if(location.search.includes('all-providers')) {
           extra.cursor = Array.from({length:266},(_,i)=>({id:'cursor-model-'+i,label:'Cursor model '+i}));
@@ -134,7 +138,9 @@ beforeAll(async () => {
         export const useHarnesses = () => ({data:{harnesses:[]}});
         export const useAddCustomModel = () => ({});
         export const useRemoveCustomModel = () => ({});
-        export const useHarnessConnection = harness => ({connection:{connected:harness==='codex'||harness==='claude'||(location.search.includes('opencode')&&harness==='opencode')||(location.search.includes('all-providers')&&['cursor','antigravity'].includes(harness))}});
+        const connected = harness => harness==='codex'||harness==='claude'||(location.search.includes('opencode')&&harness==='opencode')||(location.search.includes('all-providers')&&['cursor','antigravity'].includes(harness));
+        export const useHarnessConnection = harness => ({connection:{connected:connected(harness)}});
+        export const useHarnessConnections = harnesses => harnesses.map(harness => ({harness,connection:{connected:connected(harness)}}));
         export const useRecheckHarnessConnection = () => ({isPending:false,mutate(){}});
         export const useDefaultSelection = () => ({harness:'codex',model:'gpt-6.1-sol',effort:'high'});
         export const useSetDefaultSelection = () => ({isPending:false,mutate(){}});
@@ -182,6 +188,18 @@ async function openPage(query = '', width = 1000, height = 800, touch = false) {
   return page;
 }
 
+/** The effort screen a model pick opens, named by the picked model. */
+function effortScreen(page: Page, model: string) {
+  return page.getByRole('group', { name: model, exact: true });
+}
+
+async function chooseEffort(page: Page, model: string, effort: string | RegExp) {
+  await effortScreen(page, model).getByRole('menuitemradio', { name: effort, exact: typeof effort === 'string' }).click();
+}
+
+const isFocused = (page: Page, name: string) =>
+  page.getByRole('combobox', { name }).evaluate((element) => element === document.activeElement);
+
 async function openMenu(page: Page) {
   await page
     .getByRole('button', { name: 'Model and settings: 6.1 Sol, High effort' })
@@ -203,10 +221,20 @@ it.skipIf(!enabled)(
         await page.getByRole('option', { name: 'Disconnected model' }).count(),
       ).toBe(0);
       const search = page.getByRole('combobox', { name: 'Search models' });
-      await search.fill('gpt-6-astra');
+      // A computer focuses search, so typing filters at once.
+      expect(await isFocused(page, 'Search models')).toBe(true);
+      await page.keyboard.type('gpt-6-astra');
       expect(await page.getByRole('option').count()).toBe(1);
       await search.press('ArrowDown');
       await search.press('Enter');
+      // The pick shows its effort levels, the chat's effort marked and focused.
+      const high = effortScreen(page, '6 Astra').getByRole('menuitemradio', { name: 'High', exact: true });
+      await expect.poll(() => high.evaluate(element => element === document.activeElement)).toBe(true);
+      expect(await high.getAttribute('aria-checked')).toBe('true');
+      expect(await page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6.1-sol:high');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Enter');
       await page.waitForFunction(
         () =>
           document.querySelector('output[aria-label="Selection"]')
@@ -229,7 +257,7 @@ it.skipIf(!enabled)(
     try {
       await openMenu(page);
       await page.getByRole('button', { name: 'Effort: High' }).click();
-      await page
+      await effortScreen(page, '6.1 Sol')
         .getByRole('menuitemradio', { name: 'Extra high', exact: false })
         .click();
       await page
@@ -284,6 +312,7 @@ it.skipIf(!enabled)(
       ).toBe(0);
       await more.click();
       await page.getByRole('option', { name: '6 Luna', exact: true }).click();
+      await chooseEffort(page, '6 Luna', 'High');
       await expect
         .poll(() => page.getByLabel('Selection', { exact: true }).textContent())
         .toBe('gpt-6-luna:high');
@@ -354,7 +383,7 @@ it.skipIf(!enabled)(
 );
 
 it.skipIf(!enabled)(
-  'switches an empty chat immediately and preserves destination settings',
+  'switches an empty chat after its effort without a confirmation, and preserves destination settings',
   async () => {
     const page = await openPage('?empty&speed');
     try {
@@ -364,10 +393,14 @@ it.skipIf(!enabled)(
       });
       await openMenu(page);
       await page.getByRole('option', { name: 'Opus, new chat' }).click();
-      await expect.poll(async () => JSON.parse((await page.getByLabel('Switched').textContent())!))
-        .toEqual({ harness: 'claude', model: 'opus', effort: 'max', serviceTier: 'fast' });
       expect(await page.getByText('Switch to Claude Code?').count()).toBe(0);
       expect(await page.getByRole('button', { name: 'Start new chat', exact: true }).count()).toBe(0);
+      // The destination's remembered effort is marked.
+      expect(await effortScreen(page, 'Opus').getByRole('menuitemradio', { name: 'Max', exact: true }).getAttribute('aria-checked')).toBe('true');
+      expect(await page.getByLabel('Switched').textContent()).toBe('null');
+      await chooseEffort(page, 'Opus', 'Max');
+      await expect.poll(async () => JSON.parse((await page.getByLabel('Switched').textContent())!))
+        .toEqual({ harness: 'claude', model: 'opus', effort: 'max', serviceTier: 'fast' });
       await page.getByRole('combobox').waitFor({ state: 'hidden' });
       expect(await page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6.1-sol:high');
     } finally {
@@ -384,9 +417,12 @@ it.skipIf(!enabled)(
       await openMenu(page);
       await page.getByRole('button', { name: /More Claude Code models/ }).click();
       await page.getByRole('option', { name: 'Sonnet, new chat' }).click();
-      await expect.poll(async () => JSON.parse((await page.getByLabel('Switched').textContent())!))
-        .toEqual({ harness: 'claude', model: 'sonnet', effort: 'medium' });
       expect(await page.getByRole('button', { name: 'Start new chat', exact: true }).count()).toBe(0);
+      await chooseEffort(page, 'Sonnet', 'Low');
+      await expect.poll(async () => JSON.parse((await page.getByLabel('Switched').textContent())!))
+        .toEqual({ harness: 'claude', model: 'sonnet', effort: 'low' });
+      // An effort chosen on the screen is remembered for that provider.
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ri.agent.effort.v1') ?? '{}').claude)).toBe('low');
       await page.getByRole('combobox').waitFor({ state: 'hidden' });
     } finally {
       await page.close();
@@ -458,6 +494,58 @@ it.skipIf(!enabled)(
 );
 
 it.skipIf(!enabled)(
+  'asks before a model or effort change that needs a new chat, and says why',
+  async () => {
+    const page = await openPage('?fixed');
+    try {
+      await openMenu(page);
+      // Effort from its row: this harness can only change it in a new chat.
+      await page.getByRole('button', { name: 'Effort: High' }).click();
+      await page.getByText('Start a new chat?', { exact: true }).waitFor();
+      await page.getByText("Codex can't change effort once a chat has started", { exact: false }).waitFor();
+      // The same effort would change nothing, so Start waits for another one.
+      expect(await page.getByRole('button', { name: 'Start new chat', exact: true }).isDisabled()).toBe(true);
+      await chooseEffort(page, 'Start a new chat?', 'Extra high');
+      // Choosing only marks it. Nothing starts until the button.
+      expect(await page.getByLabel('Switched').textContent()).toBe('null');
+      await page.getByRole('button', { name: 'Start new chat', exact: true }).click();
+      expect(JSON.parse((await page.getByLabel('Switched').textContent())!)).toEqual({ harness: 'codex', model: 'gpt-6.1-sol', effort: 'xhigh' });
+      // The current model asks the same way, and another model says models are the reason.
+      await page.getByRole('button', { name: /Model and settings:/ }).click();
+      await page.getByRole('option', { name: '6.1 Sol', exact: true }).click();
+      await page.getByText("Codex can't change effort once a chat has started", { exact: false }).waitFor();
+      await page.getByRole('button', { name: 'Back to models' }).click();
+      await page.getByRole('option', { name: '6 Astra', exact: true }).click();
+      await page.getByText("Codex can't switch models once a chat has started, so this starts a fresh chat with 6 Astra.", { exact: false }).waitFor();
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it.skipIf(!enabled)(
+  'replaces an empty chat without asking when a change needs a new chat',
+  async () => {
+    const page = await openPage('?fixed&empty');
+    try {
+      await openMenu(page);
+      await page.getByRole('button', { name: 'Effort: High' }).click();
+      expect(await page.getByRole('button', { name: 'Start new chat', exact: true }).count()).toBe(0);
+      await chooseEffort(page, '6.1 Sol', 'Extra high');
+      await expect.poll(() => page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6.1-sol:xhigh');
+      await page.getByRole('button', { name: /Model and settings:/ }).click();
+      await page.getByRole('option', { name: '6 Astra', exact: true }).click();
+      expect(await page.getByRole('button', { name: 'Start new chat', exact: true }).count()).toBe(0);
+      await chooseEffort(page, '6 Astra', 'Max');
+      await expect.poll(async () => JSON.parse((await page.getByLabel('Switched').textContent())!))
+        .toEqual({ harness: 'codex', model: 'gpt-6-astra', effort: 'max' });
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it.skipIf(!enabled)(
   'links to model visibility settings and resets search on reopen',
   async () => {
     const page = await openPage();
@@ -489,6 +577,7 @@ it.skipIf(!enabled)(
       ).toBe(true);
       await page.getByRole('option', { name: '6 Astra' }).click();
       await page.getByText('Start a new chat?', { exact: true }).waitFor();
+      await page.getByText('This chat is working, so the change starts a fresh chat with 6 Astra.', { exact: false }).waitFor();
       expect(await page.getByLabel('Selection', { exact: true }).textContent()).toBe(
         'gpt-6.1-sol:high',
       );
@@ -571,62 +660,134 @@ it.skipIf(!enabled)('saves native speed ids through the live composer menu', asy
   } finally { await page.close(); }
 });
 
-it.skipIf(!enabled)('opens effort and speed on hover, preserves values, and keeps pointer transit and click working', async () => {
-  const page = await openPage('?speed');
-  try {
-    await page.clock.install();
-    await openMenu(page);
-    const effort = page.getByRole('button', { name: 'Effort: High' });
-    await effort.hover();
-    await page.getByRole('menuitemradio', { name: /Extra high/ }).waitFor();
-    expect(await page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6.1-sol:high');
-    const choice = page.getByRole('menuitemradio', { name: /Extra high/ });
-    const target = await choice.boundingBox();
-    // Keep this synthetic crossing brief even on a busy runner, then exercise the close delay.
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
-    await page.mouse.move(target!.x + target!.width / 2, target!.y + target!.height / 2, { steps: 12 });
-    await page.clock.runFor(300);
-    expect(await choice.isVisible()).toBe(true);
-    await page.clock.resume();
-    const speed = page.getByRole('button', { name: 'Speed: Normal' });
-    await speed.hover();
-    await page.getByRole('menuitemradio', { name: 'Fast', exact: true }).waitFor();
-    await expect.poll(() => page.getByRole('menu').count()).toBe(1);
-    expect(await page.getByRole('menuitemradio', { name: /Extra high/ }).count()).toBe(0);
-    expect(await page.getByLabel('Speed selection', { exact: true }).textContent()).toBe('default');
-    await speed.click();
-    expect(await page.getByRole('menuitemradio', { name: 'Fast', exact: true }).isVisible()).toBe(true);
-    await page.getByRole('menuitemradio', { name: 'Fast', exact: true }).click();
-    await expect.poll(() => page.getByLabel('Speed selection', { exact: true }).textContent()).toBe('priority');
-  } finally { await page.close(); }
-});
-
-it.skipIf(!enabled)('closes a hover menu after leaving and never reopens it after the parent closes', async () => {
+it.skipIf(!enabled)('opens effort and speed as screens in the menu, and Back returns to the list unchanged', async () => {
   const page = await openPage('?speed');
   try {
     await openMenu(page);
+    await page.getByRole('combobox', { name: 'Search models' }).fill('6');
+    // Hovering a row no longer opens anything. A click opens its screen in place of the list.
     await page.getByRole('button', { name: 'Effort: High' }).hover();
-    await page.getByRole('menu').waitFor();
-    await page.mouse.move(900, 700);
-    await page.getByRole('menu').waitFor({ state: 'hidden' });
-    expect(await page.getByRole('combobox').isVisible()).toBe(true);
-    await page.getByRole('button', { name: 'Speed: Normal' }).hover();
-    await page.getByRole('button', { name: /Model and settings:/ }).click();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(250);
     expect(await page.getByRole('menu').count()).toBe(0);
-    expect(await page.getByRole('combobox').count()).toBe(0);
+    await page.getByRole('button', { name: 'Effort: High' }).click();
+    const screen = effortScreen(page, '6.1 Sol');
+    expect(await screen.getByRole('menuitemradio').allTextContents()).toEqual([
+      'LowLight thinking, fast', 'MediumBalanced default', 'HighMore thinking budget', 'Extra highHeavy thinking budget',
+    ]);
+    expect(await page.getByRole('combobox', { name: 'Search models' }).isVisible()).toBe(false);
+    await screen.getByRole('button', { name: 'Back to models' }).click();
+    // The list comes back as it was, search included, with nothing changed.
+    expect(await page.getByRole('combobox', { name: 'Search models' }).inputValue()).toBe('6');
+    expect(await page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6.1-sol:high');
+    await page.getByRole('button', { name: 'Speed: Normal' }).click();
+    await effortScreen(page, '6.1 Sol').getByRole('menuitemradio', { name: 'Fast', exact: true }).click();
+    await expect.poll(() => page.getByLabel('Speed selection', { exact: true }).textContent()).toBe('priority');
+    await page.getByRole('combobox').waitFor({ state: 'hidden' });
   } finally { await page.close(); }
 });
 
-it.skipIf(!enabled)('opens option menus with ArrowRight and restores keyboard focus on Escape', async () => {
+it.skipIf(!enabled)('goes Back from a wrong model pick without changing the chat, with the button or Escape', async () => {
+  const page = await openPage('?speed');
+  try {
+    await openMenu(page);
+    await page.getByRole('option', { name: '6 Astra', exact: true }).click();
+    await effortScreen(page, '6 Astra').waitFor();
+    await page.getByRole('button', { name: 'Back to models' }).click();
+    await page.getByRole('option', { name: '6 Astra', exact: true }).waitFor();
+    expect(await page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6.1-sol:high');
+    // Back leaves a computer's focus in search, ready to type another name.
+    await expect.poll(() => isFocused(page, 'Search models')).toBe(true);
+    await page.getByRole('option', { name: '6 Astra', exact: true }).click();
+    await effortScreen(page, '6 Astra').waitFor();
+    // Escape is one step back too, and a second Escape closes the menu.
+    await page.keyboard.press('Escape');
+    await page.getByRole('option', { name: '6 Astra', exact: true }).waitFor();
+    expect(await page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6.1-sol:high');
+    await page.keyboard.press('Escape');
+    await page.getByRole('combobox').waitFor({ state: 'hidden' });
+    expect(await page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6.1-sol:high');
+  } finally { await page.close(); }
+});
+
+it.skipIf(!enabled)('applies a pick with its marked effort when the menu closes from outside', async () => {
+  const page = await openPage('?speed');
+  try {
+    await openMenu(page);
+    await page.getByRole('option', { name: '6 Astra', exact: true }).click();
+    await effortScreen(page, '6 Astra').waitFor();
+    await page.mouse.click(900, 700);
+    await page.getByRole('combobox').waitFor({ state: 'hidden' });
+    await expect.poll(() => page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6-astra:high');
+    // A new chat never starts from a tap outside.
+    await page.getByRole('button', { name: /Model and settings: 6 Astra/ }).click();
+    await page.getByRole('option', { name: 'Opus, new chat' }).click();
+    await page.getByText('Switch to Claude Code?').waitFor();
+    await page.mouse.click(900, 700);
+    await page.getByRole('combobox').waitFor({ state: 'hidden' });
+    expect(await page.getByLabel('Switched').textContent()).toBe('null');
+  } finally { await page.close(); }
+});
+
+it.skipIf(!enabled)('applies a new model with the effort chosen for it, and the current model opens its own effort levels', async () => {
+  const page = await openPage();
+  try {
+    await openMenu(page);
+    await page.getByRole('option', { name: '6 Astra', exact: true }).click();
+    await chooseEffort(page, '6 Astra', 'Max');
+    await expect.poll(() => page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6-astra:max');
+    await page.getByRole('combobox').waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: /Model and settings: 6 Astra/ }).click();
+    await page.getByRole('option', { name: '6 Astra', exact: true }).click();
+    await chooseEffort(page, '6 Astra', 'Medium');
+    await expect.poll(() => page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6-astra:medium');
+  } finally { await page.close(); }
+});
+
+it.skipIf(!enabled)('narrows the list to one provider from the icons below search, and resets on reopen', async () => {
+  const page = await openPage('?all-enabled');
+  try {
+    await openMenu(page);
+    const filter = page.getByRole('group', { name: 'Show models from' });
+    expect(await filter.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label') ?? button.textContent))).toEqual(['All', 'Codex', 'Claude Code']);
+    await filter.getByRole('button', { name: 'Claude Code', exact: true }).click();
+    // One provider shows all of its visible models, not only the recent ones.
+    expect(await page.getByRole('option').allTextContents()).toEqual([
+      expect.stringContaining('Opus'), expect.stringContaining('Fable'),
+      expect.stringContaining('Sonnet'), expect.stringContaining('Haiku'),
+    ]);
+    await page.getByRole('combobox', { name: 'Search models' }).fill('haiku');
+    expect(await page.getByRole('option').allTextContents()).toEqual([expect.stringContaining('Haiku')]);
+    await page.getByRole('combobox', { name: 'Search models' }).fill('');
+    await filter.getByRole('button', { name: 'All', exact: true }).click();
+    expect(await page.getByRole('option').count()).toBe(4);
+    await filter.getByRole('button', { name: 'Codex', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await openMenu(page);
+    expect(await page.getByRole('group', { name: 'Show models from' }).getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    expect(await page.getByRole('option').count()).toBe(4);
+  } finally { await page.close(); }
+});
+
+it.skipIf(!enabled)('shows no provider filter when the menu lists one provider', async () => {
+  const page = await openPage('?no-switch');
+  try {
+    await openMenu(page);
+    expect(await page.getByRole('option').allTextContents()).toEqual([
+      expect.stringContaining('6.1 Sol'), expect.stringContaining('6 Astra'),
+    ]);
+    expect(await page.getByRole('group', { name: 'Show models from' }).count()).toBe(0);
+  } finally { await page.close(); }
+});
+
+it.skipIf(!enabled)('opens setting screens with ArrowRight and returns focus to their row with ArrowLeft or Escape', async () => {
   const page = await openPage('?speed');
   try {
     await openMenu(page);
     const effort = page.getByRole('button', { name: 'Effort: High' });
     await effort.focus();
     await page.keyboard.press('ArrowRight');
-    await page.getByRole('menu').waitFor();
-    await expect.poll(() => page.getByRole('menuitemradio').first().evaluate(element => element === document.activeElement)).toBe(true);
+    const high = page.getByRole('menuitemradio', { name: 'High', exact: true });
+    await expect.poll(() => high.evaluate(element => element === document.activeElement)).toBe(true);
     await page.keyboard.press('ArrowLeft');
     await page.getByRole('menu').waitFor({ state: 'hidden' });
     expect(await effort.evaluate(element => element === document.activeElement)).toBe(true);
@@ -635,10 +796,10 @@ it.skipIf(!enabled)('opens option menus with ArrowRight and restores keyboard fo
     await page.keyboard.press('Escape');
     await page.getByRole('menu').waitFor({ state: 'hidden' });
     expect(await effort.evaluate(element => element === document.activeElement)).toBe(true);
+    expect(await page.getByRole('combobox').isVisible()).toBe(true);
     const speed = page.getByRole('button', { name: 'Speed: Normal' });
     await speed.focus();
-    await page.keyboard.press('ArrowRight');
-    await page.getByRole('menuitemradio', { name: 'Normal', exact: true }).waitFor();
+    await page.keyboard.press('Enter');
     await expect.poll(() => page.getByRole('menuitemradio', { name: 'Normal', exact: true }).evaluate(element => element === document.activeElement)).toBe(true);
     await page.keyboard.press('ArrowDown');
     await expect.poll(() => page.getByRole('menuitemradio', { name: 'Fast', exact: true }).evaluate(element => element === document.activeElement)).toBe(true);
@@ -647,10 +808,16 @@ it.skipIf(!enabled)('opens option menus with ArrowRight and restores keyboard fo
   } finally { await page.close(); }
 });
 
-it.skipIf(!enabled)('uses tap on phones and does not open an option menu from hovering', async () => {
-  const page = await openPage('?speed', 390, 800, true);
+it.skipIf(!enabled)('uses tap on phones, keeps the keyboard down and shows the effort on the button', async () => {
+  const page = await openPage('?speed&touch&bottom', 390, 800, true);
   try {
-    await page.getByRole('button', { name: /Model and settings:/ }).tap();
+    const chip = page.getByRole('button', { name: /Model and settings:/ });
+    // A phone's button keeps the short effort word, so the chat's effort shows without opening the menu.
+    expect(await chip.textContent()).toBe('6.1 Solhigh');
+    await chip.tap();
+    // Opening keeps the on-screen keyboard down until search is tapped.
+    await page.getByRole('combobox', { name: 'Search models' }).waitFor();
+    expect(await isFocused(page, 'Search models')).toBe(false);
     const effort = page.getByRole('button', { name: 'Effort: High' });
     await effort.hover();
     await page.waitForTimeout(250);
@@ -658,6 +825,18 @@ it.skipIf(!enabled)('uses tap on phones and does not open an option menu from ho
     await effort.tap();
     await page.getByRole('menuitemradio', { name: /Extra high/ }).tap();
     await expect.poll(() => page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6.1-sol:xhigh');
+    await expect.poll(() => chip.textContent()).toBe('6.1 Solxhigh');
+    // A pick shows its effort levels just above the button, where a thumb reaches.
+    await chip.tap();
+    await page.getByRole('option', { name: '6 Astra', exact: true }).tap();
+    const button = await chip.boundingBox();
+    await expect.poll(async () => {
+      const screen = await effortScreen(page, '6 Astra').boundingBox();
+      const gap = button!.y - (screen!.y + screen!.height);
+      return gap >= 0 && gap < 24;
+    }).toBe(true);
+    await page.getByRole('menuitemradio', { name: /^Max/ }).tap();
+    await expect.poll(() => page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6-astra:max');
   } finally { await page.close(); }
 });
 
@@ -730,7 +909,7 @@ it.skipIf(!enabled)('keeps a large expanded provider searchable and signals its 
   } finally { await page.close(); }
 });
 
-it.skipIf(!enabled)('fits above a bottom composer and opens its option menus within the viewport', async () => {
+it.skipIf(!enabled)('fits above a bottom composer and opens its setting screens within the viewport', async () => {
   const page = await openPage('?all-providers&speed&bottom');
   try {
     await openMenu(page);
@@ -741,12 +920,16 @@ it.skipIf(!enabled)('fits above a bottom composer and opens its option menus wit
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(800);
     await page.getByRole('button', { name: /More Antigravity models/ }).waitFor();
     expect(await page.getByRole('button', { name: 'More models below', exact: true }).count()).toBe(0);
-    await page.getByRole('button', { name: 'Speed: Normal' }).hover();
+    await page.getByRole('button', { name: 'Speed: Normal' }).click();
     await page.getByRole('menuitemradio', { name: 'Fast', exact: true }).waitFor();
-    await page.getByRole('menu').evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => {}))));
     const speed = await page.getByRole('menu').boundingBox();
     expect(speed!.y).toBeGreaterThanOrEqual(0);
     expect(speed!.y + speed!.height).toBeLessThanOrEqual(800);
+    // A screen fits its choices and stays on the button, in thumb reach on a phone.
+    await expect.poll(async () => {
+      const screen = await panel.boundingBox();
+      return screen!.height < bounds!.height && Math.abs(screen!.y + screen!.height - (bounds!.y + bounds!.height)) < 1;
+    }).toBe(true);
   } finally { await page.close(); }
 });
 
@@ -780,6 +963,9 @@ it.skipIf(!enabled)('edits an OpenCode schedule effort like any provider, and ke
     // A model without Medium and with no default lands on the nearest level it offers.
     await chip.click();
     await page.getByRole('option', { name: /Claude Opus 5.5/ }).first().click();
+    const opus = effortScreen(page, 'Claude Opus 5.5');
+    expect(await opus.getByRole('menuitemradio', { name: /^Low/ }).getAttribute('aria-checked')).toBe('true');
+    await page.keyboard.press('Enter');
     await expect.poll(selection).toMatchObject({ model: 'anthropic/claude-opus-5-5', effort: 'low' });
     // Its own variant, one that isn't an effort level, keeps its row.
     await page.getByRole('button', { name: /Model and settings: Claude Opus 5.5/ }).click();
@@ -798,9 +984,16 @@ it.skipIf(!enabled)('carries the selected speed in the launcher and disables una
     await page.getByRole('button', { name: 'Speed: Ultrafast' }).waitFor();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
+    // A model without the chosen speed says so on its effort screen.
+    await openMenu(page);
+    await page.getByRole('option', { name: '6 Astra', exact: true }).click();
+    await page.getByText("6 Astra doesn't offer Ultrafast speed, so it runs at Normal.").waitFor();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
     await page.goto(`${address}/?speed`);
     await openMenu(page);
     await page.getByRole('option', { name: '6 Astra', exact: true }).click();
+    await chooseEffort(page, '6 Astra', 'High');
     await page.getByRole('button', { name: /Model and settings: 6 Astra/ }).click();
     await page.getByRole('button', { name: 'Speed: Normal' }).click();
     expect(await page.getByRole('menuitemradio', { name: /Fast/ }).getAttribute('aria-disabled')).toBe('true');
@@ -814,6 +1007,8 @@ it.skipIf(!enabled)(
     const page = await openPage('', 360);
     try {
       await openMenu(page);
+      // Focus follows the input device, not the width: a narrow window on a computer still types into search.
+      expect(await isFocused(page, 'Search models')).toBe(true);
       await page.getByRole('button', { name: 'Effort: High' }).click();
       await expect
         .poll(async () => {
@@ -822,8 +1017,9 @@ it.skipIf(!enabled)(
         })
         .toBe(true);
       await page.keyboard.press('Escape');
+      await page.getByRole('menu').waitFor({ state: 'hidden' });
+      expect(await page.getByRole('combobox').isVisible()).toBe(true);
       if (process.env.RI_MODEL_MENU_SCREENSHOTS) {
-        await page.getByRole('menu').waitFor({ state: 'hidden' });
         await fs.mkdir(process.env.RI_MODEL_MENU_SCREENSHOTS, {
           recursive: true,
         });
@@ -858,6 +1054,7 @@ it.skipIf(!enabled)(
     const page = await openPage('?launcher');
     try {
       await openMenu(page);
+      expect(await isFocused(page, 'Search models')).toBe(true);
       await page.getByRole('button', { name: 'Effort: High' }).click();
       await page
         .getByRole('menuitemradio', { name: 'Extra high', exact: false })
@@ -873,6 +1070,8 @@ it.skipIf(!enabled)(
         })
         .click();
       await page.getByRole('option', { name: 'Opus', exact: true }).click();
+      // The remembered Claude effort is marked, and choosing it applies the pick.
+      await chooseEffort(page, 'Opus', 'Max');
       expect(
         JSON.parse((await page.getByLabel('Launch selection').textContent())!),
       ).toEqual({
@@ -909,6 +1108,7 @@ it.skipIf(!enabled)('Team members can select enabled models and speeds without c
     expect(await page.evaluate('window.__modelMenuFixture.saved')).toEqual([]);
     await page.getByRole('combobox', { name: 'Search models' }).fill('6 Astra');
     await page.getByRole('option', { name: /6 Astra/ }).click();
+    await chooseEffort(page, '6 Astra', 'High');
     expect(await page.locator('output[aria-label="Selection"]').textContent()).toBe('gpt-6-astra:high');
     expect(await page.evaluate('window.__modelMenuFixture.saved')).toEqual([]);
   } finally { await page.close(); }
@@ -938,6 +1138,8 @@ it.skipIf(!enabled)('collapses a fully enabled catalog to Astra, 6.1, Opus and F
     await page.getByRole('combobox', { name: 'Search models' }).fill('gpt-5.6-sol');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
+    await effortScreen(page, '5.6 Sol').waitFor();
+    await page.keyboard.press('Enter');
     await expect.poll(() => page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-5.6-sol:high');
     expect(await page.evaluate('window.__modelMenuFixture.saved')).toEqual([]);
   } finally { await page.close(); }
@@ -951,6 +1153,7 @@ it.skipIf(!enabled)('keeps a cold-start menu compact and lets an enabled model b
     expect(await page.getByRole('option', { name: '6 Astra', exact: true }).count()).toBe(0);
     await page.getByRole('button', { name: /More Codex models/ }).click();
     await page.getByRole('option', { name: '6 Astra', exact: true }).click();
+    await chooseEffort(page, '6 Astra', 'High');
     await expect.poll(() => page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6-astra:high');
     expect(await page.evaluate('window.__modelMenuFixture.saved')).toEqual([]);
   } finally { await page.close(); }
@@ -964,6 +1167,7 @@ it.skipIf(!enabled)('keeps remaining enabled models reachable for a member who c
     expect(await page.getByRole('button', { name: /Manage models/ }).count()).toBe(0);
     await page.getByRole('button', { name: /More Codex models/ }).click();
     await page.getByRole('option', { name: '6 Luna', exact: true }).click();
+    await chooseEffort(page, '6 Luna', 'High');
     await expect.poll(() => page.getByLabel('Selection', { exact: true }).textContent()).toBe('gpt-6-luna:high');
     expect(await page.evaluate('window.__modelMenuFixture.saved')).toEqual([]);
   } finally { await page.close(); }

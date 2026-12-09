@@ -4,7 +4,7 @@ import { StatusBadge } from '@/components/system/status-badge';
 import { Button } from '@/components/system/button';
 import type { WorkspaceRecord } from '@/db/types';
 import { useArchiveExecution } from '@/hooks/use-archive-execution';
-import { useExecutionActions, useHelpWithError, useSessionPr, type ActionState, type BaseInfo, type OpenablePr } from '@/hooks/use-execution-actions';
+import { useExecutionActions, useHelpWithError, useSessionPr, type ActionState, type BaseInfo, type OpenablePr, type PrOpenSignal } from '@/hooks/use-execution-actions';
 import { apiErrorBody, apiErrorStatus, apiErrorText } from '@/lib/api/client';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
 import type { PrChecks, PrReviewDecision } from '@/lib/github/pr-status-types';
@@ -17,6 +17,7 @@ import { CommitButton } from './commit-button';
 import { MergeButton } from './merge-button';
 import { narrativePr } from './narrative-pr';
 import { OpenPrButton } from './open-pr-button';
+import { checksSummary } from './pr-checks';
 import { Tip } from '@/components/ui/tip';
 
 interface ExecutionActionBarProps {
@@ -275,24 +276,51 @@ interface PrChipProps {
 function PrChip({ sessionId, prNumber, prUrl, closed }: PrChipProps) {
   return (
     <span className="inline-flex items-center gap-1.5 min-w-0">
-      <PrRef pr={{ number: prNumber, url: prUrl, closed: !!closed }} />
-      {!closed && <PrBadges sessionId={sessionId} />}
+      <PrRef sessionId={sessionId} pr={{ number: prNumber, url: prUrl, closed: !!closed }} />
+      {!closed && <PrReviewBadge sessionId={sessionId} />}
     </span>
   );
 }
 
+function CheckStatusIcon({ checks }: { checks: PrChecks }) {
+  switch (checks.state) {
+    case 'passing':
+      return <CheckCircle2 size={12} data-pr-checks="passing" aria-hidden />;
+    case 'failing':
+      return <XCircle size={12} data-pr-checks="failing" aria-hidden />;
+    case 'pending':
+      return <Clock size={12} data-pr-checks="pending" aria-hidden />;
+  }
+}
+
 /**
- * The PR as a reference, not a button: a squared, outlined `#402 ↗` that
- * opens it on GitHub. Readable at a glance, but with no fill, so the git
- * chip's one action stays the only thing that reads as work to do.
+ * The PR as a reference, not a button: `#402 ↗` that opens it on GitHub,
+ * leading with the CI check icon when the open PR has checks so clicking a
+ * failing check jumps straight to GitHub.
  */
-function PrRef({ pr }: { pr: OpenablePr }) {
+function PrRef({ sessionId, pr }: { sessionId: string; pr: OpenablePr }) {
+  const { data } = useSessionPr(sessionId);
+  const livePr = data?.pr;
+  const checks = !pr.closed && livePr?.state === 'OPEN' ? livePr.checks : null;
+  const summary = checks ? checksSummary(checks) : null;
+  const tipLabel = pr.closed
+    ? `Closed PR #${pr.number}. Open on GitHub`
+    : summary
+      ? `${summary}. Open PR #${pr.number} on GitHub`
+      : `Open PR #${pr.number} on GitHub`;
+  const ariaLabel = pr.closed
+    ? `Closed pull request #${pr.number} on GitHub`
+    : summary
+      ? `Pull request #${pr.number}, ${summary}, on GitHub`
+      : `Pull request #${pr.number} on GitHub`;
+
   return (
-    <Tip label={pr.closed ? `Closed PR #${pr.number}. Open on GitHub` : `Open PR #${pr.number} on GitHub`}>
+    <Tip label={tipLabel}>
       <Button asChild variant="secondary" size="sm" tone={pr.closed ? "danger" : "neutral"}><a href={pr.url}
         target="_blank"
         rel="noreferrer"
-        aria-label={`${pr.closed ? 'Closed pull request' : 'Pull request'} #${pr.number} on GitHub`}>
+        aria-label={ariaLabel}>
+        {checks && <CheckStatusIcon checks={checks} />}
         #{pr.number}
         <ArrowUpRight size={12} className="opacity-60" />
       </a></Button>
@@ -300,56 +328,15 @@ function PrRef({ pr }: { pr: OpenablePr }) {
   );
 }
 
-/** CI + review badges for an open PR, folded away when the header runs out of room. */
-function PrBadges({ sessionId }: { sessionId: string }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 empty:hidden @max-[1120px]/exec:hidden">
-      <PrStatusBadges sessionId={sessionId} />
-    </span>
-  );
-}
-
-/**
- * CI + review badges shown next to an open PR. Reads the same cached
- * PR query the state machine uses (React Query dedupes the key), so it adds
- * no fetch. Renders nothing until the PR resolves to OPEN with real signal.
- */
-function PrStatusBadges({ sessionId }: { sessionId: string }) {
+/** Review badge for an open PR when the chip's own label doesn't already state it. */
+function PrReviewBadge({ sessionId }: { sessionId: string }) {
   const { data } = useSessionPr(sessionId);
   const pr = data?.pr;
-  if (!pr || pr.state !== 'OPEN') return null;
+  if (!pr || pr.state !== 'OPEN' || !pr.reviewDecision) return null;
   return (
-    <>
-      {pr.checks && <ChecksBadge checks={pr.checks} />}
-      {pr.reviewDecision && <ReviewBadge decision={pr.reviewDecision} />}
-    </>
-  );
-}
-
-function ChecksBadge({ checks }: { checks: PrChecks }) {
-  const cfg = {
-    passing: {
-      icon: <CheckCircle2 size={12} />,
-      cls: 'text-emerald-600 dark:text-emerald-400',
-      label: `CI: ${checks.passed}/${checks.total} checks passed`,
-    },
-    failing: {
-      icon: <XCircle size={12} />,
-      cls: 'text-rose-600 dark:text-rose-400',
-      label: `CI: ${checks.failed} of ${checks.total} checks failing`,
-    },
-    pending: {
-      icon: <Clock size={12} />,
-      cls: 'text-amber-600 dark:text-amber-400',
-      label: `CI: ${checks.pending} of ${checks.total} checks running`,
-    },
-  }[checks.state];
-  return (
-    <Tip label={cfg.label}>
-      <span className={`inline-flex items-center ${cfg.cls}`} aria-label={cfg.label}>
-        {cfg.icon}
-      </span>
-    </Tip>
+    <span className="inline-flex items-center empty:hidden @max-[1120px]/exec:hidden">
+      <ReviewBadge decision={pr.reviewDecision} />
+    </span>
   );
 }
 
@@ -365,7 +352,7 @@ function ReviewBadge({ decision }: { decision: PrReviewDecision }) {
     },
     review_required: {
       tone: 'neutral' as const,
-      label: 'Review required',
+      label: 'Needs review',
     },
   }[decision];
   return (
@@ -393,106 +380,108 @@ interface NarrativeProps {
 }
 
 /**
- * Per-state theme. Determines the chip's border + background tint so
- * the user can recognize "where am I in git" without reading the text.
- * Order roughly matches a happy-path progression — dirty → ahead →
- * PR-in-flight → mergeable → merged.
+ * Per-state theme: the status text's color, so the user can recognize
+ * "where am I in git" without reading it. The strip itself is the same
+ * hairline box in every state (`execution-action-bar.css`).
  */
 type ChipTheme = {
-  /** Chip wrapper classes (border + bg). */
-  chip: string;
-  /** Status text color (the "Ready to merge", "unpushed", etc. middle). */
+  /** Status text color (the "Approved", "unpushed", etc. middle). */
   text: string;
 };
 
-const THEME_BY_STATE: Record<ActionState['kind'], ChipTheme | null> = {
+const NEUTRAL_THEME: ChipTheme = { text: 'text-muted-foreground' };
+const ROSE_THEME: ChipTheme = { text: 'text-rose-700 dark:text-rose-300' };
+const AMBER_THEME: ChipTheme = { text: 'text-amber-700 dark:text-amber-300' };
+const ORANGE_THEME: ChipTheme = { text: 'text-orange-700 dark:text-orange-300' };
+const BLUE_THEME: ChipTheme = { text: 'text-blue-700 dark:text-blue-300' };
+const EMERALD_THEME: ChipTheme = { text: 'text-emerald-700 dark:text-emerald-300' };
+
+const PR_SIGNAL_UI: Record<PrOpenSignal, { label: string; theme: ChipTheme; canMerge: boolean }> = {
+  draft: {
+    label: 'Draft',
+    theme: NEUTRAL_THEME,
+    canMerge: false,
+  },
+  changesRequested: {
+    label: 'Changes requested',
+    theme: AMBER_THEME,
+    canMerge: true,
+  },
+  needsReview: {
+    label: 'Needs review',
+    theme: NEUTRAL_THEME,
+    canMerge: true,
+  },
+  approved: {
+    label: 'Approved',
+    theme: EMERALD_THEME,
+    canMerge: true,
+  },
+  open: {
+    label: 'Open',
+    theme: NEUTRAL_THEME,
+    canMerge: true,
+  },
+};
+
+/** What GitHub reports for an open, in-sync PR, in the chip's words (the phone's git pill says the same). */
+export function prSignalLabel(signal: PrOpenSignal): string {
+  return PR_SIGNAL_UI[signal].label;
+}
+
+const THEME_BY_STATE: Record<Exclude<ActionState['kind'], 'prOpenInSync'>, ChipTheme | null> = {
   noWorktree: null,
   cleanNoBranch: null,
   archived: null,
   // The bar short-circuits before reaching this map while it moves (the
   // move's progress replaces it), but exhaustiveness still needs the entry.
   moving: null,
-  setupFailed: {
-    chip: 'border-rose-500/40 bg-rose-500/10',
-    text: 'text-rose-700 dark:text-rose-300',
-  },
-  dirty: {
-    chip: 'border-amber-500/40 bg-amber-500/10',
-    text: 'text-amber-700 dark:text-amber-300',
-  },
-  behindBase: {
-    chip: 'border-orange-500/40 bg-orange-500/10',
-    text: 'text-orange-700 dark:text-orange-300',
-  },
-  behindRemote: {
-    chip: 'border-orange-500/40 bg-orange-500/10',
-    text: 'text-orange-700 dark:text-orange-300',
-  },
-  aheadNoPr: {
-    chip: 'border-blue-500/40 bg-blue-500/10',
-    text: 'text-blue-700 dark:text-blue-300',
-  },
-  branchNoPr: {
-    chip: 'border-blue-500/40 bg-blue-500/10',
-    text: 'text-blue-700 dark:text-blue-300',
-  },
-  prOpenInSync: {
-    chip: 'border-emerald-500/40 bg-emerald-500/10',
-    text: 'text-emerald-700 dark:text-emerald-300',
-  },
-  prMergeable: {
-    chip: 'border-emerald-500/40 bg-emerald-500/10',
-    text: 'text-emerald-700 dark:text-emerald-300',
-  },
-  prOpenAhead: {
-    chip: 'border-amber-500/40 bg-amber-500/10',
-    text: 'text-amber-700 dark:text-amber-300',
-  },
-  prOpenBehindBase: {
-    chip: 'border-orange-500/40 bg-orange-500/10',
-    text: 'text-orange-700 dark:text-orange-300',
-  },
-  prConflictingWithBase: {
-    chip: 'border-rose-500/40 bg-rose-500/10',
-    text: 'text-rose-700 dark:text-rose-300',
-  },
-  localDiverged: {
-    chip: 'border-rose-500/40 bg-rose-500/10',
-    text: 'text-rose-700 dark:text-rose-300',
-  },
-  prMerged: {
-    chip: 'border-border bg-muted/40',
-    text: 'text-muted-foreground',
-  },
-  prClosed: {
-    chip: 'border-rose-500/40 bg-rose-500/10',
-    text: 'text-rose-700 dark:text-rose-300',
-  },
+  setupFailed: ROSE_THEME,
+  dirty: AMBER_THEME,
+  behindBase: ORANGE_THEME,
+  behindRemote: ORANGE_THEME,
+  aheadNoPr: BLUE_THEME,
+  branchNoPr: BLUE_THEME,
+  prOpenAhead: AMBER_THEME,
+  prOpenBehindBase: ORANGE_THEME,
+  prConflictingWithBase: ROSE_THEME,
+  localDiverged: ROSE_THEME,
+  prMerged: NEUTRAL_THEME,
+  prClosed: ROSE_THEME,
 };
+
+function chipTheme(state: ActionState): ChipTheme | null {
+  if (state.kind === 'prOpenInSync') return PR_SIGNAL_UI[state.signal].theme;
+  return THEME_BY_STATE[state.kind];
+}
 
 /**
  * Sentence-form expression of the git action state. The PR it concerns sits
  * outside on the left as a plain reference, the chip holds the status with
- * the one next action floated right (via `justify-between`), and the chip is
- * tinted by state so the user can recognize the situation at a glance.
+ * the one next action floated right (via `justify-between`), and the status
+ * text is colored by state so the user can recognize the situation at a glance.
  */
 function Narrative({ state, base, openablePr, fit, sessionId, push, pullBase, pullUpstream, retrySetup, archive, resolveConflicts }: NarrativeProps) {
-  const theme = THEME_BY_STATE[state.kind];
+  const theme = chipTheme(state);
   if (!theme) return null;
   const pr = narrativePr(state, openablePr);
+  // In `prOpenInSync`, the chip's own label states the review/lifecycle status.
+  const reviewBadge = pr && !pr.closed && state.kind !== 'prOpenInSync'
+    ? <PrReviewBadge sessionId={sessionId} />
+    : null;
 
   return (
     <div className={`inline-flex ${fit ? 'w-auto' : 'w-full'} max-w-full min-w-0 items-center gap-2`}>
-      {pr && <PrRef pr={pr} />}
+      {pr && <PrRef sessionId={sessionId} pr={pr} />}
       <div
         data-slot="status-strip"
-        className={`inline-flex ${fit ? '' : 'flex-1'} min-w-0 items-center justify-between gap-3 rounded-lg border pl-1 pr-1 py-1 text-[11px] overflow-hidden ${theme.chip}`}
+        className={`inline-flex ${fit ? '' : 'flex-1'} min-w-0 items-center justify-between gap-3 rounded-lg border pl-1 pr-1 py-1 text-[11px] overflow-hidden`}
       >
         <NarrativeBody
           state={state}
           base={base}
           hasPr={pr != null}
-          badges={pr && !pr.closed ? <PrBadges sessionId={sessionId} /> : null}
+          badges={reviewBadge}
           theme={theme}
           sessionId={sessionId}
           push={push}
@@ -639,24 +628,27 @@ function NarrativeBody({ state, base, hasPr, badges, theme, sessionId, push, pul
         </>
       );
 
-    case 'prOpenInSync':
-    case 'prMergeable':
+    case 'prOpenInSync': {
+      const ui = PR_SIGNAL_UI[state.signal];
       return (
         <>
-          <NarrativeLeft>
+          <NarrativeLeft className={ui.canMerge ? undefined : 'pr-1'}>
             {badges}
-            <NarrativeText themed={theme.text}>Ready to merge</NarrativeText>
+            <NarrativeText themed={theme.text}>{ui.label}</NarrativeText>
             {behindNote}
           </NarrativeLeft>
-          <MergeButton
-            sessionId={sessionId}
-            prNumber={state.prNumber}
-            prUrl={state.prUrl}
-            enabled={true}
-            variant="secondary"
-          />
+          {ui.canMerge && (
+            <MergeButton
+              sessionId={sessionId}
+              prNumber={state.prNumber}
+              prUrl={state.prUrl}
+              enabled={true}
+              variant="secondary"
+            />
+          )}
         </>
       );
+    }
 
     case 'prOpenAhead':
       return (
@@ -769,7 +761,7 @@ function NarrativeBody({ state, base, hasPr, badges, theme, sessionId, push, pul
 
     case 'prClosed':
       return (
-        <NarrativeLeft>
+        <NarrativeLeft className="pr-1">
           <NarrativeText themed={theme.text}>Closed</NarrativeText>
         </NarrativeLeft>
       );
@@ -798,9 +790,9 @@ function BehindBaseNote({ base }: { base: BaseInfo | null }) {
   );
 }
 
-function NarrativeLeft({ children }: { children: React.ReactNode }) {
+function NarrativeLeft({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className="inline-flex items-center gap-2 min-w-0 overflow-hidden pl-1">
+    <div className={`inline-flex items-center gap-2 min-w-0 overflow-hidden pl-1${className ? ` ${className}` : ''}`}>
       {children}
     </div>
   );

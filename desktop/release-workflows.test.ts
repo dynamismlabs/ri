@@ -223,3 +223,56 @@ describe('alpha.yml', () => {
     expect(alpha.jobs.publish.if).toContain('!inputs.signing_check');
   });
 });
+
+describe('aur.yml', () => {
+  const AUR = read('aur.yml');
+  const aur = parse(AUR) as Workflow & { on: Record<string, unknown> };
+
+  it('pins every action to a full commit, with its version beside it', () => {
+    const uses = [...AUR.matchAll(/^\s*-?\s*uses:\s*(.+)$/gm)].map(match => match[1].trim());
+    expect(uses.length).toBeGreaterThan(0);
+    for (const line of uses) expect(line).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
+  });
+
+  it('can only read the repository, from every job', () => {
+    expect(aur.permissions).toEqual({ contents: 'read' });
+    for (const job of Object.values(aur.jobs)) expect(job.permissions).toBeUndefined();
+  });
+
+  it('publishes only from main, through the aur environment that holds the key', () => {
+    const publish = aur.jobs.publish;
+    expect(publish.environment).toBe('aur');
+    for (const guard of ["github.event_name != 'pull_request'", "github.repository == 'dynamismlabs/ri'", "github.ref == 'refs/heads/main'", "startsWith(needs.package.outputs.result, 'publish ')"]) expect(publish.if).toContain(guard);
+    // The key reaches only the step that pushes, in the job that never builds or runs the package.
+    expect(AUR.match(/secrets\.AUR_SSH_PRIVATE_KEY/g)).toHaveLength(1);
+    expect(publish.steps.find(step => step.env?.AUR_SSH_PRIVATE_KEY)!.run).toContain('git push origin HEAD:master');
+    expect(JSON.stringify(aur.jobs.package)).not.toContain('secrets.');
+  });
+
+  it("trusts only the AUR's published host key, and refuses an AUR that moved since planning", () => {
+    const push = runs(aur, 'publish');
+    expect(push).toContain("echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN'");
+    expect(push).toContain('StrictHostKeyChecking=yes');
+    expect(push).not.toContain('ssh-keyscan');
+    expect(push).toMatch(/\[ "\$head" = "\$PLANNED_HEAD" \] \|\| \{/);
+  });
+
+  it("checks each deb against its signing certificate, not the attestation's own claims", () => {
+    const download = runs(aur, 'package');
+    expect(download).toContain('--signer-workflow dynamismlabs/ri/.github/workflows/release.yml --source-ref "refs/tags/v$VERSION"');
+    expect(download).not.toContain('statement.predicate');
+  });
+
+  it('reads the stable channel from its signed entry, with the release root key', () => {
+    const decide = aur.jobs.decide.steps.find(step => step.run?.includes('aur-package.mjs decide'))!;
+    expect(decide.env!.RI_RELEASE_PUBLIC_KEY).toBe('${{ vars.RI_RELEASE_PUBLIC_KEY }}');
+  });
+
+  it('installs the package, opens its window as an ordinary user with the sandbox, and removes it', () => {
+    const checks = runs(aur, 'package');
+    expect(checks).toContain('pacman -U --noconfirm pkg/ri-bin-*.pkg.tar.zst');
+    expect(checks).toMatch(/su tester -c '.*node desktop\/aur\/window-smoke\.mjs/);
+    expect(checks).toContain('pacman -R --noconfirm ri-bin');
+    expect(fs.readFileSync(path.resolve(__dirname, 'aur/window-smoke.mjs'), 'utf8')).toContain('chromiumSandbox: true');
+  });
+});

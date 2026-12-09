@@ -152,6 +152,73 @@ describe('vector search', () => {
     expect(wrong).toMatchObject({ ok: false, status: 400 });
   });
 
+  it('puts the record named by the search first, ahead of bodies that repeat its words', async () => {
+    await openAsServer();
+    const q = await import('@/lib/db/queries');
+    // The words fill other records' bodies, as they do in a long planning note.
+    const filler = 'Ri launch blockers and what blocks the Ri launch. '.repeat(12);
+    const named = q.createTask({ title: 'Ri launch blockers', body: 'Signing, updates' });
+    const decisions = q.createTask({ title: 'Finalize Architecture Decisions', body: filler });
+    const plan = q.createNote({ title: 'Ri Current Plan', body: filler });
+    const startsWith = q.createTask({ title: 'Ri launch blockers for teams', body: '' });
+    const maya = q.createNote({ title: "Maya's onboarding", body: '' });
+
+    const { ftsSearch, hybridSearch } = await import('./search');
+    const ids = (hits: Array<{ entityId: string }>) => hits.map((hit) => hit.entityId);
+    const exact = ids(ftsSearch('Ri Launch Blockers'));
+    expect(exact.slice(0, 2)).toEqual([named.id, startsWith.id]);
+    expect(exact.slice(2).sort()).toEqual([decisions.id, plan.id].sort());
+    // Still being typed, and only some of the words.
+    expect(ids(ftsSearch('ri launch blo'))[0]).toBe(named.id);
+    expect(ids(ftsSearch('launch blockers'))[0]).toBe(named.id);
+    // Out of order, and another form of a word.
+    expect(ids(ftsSearch('blocker launch'))[0]).toBe(named.id);
+    // Without a model ready the hybrid search keeps the keyword order.
+    mocks.resolution = { kind: 'local', unavailable: 'The search model is still downloading.' };
+    expect(ids(await hybridSearch('Ri Launch Blockers')).slice(0, 2)).toEqual([named.id, startsWith.id]);
+    // An apostrophe stays part of the word.
+    expect(ids(ftsSearch("maya's"))).toEqual([maya.id]);
+  });
+
+  it('shows open work before done or archived work whose title matches as well', async () => {
+    await openAsServer();
+    const q = await import('@/lib/db/queries');
+    const { getRawDb } = await import('@/lib/db');
+    // Last year's task says the words more often, so BM25 alone would put it first.
+    const lastYear = q.createTask({ title: 'Quarterly taxes', body: 'quarterly taxes '.repeat(10) });
+    getRawDb().prepare("UPDATE tasks SET status = 'done' WHERE id = ?").run(lastYear.id);
+    const thisYear = q.createTask({ title: 'Quarterly taxes', body: '' });
+    const oldNote = q.createNote({ title: 'Quarterly taxes', body: 'quarterly taxes '.repeat(10) });
+    getRawDb().prepare("UPDATE notes SET status = 'archived' WHERE id = ?").run(oldNote.id);
+    // A body match stays below any title match, open or not.
+    const mention = q.createTask({ title: 'Accountant call', body: 'Ask about quarterly taxes' });
+
+    const { ftsSearch } = await import('./search');
+    const order = ftsSearch('quarterly taxes').map((hit) => hit.entityId);
+    expect(order[0]).toBe(thisYear.id);
+    expect(order.slice(1, 3).sort()).toEqual([lastYear.id, oldNote.id].sort());
+    expect(order[3]).toBe(mention.id);
+  });
+
+  it('fuses keyword and semantic ranks, a record high in both above one high in either', async () => {
+    await openAsServer();
+    const q = await import('@/lib/db/queries');
+    const named = q.createTask({ title: 'Launch blockers', body: '' });
+    const both = q.createTask({ title: 'Weekly review', body: 'Two launch blockers left' });
+    const meaning = q.createTask({ title: 'What still holds back shipping', body: '' });
+    const words = q.createNote({ title: 'Old notes', body: `launch blockers ${'and other things '.repeat(30)}` });
+    const close = new Float32Array(4);
+    close[0] = 0.9;
+    close[1] = 0.1;
+    await insertEmbedding('task', meaning.id, unitVector(0));
+    await insertEmbedding('task', both.id, close);
+    await insertEmbedding('task', named.id, unitVector(1));
+    mocks.embed.mockResolvedValue([unitVector(0)]);
+
+    const { hybridSearch } = await import('./search');
+    expect((await hybridSearch('launch blockers')).map((hit) => hit.entityId)).toEqual([named.id, both.id, meaning.id, words.id]);
+  });
+
   it('searches by meaning only with the model whose vectors are stored', async () => {
     await insertEmbedding('task', 'stored', unitVector(0));
     mocks.embed.mockResolvedValue([unitVector(0)]);
@@ -165,38 +232,18 @@ describe('vector search', () => {
     await expect(vectorSearch('anything', 5)).rejects.toThrow('can’t run on this Mac');
   });
 
-  it('merges meaning and keyword hits by rank, a record both find first', async () => {
-    await openAsServer();
-    const q = await import('@/lib/db/queries');
-    const both = q.createTask({ title: 'Book the dentist' });
-    const keywordOnly = q.createTask({ title: 'Dentist bill' });
-    const meaningOnly = q.createTask({ title: 'Teeth cleaning appointment' });
-    await insertEmbedding('task', meaningOnly.id, unitVector(0));
-    await insertEmbedding('task', both.id, unitVector(1));
-    mocks.embed.mockResolvedValue([unitVector(0)]);
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { hybridSearch } = await import('./search');
-    const hits = await hybridSearch('dentist', { limit: 3 });
-    expect(hits[0].entityId).toBe(both.id);
-    expect(hits.map((hit) => hit.entityId).sort()).toEqual([both.id, keywordOnly.id, meaningOnly.id].sort());
-    expect(hits.every((hit, index) => index === 0 || hit.score <= hits[index - 1].score)).toBe(true);
-    expect(hits[0].score).toBeLessThanOrEqual(1);
-    // Keywords alone when the model is unavailable, first hit scoring 1, and nothing logged.
-    mocks.resolution = { kind: 'local', unavailable: 'The search model is still downloading.' };
-    const keywords = await hybridSearch('dentist', { limit: 3 });
-    expect(keywords.map((hit) => hit.entityId).sort()).toEqual([both.id, keywordOnly.id].sort());
-    expect(keywords[0].score).toBeCloseTo(1);
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it('logs a real model failure and still answers with keywords', async () => {
+  it('answers with keywords alone, quietly while meaning is unavailable and with a log when the model fails', async () => {
     await openAsServer();
     const q = await import('@/lib/db/queries');
     const task = q.createTask({ title: 'Quarterly invoices' });
     await insertEmbedding('task', task.id, unitVector(0));
-    mocks.embed.mockRejectedValue(new Error('The search model stopped.'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { hybridSearch } = await import('./search');
+    mocks.resolution = { kind: 'local', unavailable: 'The search model is still downloading.' };
+    expect((await hybridSearch('invoices')).map((hit) => hit.entityId)).toEqual([task.id]);
+    expect(warn).not.toHaveBeenCalled();
+    mocks.resolution = null;
+    mocks.embed.mockRejectedValue(new Error('The search model stopped.'));
     expect((await hybridSearch('invoices')).map((hit) => hit.entityId)).toEqual([task.id]);
     expect(warn).toHaveBeenCalledWith('[search] vector search failed, using keywords:', 'The search model stopped.');
   });

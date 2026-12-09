@@ -1,4 +1,4 @@
-import type { Attachment, WorkResultAiReviewRecord, WorkResultRecord, WorkResultDecisionRecord } from '@/db/types';
+import type { Attachment, WorkResultAiReviewRecord, WorkResultLink, WorkResultRecord, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatEventRecord } from '@/lib/api/dto/records';
 
 /** Only HTTP links belong in result content. Preview references resolve separately. */
@@ -21,17 +21,22 @@ export function resultEventId(event: Pick<ChatEventRecord, 'source' | 'raw' | 'c
 }
 
 export function resultReviewLabel(review: WorkResultAiReviewRecord, result: WorkResultRecord, hasSuccessor: boolean): string {
-  if (review.status === 'queued') return 'AI review queued';
-  if (review.status === 'running') return 'Reviewing with AI';
-  if (review.status === 'failed') return review.statusReason === 'missing_report' ? 'AI review ended without a report' : 'AI review failed';
-  if (review.status === 'cancelled') return review.statusReason === 'reused_existing_review' ? 'Existing AI review reused' : 'AI review cancelled';
-  if (review.provenance.independence !== 'observed') return 'Agent reports an AI review';
-  if (hasSuccessor || review.scope.observed?.drift) return 'AI review of an earlier work snapshot';
+  if (review.status === 'queued') return 'Another agent will review it';
+  if (review.status === 'running') return 'Another agent is reviewing it';
+  if (review.status === 'failed') return review.statusReason === 'missing_report' ? 'The review ended without a report' : 'The review failed';
+  if (review.status === 'cancelled') return review.statusReason === 'reused_existing_review' ? 'An earlier review was reused' : 'The review was cancelled';
+  if (review.provenance.independence !== 'observed') return 'The agent reports another agent reviewed it';
+  if (hasSuccessor || review.scope.observed?.drift) return 'Another agent reviewed an earlier version';
   if (result.codeRevision && (!result.codeRevision.commitSha || (result.codeRevision.workingTreeState !== 'clean' && !result.codeRevision.checkpointRef))) {
-    return 'AI review recorded, working copy identity uncertain';
+    return 'Another agent reviewed it, but the exact code it saw is uncertain';
   }
-  if (!review.scope.observed) return 'AI review recorded, inspected scope unknown';
-  return 'AI review recorded';
+  if (!review.scope.observed) return 'Another agent reviewed it, but what it looked at is unknown';
+  return 'Another agent reviewed it';
+}
+
+/** The review button says who looks (a different agent) and at what, never "second", which implies a first. */
+export function handoffReviewLabel(result: Pick<WorkResultRecord, 'codeRevision'>): string {
+  return result.codeRevision ? 'Have another agent review the code' : 'Have another agent check this';
 }
 
 export function dispositionLabel(review: WorkResultDecisionRecord, author?: string): string {
@@ -79,4 +84,29 @@ export function splitHandoffFiles(files: readonly Attachment[]): { pictures: Att
 /** What a "Didn't work" on a step puts in the composer, for the person to finish. */
 export function stepFeedbackText(index: number, step: string): string {
   return `Step ${index + 1} didn't work ("${step}"). What I saw: `;
+}
+
+/** What a "Change this" on one of the agent's calls puts in the composer, for the person to finish. */
+export function callFeedbackText(call: string): string {
+  return `About "${call}": `;
+}
+
+/**
+ * The links that open the work here. A local address opens only on the
+ * computer running it, so elsewhere it's left out, and `localOnly` says there
+ * was one so the card can say where it opens.
+ */
+export function handoffOpenLinks(links: readonly WorkResultLink[], onHost: boolean): { open: WorkResultLink[]; localOnly: boolean } {
+  const local = (link: WorkResultLink) => link.kind === 'url' && isLocalAddress(link.url);
+  const open = onHost ? [...links] : links.filter((link) => !local(link));
+  return { open, localOnly: !onHost && links.some(local) };
+}
+
+export function sameUrl(a: string, b: string): boolean {
+  const normal = (value: string) => value.trim().replace(/\/+$/, '').toLowerCase();
+  return normal(a) === normal(b);
+}
+
+export function prNumberFromUrl(url: string): string | null {
+  return /\/pull\/(\d+)/.exec(url)?.[1] ?? null;
 }

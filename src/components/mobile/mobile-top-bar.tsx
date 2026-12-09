@@ -27,7 +27,7 @@ export function MobileTopBar({ onSearch = () => document.dispatchEvent(new Custo
       className="flex-shrink-0 touch-none px-3 pb-2 bg-background flex items-center gap-2"
       style={{ paddingTop: 'max(env(safe-area-inset-top), 0.75rem)' }}
     >
-      {/* My Ri and its teams, once one is connected (docs/homes-spec.md §3.2). */}
+      {/* My Ri, its teams and its computers, once there is a team or a second computer (docs/homes-spec.md §3.2). */}
       <SpaceSelector variant="phone" onOpenSettings={onOpenSettings} onOpenAccount={team ? onOpenAccount : undefined} />
       <Button variant="secondary" size="touch"
         onClick={onSearch}

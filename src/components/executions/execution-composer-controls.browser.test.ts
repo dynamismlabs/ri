@@ -49,7 +49,8 @@ for (const theme of ['light', 'dark']) for (const width of [360, 390]) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       };
       await check();
-      expect(await model.innerText()).toBe('Opus');
+      // The short effort word fits beside the model on a phone's one row.
+      expect(await model.innerText()).toBe('Opus\nmed');
       expect(await model.getAttribute('aria-label')).toContain('Medium effort');
       await page.keyboard.press('Tab');await mode.focus();
       expect(await mode.evaluate(el=>getComputedStyle(el).outlineWidth)).toBe('2px');

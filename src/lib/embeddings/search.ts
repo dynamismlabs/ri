@@ -2,8 +2,9 @@ import { getRawDb } from '@/lib/db';
 import { assertPersonalCapability, isTeamAuthority } from '@/lib/home/authority';
 import { resolveProvider, SearchByMeaningUnavailable, spaceOf } from './provider';
 import { spaceMatches } from './space';
-import { toFtsMatchQuery, normalizeFtsRank } from './fts-query';
+import { toFtsMatchQuery, normalizeFtsRank, titleMatch } from './fts-query';
 import type { NoteKind } from '@/db/types';
+import { isTerminal, normalizeTaskStatus } from '@/lib/tasks/lifecycle';
 
 export { toFtsMatchQuery, normalizeFtsRank };
 
@@ -34,6 +35,7 @@ function noteKindSql(kind: NoteKind, alias = 'n'): string {
 export interface SearchHit {
   entityType: 'task' | 'note' | 'stream';
   entityId: string;
+  /** Higher is better. It orders the hits of one search and means nothing across searches. */
   score: number;
 }
 
@@ -103,141 +105,122 @@ export async function vectorSearch(query: string, limit = 20, filter: SearchKind
 }
 
 /**
- * BM25 keyword search across all FTS tables.
- * Normalizes scores to 0-1 range.
+ * How much a word counts in each FTS column, title first. People name a record
+ * by its title, so a word there counts ten times one in the body.
+ */
+const TASK_RELEVANCE = 'bm25(tasks_fts, 10.0, 3.0, 1.0, 1.0)'; // title, description, body, raw_input
+const NOTE_RELEVANCE = 'bm25(notes_fts, 10.0, 1.0)'; // title, body
+/** Rows read per table at least, so a title match below other records' BM25 still leads a short list. */
+const MIN_KEYWORD_CANDIDATES = 50;
+
+interface KeywordHit extends SearchHit {
+  /** How closely the record's title matches the search (`titleMatch`, 0-4). */
+  titleMatch: number;
+}
+
+/** Done or archived work, which a search shows after open work that matches as well. */
+function finished(type: SearchHit['entityType'], status: string | null): boolean {
+  if (type === 'task') return isTerminal(normalizeTaskStatus(status));
+  return type === 'note' && status === 'archived';
+}
+
+/**
+ * Keyword search across tasks, notes and stream, best first: by how closely
+ * the title matches (`titleMatch`), then open work before done or archived,
+ * then BM25 with title words weighted highest. `score` is the title match
+ * plus a fraction for the rest, so it orders hits but means nothing across
+ * searches.
  */
 export function ftsSearch(query: string, limit = 20, filter: SearchKindFilter = {}): SearchHit[] {
+  return keywordHits(query, limit, filter).map(({ entityType, entityId, score }) => ({ entityType, entityId, score }));
+}
+
+function keywordHits(query: string, limit: number, filter: SearchKindFilter): KeywordHit[] {
+  const searchTerm = toFtsMatchQuery(query);
+  if (!searchTerm) return [];
   const { noteKind } = filter;
   const db = getRawDb();
-  // Escape FTS5 special chars and add prefix matching
-  const searchTerm = toFtsMatchQuery(query);
+  const candidates = Math.max(limit, MIN_KEYWORD_CANDIDATES);
+  const tables: Array<{ type: SearchHit['entityType']; sql: string }> = [
+    {
+      type: 'task',
+      sql: `SELECT t.id, t.title, t.status, ${TASK_RELEVANCE} AS relevance
+            FROM tasks_fts JOIN tasks t ON t.rowid = tasks_fts.rowid
+            WHERE tasks_fts MATCH ? ORDER BY relevance LIMIT ?`,
+    },
+    {
+      type: 'note',
+      sql: `SELECT n.id, n.title, n.status, ${NOTE_RELEVANCE} AS relevance
+            FROM notes_fts JOIN notes n ON n.rowid = notes_fts.rowid
+            WHERE notes_fts MATCH ?${noteKind ? ` AND ${noteKindSql(noteKind)}` : ''} ORDER BY relevance LIMIT ?`,
+    },
+    {
+      // A capture has no title, only its text.
+      type: 'stream',
+      sql: `SELECT s.id, NULL AS title, NULL AS status, rank AS relevance
+            FROM stream_fts JOIN stream s ON s.rowid = stream_fts.rowid
+            WHERE stream_fts MATCH ? ORDER BY rank LIMIT ?`,
+    },
+  ];
 
-  const hits: SearchHit[] = [];
-
-  // Tasks FTS
-  if (searches('task', filter)) try {
-    const taskRows = db
-      .prepare(
-        `SELECT t.id, rank
-         FROM tasks_fts
-         JOIN tasks t ON t.rowid = tasks_fts.rowid
-         WHERE tasks_fts MATCH ?
-         ORDER BY rank
-         LIMIT ?`,
-      )
-      .all(searchTerm, limit) as Array<{ id: string; rank: number }>;
-
-    for (const r of taskRows) {
-      hits.push({
-        entityType: 'task',
-        entityId: r.id,
-        score: normalizeFtsRank(r.rank),
-      });
+  const hits: KeywordHit[] = [];
+  for (const { type, sql } of tables) {
+    if (!searches(type, filter)) continue;
+    let rows: Array<{ id: string; title: string | null; status: string | null; relevance: number }>;
+    try {
+      rows = db.prepare(sql).all(searchTerm, candidates) as typeof rows;
+    } catch {
+      continue; // FTS query may fail on unusual input
     }
-  } catch {
-    /* FTS query may fail on unusual input */
-  }
-
-  // Notes FTS
-  if (searches('note', filter)) try {
-    const noteRows = db
-      .prepare(
-        `SELECT n.id, rank
-         FROM notes_fts
-         JOIN notes n ON n.rowid = notes_fts.rowid
-         WHERE notes_fts MATCH ?${noteKind ? ` AND ${noteKindSql(noteKind)}` : ''}
-         ORDER BY rank
-         LIMIT ?`,
-      )
-      .all(searchTerm, limit) as Array<{ id: string; rank: number }>;
-
-    for (const r of noteRows) {
-      hits.push({
-        entityType: 'note',
-        entityId: r.id,
-        score: normalizeFtsRank(r.rank),
-      });
+    for (const row of rows) {
+      const tier = titleMatch(row.title, query);
+      const open = finished(type, row.status) ? 0 : 0.5;
+      hits.push({ entityType: type, entityId: row.id, titleMatch: tier, score: tier + open + normalizeFtsRank(row.relevance) / 2 });
     }
-  } catch {
-    /* FTS query may fail on unusual input */
   }
-
-  // Stream FTS
-  if (searches('stream', filter)) try {
-    const streamRows = db
-      .prepare(
-        `SELECT s.id, rank
-         FROM stream_fts
-         JOIN stream s ON s.rowid = stream_fts.rowid
-         WHERE stream_fts MATCH ?
-         ORDER BY rank
-         LIMIT ?`,
-      )
-      .all(searchTerm, limit) as Array<{ id: string; rank: number }>;
-
-    for (const r of streamRows) {
-      hits.push({
-        entityType: 'stream',
-        entityId: r.id,
-        score: normalizeFtsRank(r.rank),
-      });
-    }
-  } catch {
-    /* FTS query may fail on unusual input */
-  }
-
-  // Sort merged cross-table results by score descending, then cap
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
-/** Reciprocal-rank fusion's constant: how much the top few ranks count over the rest. */
+/** Reciprocal rank fusion's usual constant: a list's first hit adds 1/61, its tenth 1/70. */
 const RRF_K = 60;
 
 /**
- * Hybrid search: meaning (vectors) and keywords (BM25), merged by rank.
- *
- * Each list ranks its hits, and a hit scores 1 / (60 + rank) in each list it
- * appears in (reciprocal-rank fusion). Ranks, not raw scores, because cosine
- * similarity and BM25 aren't on the same scale, so no fixed weighting between
- * them holds up. A record both lists find ranks above one only one finds.
- * Scores are scaled so a record first in every list used scores 1.
- *
- * Search by keyword alone when meaning isn't available (a team, the model
- * still downloading, an Intel Mac), with the same scale.
+ * Hybrid search: keyword and semantic hits fused by rank (reciprocal rank
+ * fusion), since a BM25 score and a cosine similarity aren't on one scale. A
+ * record near the top of both lists wins. Title matches lead as in
+ * `ftsSearch`: `score` is the title match (0-4) plus the fused rank score.
  */
 export async function hybridSearch(
   query: string,
   { limit = 20, ...filter }: { limit?: number } & SearchKindFilter = {},
 ): Promise<SearchHit[]> {
   // A team space searches by keyword only: it runs no AI (docs/homes-spec.md §9.2).
-  if (isTeamAuthority()) return fuseByRank([ftsSearch(query, limit, filter)], limit);
+  if (isTeamAuthority()) return ftsSearch(query, limit, filter);
+
+  // Both at once. Meaning isn't available while the model downloads, on a
+  // computer that can't run it, or while the index starts over: keywords
+  // alone then, and only a real failure is logged.
   const [vecResults, ftsResults] = await Promise.all([
     vectorSearch(query, limit * 2, filter).catch((err) => {
       if (!(err instanceof SearchByMeaningUnavailable)) {
-        // A real failure, not the expected keyword-only times. Keep it visible.
         console.warn('[search] vector search failed, using keywords:', err instanceof Error ? err.message : err);
       }
-      return null;
+      return [] as SearchHit[];
     }),
-    Promise.resolve(ftsSearch(query, limit * 2, filter)),
+    Promise.resolve(keywordHits(query, limit * 2, filter)),
   ]);
-  return fuseByRank(vecResults ? [vecResults, ftsResults] : [ftsResults], limit);
-}
 
-/** Merge ranked lists by reciprocal rank, scaled to 0..1. */
-export function fuseByRank(lists: SearchHit[][], limit: number): SearchHit[] {
-  const merged = new Map<string, SearchHit>();
-  const best = lists.length / (RRF_K + 1);
-  for (const list of lists) {
-    list.forEach((hit, index) => {
-      const key = `${hit.entityType}:${hit.entityId}`;
-      const score = 1 / (RRF_K + index + 1) / best;
-      const existing = merged.get(key);
-      if (existing) existing.score += score;
-      else merged.set(key, { entityType: hit.entityType, entityId: hit.entityId, score });
-    });
-  }
-  return Array.from(merged.values())
+  const fused = new Map<string, SearchHit>();
+  const add = (hit: SearchHit, position: number, tier: number) => {
+    const key = `${hit.entityType}:${hit.entityId}`;
+    const entry = fused.get(key) ?? { entityType: hit.entityType, entityId: hit.entityId, score: tier };
+    entry.score += 1 / (RRF_K + position + 1);
+    fused.set(key, entry);
+  };
+  ftsResults.forEach((hit, i) => add(hit, i, hit.titleMatch));
+  vecResults.forEach((hit, i) => add(hit, i, 0));
+
+  return Array.from(fused.values())
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
 }

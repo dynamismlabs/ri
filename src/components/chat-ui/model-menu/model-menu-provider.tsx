@@ -12,7 +12,7 @@ import {
   type ProviderId,
 } from '@/lib/harness/options';
 import { cn } from '@/lib/utils';
-import { ModelMenuItem } from './model-menu';
+import { ModelMenuItem, useModelMenuProviderFilter } from './model-menu';
 
 /** Compact choices first, with each harness's remaining models one click away. */
 export function ModelMenuProvider({
@@ -47,6 +47,9 @@ export function ModelMenuProvider({
   const regionId = useId();
   const name = findProvider(harness)?.name ?? harness;
   const showAdditional = expanded || search.length > 0;
+  // The provider filter below search hides every other provider's group.
+  const filter = useModelMenuProviderFilter();
+  if (filter && filter !== harness) return null;
   return (
     <div>
       <CommandGroup
