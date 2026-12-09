@@ -1862,11 +1862,13 @@ Changes data.
 | `title` | string | no |   |
 | `attachments` | list of object | no |   |
 | `links` | list of object | no |   |
-| `try_it` | list of object | no | Where the person can use the work right now, best first: the app running locally (`http://localhost:<port>`), a beamd link, a preview, or the staging or live site. Each is `{"kind":"url","label":"Open locally","url":"http://localhost:3000/tasks"}`. Start what needs starting before you hand off. |
-| `steps` | list of object | no | Two to four things the person does to check the work, each with what they should see: `{"step":"Open a task and set Repeat to Weekly","expect":"Next: Mon Dec 1 appears under the date"}`. |
-| `checked` | list of string | no | What you verified yourself, concretely: "Clicked through it at phone width", "All 214 tests pass". |
-| `not_checked` | list of string | no | What you could not verify, so the person knows where to look. |
-| `next_step` | object | no | The one thing you will do when they say go, as a button. label is short ("Merge PR #80"). message is sent to this chat as the person's reply ("Looks good. Merge PR #80."). |
+| `try_it` | list of object | no | Where the person can open the work right now: `{"kind":"url","label":"Open locally","url":"http://localhost:3000/tasks"}` for the app running on this computer and `{"kind":"url","label":"Open remotely","url":"https://<name>.beamd.run/tasks"}` for a link that opens on any device, plus staging or live when deployed. Ri shows a local address only on the computer running it. Start what needs starting before you hand off. |
+| `calls` | list of object | no | One to three choices you made without asking that the person might want otherwise, in their terms, each with what it means for them: `{"call":"A dropped plan step leaves its subagent unclaimed","why":"Instead of guessing its step. You may see an unclaimed subagent now and then."}`. Leave out choices nobody would question. |
+| `steps` | list of object | no | Checks only the person can make, each with what they should see: `{"step":"Open a task and set Repeat to Weekly","expect":"Next: Mon Dec 1 appears under the date"}`. Usually none or one. Never chores like merging or updating. |
+| `checked` | list of string | no | What you verified yourself, concretely: "Clicked through it at phone width", "All 214 tests pass". Shown folded. |
+| `not_checked` | list of string | no | What you could not verify. Shown folded. When one matters enough to change what they do, make it a decision instead. |
+| `next_step` | object | no | The one thing you will do when they say go, as a button. label is short ("Merge PR #80"). message is sent to this chat as the person's reply ("Looks good. Merge PR #80."). Leave it out when you send a decision. |
+| `decision` | object | no | A choice the person makes before you go on, shown as buttons: a question and two to four options, each like `{"label":"Merge now","detail":"Tests cover every fix.","message":"Merge now.","recommended":true}`. Recommend at most one. Each option's message is sent to this chat as their reply. Don't ask the question again in your final message. |
 | `details` | string | no | Markdown for the technical record: commits, branches, files, test counts, IDs. Shown folded. |
 | `attention` | string | no |   |
 | `task_ids` | list of string | no |   |

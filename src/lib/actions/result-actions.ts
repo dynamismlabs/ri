@@ -3,7 +3,7 @@ import { defineAction, ActionError } from './types';
 import { getWorkResult, listWorkResults, getChatSession, getWorkResultAiReviewForSession, getHome } from '@/lib/db/queries';
 import { workResultActorFromContext } from '@/lib/work-results/http';
 import { getWorkResultCapabilities } from '@/lib/work-results/capabilities';
-import { workResultAttachmentSchema, workResultLinkSchema, workResultReviewScopeSchema, workResultReviewProvenanceSchema, reviewSelectionShape, workResultBodySchema } from '@/lib/work-results/validation';
+import { workResultAttachmentSchema, workResultLinkSchema, workResultReviewScopeSchema, workResultReviewProvenanceSchema, reviewSelectionShape, workResultBodySchema, handoffDecisionSchema, workResultNextStepSchema } from '@/lib/work-results/validation';
 import { serverFetch, ServerResponseError } from './server-client';
 import { sessionCredential, SESSION_CREDENTIAL_HEADER } from './session-credential';
 import type { ActionContext } from './types';
@@ -26,13 +26,17 @@ const walkthroughLine = z.string().trim().min(1).max(500);
 /** The parts of a handoff that make checking it cheap, flat on the wire so an agent fills them like any other param. */
 const walkthroughShape = {
   try_it: z.array(linkWireSchema).max(6).optional()
-    .describe('Where the person can use the work right now, best first: the app running locally (http://localhost:<port>), a beamd link, a preview, or the staging or live site. Each is {"kind":"url","label":"Open locally","url":"http://localhost:3000/tasks"}. Start what needs starting before you hand off.'),
+    .describe('Where the person can open the work right now: {"kind":"url","label":"Open locally","url":"http://localhost:3000/tasks"} for the app running on this computer and {"kind":"url","label":"Open remotely","url":"https://<name>.beamd.run/tasks"} for a link that opens on any device, plus staging or live when deployed. Ri shows a local address only on the computer running it. Start what needs starting before you hand off.'),
+  calls: z.array(z.object({ call: walkthroughLine, why: walkthroughLine.optional() }).strict()).max(4).optional()
+    .describe('One to three choices you made without asking that the person might want otherwise, in their terms, each with what it means for them: {"call":"A dropped plan step leaves its subagent unclaimed","why":"Instead of guessing its step. You may see an unclaimed subagent now and then."}. Leave out choices nobody would question.'),
   steps: z.array(z.object({ step: walkthroughLine, expect: walkthroughLine.optional() }).strict()).max(8).optional()
-    .describe('Two to four things the person does to check the work, each with what they should see: {"step":"Open a task and set Repeat to Weekly","expect":"Next: Mon Dec 1 appears under the date"}.'),
-  checked: z.array(walkthroughLine).max(12).optional().describe('What you verified yourself, concretely: "Clicked through it at phone width", "All 214 tests pass".'),
-  not_checked: z.array(walkthroughLine).max(12).optional().describe('What you could not verify, so the person knows where to look.'),
-  next_step: z.object({ label: z.string().trim().min(1).max(60), message: z.string().trim().min(1).max(2000) }).strict().optional()
-    .describe('The one thing you will do when they say go, as a button. label is short ("Merge PR #80"). message is sent to this chat as the person\'s reply ("Looks good. Merge PR #80.").'),
+    .describe('Checks only the person can make, each with what they should see: {"step":"Open a task and set Repeat to Weekly","expect":"Next: Mon Dec 1 appears under the date"}. Usually none or one. Never chores like merging or updating.'),
+  checked: z.array(walkthroughLine).max(12).optional().describe('What you verified yourself, concretely: "Clicked through it at phone width", "All 214 tests pass". Shown folded.'),
+  not_checked: z.array(walkthroughLine).max(12).optional().describe('What you could not verify. Shown folded. When one matters enough to change what they do, make it a decision instead.'),
+  next_step: workResultNextStepSchema.optional()
+    .describe('The one thing you will do when they say go, as a button. label is short ("Merge PR #80"). message is sent to this chat as the person\'s reply ("Looks good. Merge PR #80."). Leave it out when you send a decision.'),
+  decision: handoffDecisionSchema.optional()
+    .describe('A choice the person makes before you go on, shown as buttons: a question and two to four options, each like {"label":"Merge now","detail":"Tests cover every fix.","message":"Merge now.","recommended":true}. Recommend at most one. Each option\'s message is sent to this chat as their reply. Don\'t ask the question again in your final message.'),
   details: z.string().max(100_000).optional().describe('Markdown for the technical record: commits, branches, files, test counts, IDs. Shown folded.'),
 };
 type WalkthroughWire = { [K in keyof typeof walkthroughShape]?: z.infer<(typeof walkthroughShape)[K]> };
@@ -40,8 +44,8 @@ type WalkthroughWire = { [K in keyof typeof walkthroughShape]?: z.infer<(typeof 
 /** The stored walkthrough, or undefined when the agent sent none of its parts (keeps old retry hashes stable). */
 export function walkthroughFromWire(input: WalkthroughWire) {
   const walkthrough = {
-    tryIt: input.try_it, steps: input.steps, checked: input.checked, notChecked: input.not_checked,
-    nextStep: input.next_step, details: input.details,
+    tryIt: input.try_it, calls: input.calls, steps: input.steps, checked: input.checked, notChecked: input.not_checked,
+    nextStep: input.next_step, decision: input.decision, details: input.details,
   };
   return Object.values(walkthrough).some((part) => part !== undefined) ? walkthrough : undefined;
 }

@@ -95,20 +95,22 @@ A handoff stays the last thing in the chat, so a finished command never sits bet
 
 ## When a chat finishes work
 
-A chat that finishes something you'll check, use or decide on hands it off to you. That way checking it takes a minute, and you don't have to read back through the chat. The handoff sits under the chat's last message:
+A chat that finishes something you'll check, use or decide on hands it off to you. The chat's last message says what changed and what comes next. The handoff under it is how you understand the work, check it and steer it in a minute, without reading back through the chat:
 
-- **Try it.** Links to the work itself: the app running on your computer, a Beamd address that opens on any device, or the staging or live site. Point at a link that opens only on the computer running the app, and it says so.
-- **Screenshots** of anything you'd see, and any files the chat made.
-- **How to check.** Two to four steps, each with what you should see. If a step doesn't match, click **Didn't work** to start a reply that names it.
-- **Checked.** What the agent verified itself, and what it couldn't, so you know where to look.
-- **The next step.** One button for what the agent does once you say go, like **Merge PR #81**. It sends that reply for you, and goes away once you write something else.
-- **Details.** The technical record, like the branch, commits and test results, folded away.
+- **Open it.** Buttons for the work itself. **Open locally** shows on the computer running it, and a link that opens on any device shows everywhere. The pull request shows its live checks, and a published package or document has its own button.
+- **Screenshots** you can open and page through with the arrow keys, and any files the chat made.
+- **Calls the agent made.** The choices it made without asking, each with what it means for you. Press **Change this** to start a reply about one.
+- **Check it yourself.** Only the checks the agent can't make for you, like how something feels or a device it can't reach. Each says what you should see. If it doesn't match, press **Didn't work** to start a reply.
+- **Show details.** What the agent checked, what it couldn't test, and the technical record, like the branch, commits and test results.
+- **What happens next.** One button for what the agent does once you say go, like **Merge PR #81**. When the agent needs you to choose, it asks under **Your decision**, with each option as a button and the one it recommends marked. Pressing one sends that reply for you. To say something else, write in the message box.
 
-Findings and research come the same way: the verdict first, then how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
+Findings and research come the same way: the verdict first, then the calls behind it and how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
 
-If a chat finishes work without a handoff, ask it for one in the chat. A handoff's menu opens it on a page of its own, and **Review with AI** has another agent check the work. A handoff never merges, ships or completes anything by itself.
+**Have another agent review the code** asks a separate agent, one that didn't do the work, to read it against your request and report what it finds. It only looks. It never changes, merges or ships anything. For work that isn't code, the button says **Have another agent check this**. To have every handoff from an agent reviewed this way, turn on **Review before handoff** in that agent's settings. It's off by default, since each review takes time and uses your plan.
 
-Handoffs and AI review are on by default. Turn them off in **Settings**, under **General**.
+If a chat finishes work without a handoff, ask it for one in the chat. **Open this handoff on its own page** is under **Show details**. A handoff never merges, ships or completes anything by itself.
+
+Handoffs and reviews by another agent are on by default. Turn them off in **Settings**, under **General**.
 
 ## Questions and permissions
 

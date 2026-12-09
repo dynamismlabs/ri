@@ -2032,19 +2032,25 @@ export type WorkResultLink =
   | { kind: 'preview'; label: string; previewTargetId: string };
 
 /**
- * What helps a person check a handoff, shown under the chat's final message:
- * where to try it, the steps to check it, what the agent checked and couldn't,
- * the one next step it would take, and the technical details (folded).
+ * What helps a person understand, check and steer a handoff, shown under the
+ * chat's final message: where to open it, the calls the agent made without
+ * asking, the checks only the person can make, what the agent verified and
+ * couldn't (folded), and what the person can say next: one go step or a
+ * decision between options.
  */
 export interface WorkResultWalkthrough {
   /** Where the person can use the work now: a running local app, a beamd link, a preview, staging. */
   tryIt?: WorkResultLink[];
-  /** Two to four things to do, each with what they should see. */
+  /** Choices the agent made without asking that the person might want otherwise, each with what it means for them. */
+  calls?: { call: string; why?: string }[];
+  /** Checks only the person can make, each with what they should see. */
   steps?: { step: string; expect?: string }[];
   checked?: string[];
   notChecked?: string[];
   /** The step the agent takes when the person says go. `message` is sent to the chat as theirs. */
   nextStep?: { label: string; message: string };
+  /** A choice the person makes before the agent goes on. Each option's `message` is sent to the chat as theirs. Takes the place of `nextStep`. */
+  decision?: { question: string; options: { label: string; detail?: string; message: string; recommended?: boolean }[] };
   /** Markdown for commits, files, tests and IDs. */
   details?: string;
 }

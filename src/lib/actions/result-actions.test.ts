@@ -101,6 +101,29 @@ describe('signed handoff action surface', () => {
     expect(q.getWorkResult((plain.result as { result_id: string }).result_id)!.result.walkthrough).toBeNull();
   });
 
+  it('saves the calls the agent made and a decision, and refuses a decision that can\'t be answered cleanly', async () => {
+    const { runAction } = await import('./dispatch');
+    const q = await import('@/lib/db/queries');
+    const session = q.createChatSession({ harness: 'claude', type: 'coordinator', userId: 'local' });
+    const context = { remote: true, actor: { source: 'ai' as const, sessionId: session.id } };
+    const calls = [{ call: 'A dropped plan step leaves its subagent unclaimed', why: 'Instead of guessing its step.' }];
+    const decision = {
+      question: 'Merge now, or run it live first?',
+      options: [
+        { label: 'Merge now', detail: 'Tests cover every fix.', message: 'Merge now.', recommended: true },
+        { label: 'Run it live first', message: 'Run it live first.' },
+      ],
+    };
+    const saved = await runAction('report_result', { request_id: 'plan-box', title: 'Plan box fixes', body: 'Fixed.', calls, decision }, context);
+    expect(saved.ok).toBe(true);
+    expect(q.getWorkResult((saved.result as { result_id: string }).result_id)!.result.walkthrough).toEqual({ calls, decision });
+    const refused = async (bad: unknown) => (await runAction('report_result', { request_id: `bad-${JSON.stringify(bad).length}`, body: 'x', decision: bad }, context)).error?.code;
+    // One option is a next step, two picks aren't a recommendation, and two options with one label can't be told apart.
+    expect(await refused({ question: 'Go?', options: [{ label: 'Go', message: 'Go.' }] })).toBe('invalid_params');
+    expect(await refused({ ...decision, options: decision.options.map((option) => ({ ...option, recommended: true })) })).toBe('invalid_params');
+    expect(await refused({ ...decision, options: decision.options.map((option) => ({ ...option, label: 'Same' })) })).toBe('invalid_params');
+  });
+
   it('confines a background reviewer to its assigned result and completion action', async () => {
     const { runAction } = await import('./dispatch');
     const gates = await import('@/lib/work-results/capabilities');

@@ -379,7 +379,9 @@ function Handoffs() {
   if (config.state === 'page') return <ResultRenderer resultId={RECORD_ID} exact />;
   const answer = config.state === 'findings'
     ? 'I finished the release check. One bug blocks today\'s release. Everything else is ready.'
-    : 'Weekly repeat is done. It\'s running locally, and on a beamd link so you can try it on your phone.';
+    : config.state === 'decision'
+      ? 'Tasks can now repeat weekly, and the next date shows on the card. One choice before I merge.'
+      : 'Tasks can now repeat weekly, and the next date shows under the due date. It\'s ready to merge.';
   const placement = { replaced: false, actionable: true, summarized: true };
   return <div className="space-y-4">
     {config.state === 'replaced' && <ResultRenderer resultId={HANDOFF_EARLIER_ID} placement={{ ...placement, replaced: true }} sessionId={CHAT_ID} />}
