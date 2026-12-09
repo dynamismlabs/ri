@@ -23,7 +23,7 @@ vi.mock('@/lib/executor/adapter', () => ({
   dispatch: vi.fn(async () => {}),
   abort: vi.fn(async () => {}),
   invalidateHarnessSession: vi.fn(),
-  close: vi.fn(async () => {}),
+  close: vi.fn(async () => ({ closed: true })),
   ExecutorError: class extends Error {},
 }));
 
@@ -199,5 +199,78 @@ describe('provisionWorktreeForSession', () => {
     expect(deriveSessionLabelSlug(null, one)).toBe('session-4c46cb');
     expect(deriveSessionLabelSlug(null, two)).not.toBe(deriveSessionLabelSlug(null, one));
     expect(deriveSessionLabelSlug('Fix the login bug', one)).toBe('fix-the-login-bug');
+  });
+});
+
+describe('reopening a chat whose worktree is on a drive that is not connected', () => {
+  /** A worktrees folder on a pretend drive, with one agent's worktree made in it by real git. */
+  async function chatOnDrive(name: string) {
+    const { setWorktreesFolder } = await import('@/lib/workspaces/worktrees-folder');
+    const { provisionWorktreeForSession } = await import('./dispatch');
+    const drive = path.join(ROOT, `${name}-drive`);
+    const made = await makeGitWorkspace(name);
+    q.updateWorkspace(made.ws.id, { worktreeRoot: null });
+    const ws = q.getWorkspace(made.ws.id)!;
+    await setWorktreesFolder(path.join(drive, 'worktrees'));
+    const { execution, session } = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Fix it', setupStartedAt: new Date().toISOString() });
+    await provisionWorktreeForSession({ ws, executionId: execution.id, sessionId: session.id, label: 'Fix it', baseBranchOverride: null, prNumber: null });
+    const ready = q.getExecution(execution.id)!;
+    expect(ready.setupError).toBeNull();
+    expect(ready.worktreePath?.startsWith(path.join(drive, 'worktrees'))).toBe(true);
+    const unplug = () => fs.renameSync(drive, `${drive}-away`);
+    const plugIn = () => fs.renameSync(`${drive}-away`, drive);
+    return { ...made, ws, drive, execution: ready, session, unplug, plugIn, restore: () => setWorktreesFolder(null) };
+  }
+  const identity = (id: string) => {
+    const { worktreePath, branchName, baseSha, status, setupError } = q.getExecution(id)!;
+    return { worktreePath, branchName, baseSha, status, setupError };
+  };
+
+  it('leaves an open chat pointing at its worktree, with its uncommitted work', async () => {
+    const { continueExecutionSession } = await import('./dispatch');
+    const chat = await chatOnDrive('drive-open');
+    try {
+      const file = path.join(chat.execution.worktreePath!, 'unsaved.txt');
+      fs.writeFileSync(file, 'not committed');
+      const before = identity(chat.execution.id);
+      chat.unplug();
+      await expect(continueExecutionSession({ sessionId: chat.session.id })).rejects.toThrow('Connect the drive');
+      expect(identity(chat.execution.id)).toEqual(before);
+
+      chat.plugIn();
+      const back = await continueExecutionSession({ sessionId: chat.session.id });
+      expect(back?.worktreePath).toBe(before.worktreePath);
+      expect(identity(chat.execution.id)).toEqual(before);
+      expect(fs.readFileSync(file, 'utf8')).toBe('not committed');
+      expect(worktrees(chat.repo)).toHaveLength(1);
+    } finally {
+      await chat.restore();
+    }
+  });
+
+  it('leaves an archived chat archived, so it reopens on its own branch later', async () => {
+    const { archiveExecutionSession, continueExecutionSession, provisionWorktreeForSession } = await import('./dispatch');
+    const chat = await chatOnDrive('drive-archived');
+    try {
+      const wt = chat.execution.worktreePath!;
+      fs.writeFileSync(path.join(wt, 'done.txt'), 'committed');
+      sh(wt, 'git add -A && git commit -qm done');
+      await archiveExecutionSession({ sessionId: chat.session.id });
+      expect(fs.existsSync(wt)).toBe(false);
+      const before = identity(chat.execution.id);
+      expect(before.status).toBe('archived');
+      chat.unplug();
+      await expect(continueExecutionSession({ sessionId: chat.session.id })).rejects.toThrow('worktrees folder');
+      expect(identity(chat.execution.id)).toEqual(before);
+
+      chat.plugIn();
+      await continueExecutionSession({ sessionId: chat.session.id });
+      // Joins the one the reopen started, so the test can wait for it.
+      await provisionWorktreeForSession({ ws: chat.ws, executionId: chat.execution.id, sessionId: chat.session.id, label: null, baseBranchOverride: null, prNumber: null });
+      expect(identity(chat.execution.id)).toMatchObject({ worktreePath: wt, branchName: before.branchName, status: 'active', setupError: null });
+      expect(fs.readFileSync(path.join(wt, 'done.txt'), 'utf8')).toBe('committed');
+    } finally {
+      await chat.restore();
+    }
   });
 });

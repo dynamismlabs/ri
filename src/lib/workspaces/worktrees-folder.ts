@@ -211,6 +211,57 @@ function unavailableMessage(folder: string, problem: WorktreesFolderProblem): st
   }
 }
 
+/** Where a Mac puts the drives connected to it, each as a folder that's there only while it's connected. */
+const MAC_DRIVES = process.platform === 'darwin' ? '/Volumes' : null;
+
+/**
+ * Whether the drive `target` is on isn't connected. Ejecting a drive can leave its empty folder
+ * behind, so being there isn't enough: a connected one is a different device from the folder it's in.
+ */
+async function driveIsAway(target: string, drives: string | null): Promise<boolean> {
+  if (!drives || !isInside(target, drives)) return false;
+  const name = path.relative(/* turbopackIgnore: true */ drives, target).split(path.sep)[0];
+  if (!name) return false;
+  try {
+    const [drive, holder] = await withinDriveTimeout(Promise.all([
+      fs.promises.stat(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ drives, name)),
+      fs.promises.stat(/* turbopackIgnore: true */ drives),
+    ]));
+    return drive.dev === holder.dev;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Why a chat's worktree that isn't at its path may only be out of reach, in words for the person,
+ * or null when it's there or really gone (removed, or pruned).
+ *
+ * The difference matters: a worktree that's gone is made again, and the chat starts over in it. One
+ * on a drive that isn't connected still holds the chat's work, so Ri leaves the chat pointing at it
+ * and the chat carries on there once the drive is back.
+ */
+export async function worktreeOutOfReach(worktreePath: string, drives: string | null = MAC_DRIVES): Promise<string | null> {
+  let problem = await folderProblem(worktreePath);
+  if (problem !== 'denied' && problem !== 'unresponsive') {
+    if (!problem) return null;
+    const chosen = chosenFolder();
+    if (await driveIsAway(worktreePath, drives)) problem = 'missing';
+    else problem = chosen && isInside(worktreePath, chosen) ? await folderProblem(chosen) : null;
+  }
+  switch (problem) {
+    case null:
+      return null;
+    case 'missing':
+    case 'file':
+      return `Ri can't find the drive or folder with this chat's work, ${worktreePath}. Connect the drive and try again. The chat carries on there once it's back.`;
+    case 'denied':
+      return `Ri isn't allowed to open the folder with this chat's work, ${worktreePath}. Check its permissions and try again.`;
+    case 'unresponsive':
+      return `The drive with this chat's work, ${worktreePath}, isn't responding. Try again once it is.`;
+  }
+}
+
 /**
  * The folder a new worktree of this agent goes in: the agent's own Worktree root, or its folder
  * inside this computer's worktrees folder. Throws when the chosen worktrees folder can't take it,

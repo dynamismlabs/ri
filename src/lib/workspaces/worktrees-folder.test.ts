@@ -12,6 +12,7 @@ import {
   worktreeRootForAgent,
   worktreesFolder,
   worktreesFolderSettings,
+  worktreeOutOfReach,
 } from './worktrees-folder';
 
 let sandbox: string;
@@ -190,5 +191,59 @@ describe('worktrees folder', () => {
     expect((error as Error).message).toContain("isn't responding");
     // The one hung look is shared, not repeated for every caller.
     expect(stat).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a worktree that is out of reach', () => {
+  const chosen = () => path.join(sandbox, 'Dev', 'worktrees');
+  const worktree = () => path.join(chosen(), 'bounce', 'bounce-1a2b3c');
+
+  it('is not one that is there', async () => {
+    await setWorktreesFolder(chosen());
+    fs.mkdirSync(worktree(), { recursive: true });
+    expect(await worktreeOutOfReach(worktree())).toBeNull();
+  });
+
+  it('is not one that was removed from a folder that is still there', async () => {
+    await setWorktreesFolder(chosen());
+    expect(await worktreeOutOfReach(worktree())).toBeNull();
+    // Nor one in Ri's own folder, which Ri makes again whenever it needs it.
+    expect(await worktreeOutOfReach(path.join(defaultWorktreesFolder(), 'bounce', 'bounce-1a2b3c'))).toBeNull();
+  });
+
+  it('is one whose worktrees folder went away with its drive', async () => {
+    await setWorktreesFolder(chosen());
+    fs.rmSync(path.join(sandbox, 'Dev'), { recursive: true });
+    const why = await worktreeOutOfReach(worktree());
+    expect(why).toContain(worktree());
+    expect(why).toContain('Connect the drive');
+    // A worktree outside that folder was never on the drive.
+    expect(await worktreeOutOfReach(path.join(sandbox, 'elsewhere', 'bounce-1a2b3c'))).toBeNull();
+  });
+
+  it('is one on a drive that is not connected, whatever the settings say now', async () => {
+    const drives = path.join(sandbox, 'Volumes');
+    fs.mkdirSync(drives);
+    const onDrive = path.join(drives, 'SSD', 'worktrees', 'bounce', 'bounce-1a2b3c');
+    expect(await worktreeOutOfReach(onDrive, drives)).toContain('Connect the drive');
+    // An ejected drive can leave its empty folder behind.
+    fs.mkdirSync(path.join(drives, 'SSD'));
+    expect(await worktreeOutOfReach(onDrive, drives)).toContain('Connect the drive');
+  });
+
+  it.skipIf(process.platform === 'win32')('is not one removed from a drive that is connected', async () => {
+    // /dev is a device of its own on every Mac and Linux computer, as a connected drive is.
+    expect(fs.statSync('/dev').dev).not.toBe(fs.statSync('/').dev);
+    expect(await worktreeOutOfReach('/dev/ri-no-such-folder/bounce-1a2b3c', '/')).toBeNull();
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('is one Ri may not open', async () => {
+    const locked = path.join(sandbox, 'locked');
+    fs.mkdirSync(locked, { mode: 0o000 });
+    try {
+      expect(await worktreeOutOfReach(path.join(locked, 'bounce', 'bounce-1a2b3c'))).toContain("isn't allowed");
+    } finally {
+      fs.chmodSync(locked, 0o755);
+    }
   });
 });

@@ -26,7 +26,7 @@ A worktree is a full copy of the project, and installing and building in it adds
 
 Chats that already have a worktree keep it where it is. Your other devices keep their chats' worktrees in Ri's own folder on that device.
 
-If the worktrees folder is on a drive that isn't connected, new chats won't start, and they say why. Connect the drive or choose another folder. If the folder was removed, press **Save** in Settings and Ri makes it again.
+If the worktrees folder is on a drive that isn't connected, new chats won't start, and they say why. Connect the drive or choose another folder. Chats already on that drive can't take messages until it's back, then carry on where they were. If the folder was removed, press **Save** in Settings and Ri makes it again.
 
 ## Work in parallel
 

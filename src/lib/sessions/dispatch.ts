@@ -75,7 +75,7 @@ import { executionStartPolicy, executionLifecyclePolicy, verifyLaunchReplay } fr
 import { closeExecutionAdmission } from './lifecycle-admission';
 import { admitChange } from '@/lib/transfer/moving';
 import { assertSupportedPermissionMode } from '@/lib/executor/permission-map';
-import { WorktreesFolderError } from '@/lib/workspaces/worktrees-folder';
+import { WorktreesFolderError, worktreeOutOfReach, worktreeRootForAgent } from '@/lib/workspaces/worktrees-folder';
 
 const execFileAsync = promisify(execFile);
 
@@ -964,6 +964,17 @@ export async function continueExecutionSession(
       invalidateHarnessSession(args.sessionId);
     }
     return getChatSessionWithExecution(args.sessionId);
+  }
+
+  // Before anything changes: work on a drive that isn't connected is out of
+  // reach, not gone. Reprovisioning would forget the worktree and its branch,
+  // and the chat would start over once the drive is back.
+  if (!isLive && session.worktreePath) {
+    const outOfReach = await worktreeOutOfReach(session.worktreePath);
+    if (outOfReach && session.execution?.status === 'active') throw new WorktreesFolderError('unavailable', outOfReach);
+    // Archiving already removed this one's worktree, so nothing there is at
+    // stake. It only needs somewhere to go, which throws when it has nowhere.
+    if (outOfReach) await worktreeRootForAgent(ws);
   }
 
   if (session.status === 'archived') {
