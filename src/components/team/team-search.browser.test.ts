@@ -11,11 +11,11 @@ beforeAll(async () => {
   `, [{ name:'team-search-data', setup(b) {
     const modules: Record<string,string> = {
       'team-context': `export const useTeam=()=>({member:{id:'me'}});export const useTeamNav=()=>({panel:'search',openPanel:panel=>window.openPanels.push(panel),openTask:id=>window.selected.push(['task',id]),openNote:id=>window.selected.push(['note',id]),openChat:id=>window.selected.push(['chat',id]),show:id=>window.selected.push(['view',id])});`,
-      'use-search': `export const useSearch=(query,mode,kind)=>({data:query?[{id:'task',entityType:'task',title:'Task result',createdAt:'2026-10-20'}, {id:'note',entityType:'note',title:kind==='decision'?'Decision result':'Note result',kind:kind||'note',createdAt:'2026-10-20'}]:[],isFetching:false});`,
+      'use-search': `export const useSearch=(query,mode,kind,type,period)=>({data:query||(query!==null&&period&&period!=='any')?[{id:'task',entityType:'task',title:'Task result',createdAt:'2026-10-20'}, {id:'note',entityType:'note',title:kind==='decision'?'Decision result':'Note result',kind:kind||'note',createdAt:'2026-10-20'}]:[],isFetching:false});`,
       'use-recents': `export const useRecents=()=>({data:[{id:'recent',entityType:'task',title:'Recent shared task',hasBody:false},{id:'recent-note',entityType:'note',title:'Recent shared note',hasBody:true}]});`,
       'use-tasks': `export const useCreateTask=()=>({mutateAsync:async()=>({id:'new-task'})});`,
       'use-notes': `export const useCreateNote=()=>({mutateAsync:async()=>({id:'new-note'})});`,
-      'trpc/client': `export const trpc={team:{ai:{searchChats:{queryOptions:input=>({queryKey:['chat-search',input],queryFn:async()=>{window.chatReads.push(input.query);return []}})}}}};`,
+      'trpc/client': `export const trpc={team:{ai:{searchChats:{queryOptions:input=>({queryKey:['chat-search',input],queryFn:async()=>{window.chatReads.push(input.query);window.chatPeriods=[...(window.chatPeriods??[]),input.period??null];return []}})}}}};`,
       'space-selector': `export const useConnectedTeams=()=>({data:[]});`,
     };
     for(const[name,contents]of Object.entries(modules)){b.onResolve({filter:new RegExp('/'+name+'$')},()=>({path:name,namespace:'search-data'}));b.onLoad({filter:new RegExp('^'+name+'$'),namespace:'search-data'},()=>({contents,loader:'tsx',resolveDir:process.cwd()}));}
@@ -70,5 +70,25 @@ it.skipIf(!enabled)('opens on Tasks from the task entry, filters recent notes an
     expect(await filters.locator('[aria-pressed="true"]').innerText()).toBe('All');
     await page.getByText('Recent shared note', { exact: true }).waitFor();
     expect(await page.evaluate('window.openPanels')).toEqual(['search', 'search']);
+  } finally { await page.close(); }
+}, 30_000);
+
+it.skipIf(!enabled)('passes the time to chats only once one is picked, and the Chats filter never claims there is nothing new', async () => {
+  const page = await fixture.browser.newPage();testTimeouts(page, 8000);
+  try {
+    await page.goto(fixture.url);
+    const search = page.getByRole('combobox');
+    await search.fill('result');
+    // A team on an older Ri doesn't know the option, so any time leaves it out. Its results have no changedAt either.
+    await page.getByText(/^Oct (19|20)(, \d{4})?$/).first().waitFor();
+    await expect.poll(() => page.evaluate('window.chatPeriods')).toEqual([null]);
+    await page.getByRole('button', { name: /^Time:/ }).click();
+    await page.getByRole('menuitemradio', { name: /Past month/ }).click();
+    await expect.poll(() => page.evaluate('window.chatPeriods')).toEqual([null, 'month']);
+    await search.fill('');
+    await page.getByText('Task result',{exact:true}).waitFor();
+    await page.getByRole('button', { name: 'Chats' }).click();
+    await page.getByText('Type to search chats',{exact:true}).waitFor();
+    expect(await page.getByText(/Nothing new/).count()).toBe(0);
   } finally { await page.close(); }
 }, 30_000);

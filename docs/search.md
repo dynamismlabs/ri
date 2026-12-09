@@ -83,6 +83,31 @@ meaning half works. People's version: `guide/guides/search.md`.
   every event: 119k messages and 79M characters on the owner's Home, mostly
   agent output.
 
+- **Recency is a filter, never part of the order (2026-12-09, Trey).** Search
+  is for the whole history, so ⌘K has a time menu (past week, month, year)
+  and shows each record's day, and the order stays best match first. Tested on
+  the owner's records with 42 searches that each have one right answer: the
+  top ten of a fused list differ by about 14%, so a boost big enough to notice
+  swamps the match. Fading a quarter of the score over 90 days cut right
+  answers in first place from 20 to 12, and from 14 to 2 for records untouched
+  for 90 days. Sinking finished work in the half that searches by meaning
+  dropped all 11 finished targets out of the top ten, so open-first stays a
+  keyword rule. There's no newest-first order either: a search by meaning
+  always returns its nearest records however far off, and sorting by date
+  would lead with the recent ones that don't match.
+- **A record's dates are when it was made and when its content last changed**
+  (its newest `entity_versions` row). Never `updated_at`: opening a record or
+  moving it in a list bumps it too, and it put 118 of the owner's tasks in the
+  past month where 26 had really been made or changed. A team's record saved
+  here gets no version when a teammate edits it, so it also goes by when the
+  team last changed it (`source.updatedAt`, which a team doesn't bump for
+  opening). That counts a status change or a move on the team's board too:
+  showing one extra record beats missing an edit. A period keeps a record when
+  either date falls in it, so `until` finds what was made in March and edited
+  since. The vector index filters before it ranks (`rowid IN`), so a narrowed
+  search fills its limit. The `search` action returns both dates and takes
+  `since` and `until`, so agents can tell an old note from a current one.
+
 ## Pieces
 
 | Piece | File | Does |

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SEARCH_FILTERS, type SearchFilter } from '@/constants/commands';
-import { keepsRecord, searchNarrowing, stepFilter, takeFilterPrefix } from './search-query';
+import { SEARCH_PERIOD_IDS, SEARCH_PERIODS } from '@/lib/search/period';
+import { filterHasDates, keepsRecord, listsNewest, searchNarrowing, stepFilter, takeFilterPrefix, takePeriodPrefix } from './search-query';
 
 const PERSONAL: SearchFilter[] = ['all', 'task', 'note', 'decision', 'stream', 'command'];
 
@@ -29,6 +30,27 @@ describe('takeFilterPrefix', () => {
         expect(takeFilterPrefix(`${prefix} words`, every)).toEqual({ filter, query: 'words' });
       }
     }
+  });
+});
+
+describe('periods', () => {
+  it('moves a typed time into its period and keeps the words after it', () => {
+    expect(takePeriodPrefix('week: dentist')).toEqual({ period: 'week', query: 'dentist' });
+    expect(takePeriodPrefix('  Year:')).toEqual({ period: 'year', query: '' });
+    expect(takePeriodPrefix('this week: dentist')).toBeNull();
+    expect(takePeriodPrefix('weekly review')).toBeNull();
+    for (const period of SEARCH_PERIOD_IDS) {
+      const { prefix } = SEARCH_PERIODS[period];
+      if (prefix) expect(takePeriodPrefix(`${prefix} words`)).toEqual({ period, query: 'words' });
+    }
+  });
+
+  it('narrows what has dates, and alone lists what is new except chats', () => {
+    expect(PERSONAL.filter(filterHasDates)).toEqual(['all', 'task', 'note', 'decision', 'stream']);
+    expect(listsNewest('all', 'week')).toBe(true);
+    expect(listsNewest('all', 'any')).toBe(false);
+    expect(listsNewest('command', 'week')).toBe(false);
+    expect(listsNewest('chat', 'week')).toBe(false);
   });
 });
 

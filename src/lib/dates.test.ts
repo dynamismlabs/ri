@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   toDateOnly,
+  describeDay,
+  parseInstant,
   parseLocalDate,
   startOfLocalDay,
   calendarDaysUntil,
@@ -113,5 +115,19 @@ describe('isPastDate', () => {
 
   it('is false when unset', () => {
     expect(isPastDate(null, noon)).toBe(false);
+  });
+});
+
+describe('describeDay', () => {
+  const now = new Date(2026, 11, 9, 12);
+
+  it('names the local day, with the year only when it is another one', () => {
+    expect(describeDay(new Date(2026, 10, 3, 9).toISOString(), now)).toBe('Nov 3');
+    expect(describeDay(new Date(2025, 0, 2, 9).toISOString(), now)).toBe('Jan 2, 2025');
+  });
+
+  it('reads SQLite\u2019s own timestamps as UTC', () => {
+    expect(parseInstant('2026-11-03 23:30:00').toISOString()).toBe('2026-11-03T23:30:00.000Z');
+    expect(parseInstant('2026-11-03T23:30:00.000Z').toISOString()).toBe('2026-11-03T23:30:00.000Z');
   });
 });

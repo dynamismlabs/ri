@@ -6,7 +6,7 @@ import { openLauncher } from '@/components/workspaces/launcher/launcher-store';
 import { HOTKEYS, matchesHotkey, PALETTE_COMMANDS, SEARCH_FILTERS, type PaletteCommand, type SearchFilter } from '@/constants/commands';
 import { CommandSearchItems } from '@/components/shared/command-search-items';
 import { useRecents } from '@/hooks/use-recents';
-import { keepsRecord, searchNarrowing, usePaletteQuery } from '@/lib/client/search-query';
+import { keepsRecord, listsNewest, searchNarrowing, usePaletteQuery } from '@/lib/client/search-query';
 import { RecentSearchItems } from '@/components/shared/recent-search-items';
 import { SearchPalette } from '@/components/shared/search-palette';
 import { useSearch } from '@/hooks/use-search';
@@ -24,7 +24,7 @@ export function TeamSearch() {
   const nav = useTeamNav();
   const open = nav.panel === 'search';
   const palette = usePaletteQuery(TEAM_FILTERS);
-  const { filter, query, reset } = palette;
+  const { filter, period, query, reset } = palette;
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -50,10 +50,11 @@ export function TeamSearch() {
   const searchesRecords = filter !== 'command' && filter !== 'chat';
   const searchesChats = filter === 'all' || filter === 'chat';
   const recent = useRecents(25, open);
-  const deferred = useDeferredValue(open && !isCommand ? searchQuery : '');
+  const deferred = useDeferredValue(open && !isCommand ? searchQuery : null);
+  const hasQuery = !isCommand && (searchQuery.length > 0 || listsNewest(filter, period));
   const narrowing = searchNarrowing(filter);
-  const results = useSearch(searchesRecords ? deferred : '', 'keyword', narrowing.kind, narrowing.type);
-  const chats = useQuery({ ...trpc.team.ai.searchChats.queryOptions({ query: deferred }), enabled: open && deferred.length > 0 && searchesChats });
+  const results = useSearch(searchesRecords ? deferred : null, 'keyword', narrowing.kind, narrowing.type, period);
+  const chats = useQuery({ ...trpc.team.ai.searchChats.queryOptions({ query: deferred ?? '', ...(period !== 'any' ? { period } : {}) }), enabled: open && Boolean(deferred) && searchesChats });
   const recentItems = searchesRecords ? (recent.data ?? []).filter(item => keepsRecord(filter, item)) : [];
   const create = useTeamCreateRecord();
   const close = () => { reset(); nav.openPanel(null); };
@@ -76,9 +77,9 @@ export function TeamSearch() {
   const fetching = (searchesRecords && results.isFetching) || (searchesChats && chats.isFetching);
   const hint = filter === 'all' ? 'Type to search across tasks, notes, and chats' : SEARCH_FILTERS[filter].hint;
   return <SearchPalette inputRef={inputRef} open={open} onOpenChange={next => { if (!next) close(); }} query={query} onQueryChange={palette.type}
-    filters={TEAM_FILTERS} filter={filter} onFilterChange={palette.setFilter}
-    searchQuery={isCommand ? '' : searchQuery} results={searchesRecords ? (results.data ?? []).filter(result => keepsRecord(filter, result)) : []} chats={searchesChats ? chats.data ?? [] : []}
-    beforeResults={isCommand ? <CommandSearchItems commands={commands} query={searchQuery} onSelect={execute}/> : !searchQuery && (recentItems.length ? <RecentSearchItems items={recentItems} onSelect={(type, id) => { close(); if (type === 'task') nav.openTask(id); else nav.openNote(id); }} /> : <p className="p-8 text-center text-[11px] text-muted-foreground">{hint}</p>)}
+    filters={TEAM_FILTERS} filter={filter} onFilterChange={palette.setFilter} period={period} onPeriodChange={palette.setPeriod}
+    searchQuery={isCommand ? '' : searchQuery} results={searchesRecords ? (results.data ?? []).filter(result => keepsRecord(filter, result)) : []} chats={searchesChats && searchQuery ? chats.data ?? [] : []}
+    beforeResults={isCommand ? <CommandSearchItems commands={commands} query={searchQuery} onSelect={execute}/> : !hasQuery && (recentItems.length ? <RecentSearchItems items={recentItems} onSelect={(type, id) => { close(); if (type === 'task') nav.openTask(id); else nav.openNote(id); }} /> : <p className="p-8 text-center text-[11px] text-muted-foreground">{hint}</p>)}
     searching={!isCommand && (deferred !== searchQuery || fetching)} fetching={fetching}
     error={results.error || chats.error ? apiErrorText(results.error ?? chats.error) : null}
     onRetry={() => { void results.refetch(); void chats.refetch(); }}
