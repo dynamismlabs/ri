@@ -87,6 +87,19 @@ describe('the local model installer', () => {
     expect(localModelInstalled(nomic)).toBe(false);
   });
 
+  it('downloads a model again when it was removed after being installed', async () => {
+    const bge = model('bge-small');
+    const fetch = fetcher();
+    const installer = new LocalModelInstaller(bge, supported, fetch);
+    await installer.install();
+    // Another model was chosen, so this one's files went.
+    await removeLocalModelsExcept(null);
+    expect(installer.status().phase).toBe('not-installed');
+    await installer.install();
+    expect(localModelInstalled(bge)).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
   it('knows which computers the engine runs on', () => {
     expect(localEnginePlatform('darwin', 'arm64').supported).toBe(true);
     expect(localEnginePlatform('darwin', 'x64')).toMatchObject({ supported: false, unavailable: expect.stringContaining('Intel Macs') });

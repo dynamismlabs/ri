@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 /** A stand-in model: each text's vector comes from its hash, so equal text, equal vector. */
-function provider(options: { model?: string; dimensions?: number; kind?: 'local' | 'custom'; embed?: EmbeddingProvider['embed'] } = {}) {
+function provider(options: { model?: string; dimensions?: number; kind?: EmbeddingProvider['kind']; embed?: EmbeddingProvider['embed'] } = {}) {
   const dimensions = options.dimensions ?? 4;
   const embed = vi.fn(options.embed ?? (async (texts: string[]) => texts.map((text) => vectorFor(text, dimensions))));
   const value: EmbeddingProvider = { kind: options.kind ?? 'local', model: options.model ?? 'test:model-a', dimensions, label: 'Test model', embed };
@@ -167,6 +167,20 @@ describe('the search index', () => {
     const working = provider({ kind: 'custom' });
     await runSearchIndex({ provider: working.provider });
     expect(working.embed).toHaveBeenCalledOnce();
+    expect(rows()).toHaveLength(2);
+  });
+
+  it('stops at a service’s temporary failure and indexes every record on the next run', async () => {
+    q.createTask({ title: 'First', rawInput: 'First' });
+    q.createTask({ title: 'Second', rawInput: 'Second' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const limited = provider({ kind: 'service', embed: async () => { throw new Error('The provider answered 429: rate limited.'); } });
+    await runSearchIndex({ provider: limited.provider });
+    expect(rows()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith('[search] indexing stopped:', 'The provider answered 429: rate limited.');
+    // Nothing was set aside as a record the model can't read.
+    const working = provider({ kind: 'service' });
+    await runSearchIndex({ provider: working.provider });
     expect(rows()).toHaveLength(2);
   });
 

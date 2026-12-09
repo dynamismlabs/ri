@@ -26,7 +26,7 @@ import {
 } from './embed';
 import { localModelDownloadAllowed, removeLocalModelsExcept, type LocalModelStatus } from './local/install';
 import { LOCAL_MODELS } from './local/model';
-import { localInstaller, resolveProvider, spaceOf, type EmbeddingProvider, type ProviderResolution } from './provider';
+import { choiceModelId, localInstaller, resolveProvider, SearchProviderChanged, spaceOf, type EmbeddingProvider, type ProviderResolution } from './provider';
 import { readSearchSettings, type SearchChoice, type SearchSettings } from './settings';
 import { readSpace, resetSpace, spaceMatches } from './space';
 
@@ -126,9 +126,11 @@ function schedule(delay: number): void {
 export function runSearchIndex(resolution?: ProviderResolution): Promise<void> {
   const s = state();
   if (s.running) { s.again = true; return s.running; }
-  s.running = perfScope('timer:search-index', () => indexOnce(resolution ?? resolveProvider()))
+  s.running = perfScope('timer:search-index', () => indexOnce(resolution ?? resolveProvider(), !resolution))
     .then(() => { s.lastError = undefined; })
     .catch((error: unknown) => {
+      // Stopped because the person switched provider: not an error to show.
+      if (error instanceof SearchProviderChanged) return;
       s.lastError = error instanceof Error ? error.message : String(error);
       console.warn('[search] indexing stopped:', s.lastError);
     })
@@ -148,7 +150,8 @@ export function retryLocalModel(): void {
   schedule(0);
 }
 
-async function indexOnce(resolution: ProviderResolution): Promise<void> {
+/** `fromSettings`: the provider came from the saved choice, so a change to it ends the run. */
+async function indexOnce(resolution: ProviderResolution, fromSettings: boolean): Promise<void> {
   if (isTeamAuthority()) return;
   if (!('provider' in resolution)) {
     if (resolution.kind === 'local') ensureLocalModel();
@@ -167,6 +170,9 @@ async function indexOnce(resolution: ProviderResolution): Promise<void> {
   const batchSize = provider.kind === 'local' ? 1 : CUSTOM_BATCH;
   let failures = 0;
   for (let start = 0; start < keys.length; start += batchSize) {
+    // The person chose something else: nothing more goes to this provider.
+    // The next run starts on the new choice.
+    if (fromSettings && choiceModelId(readSearchSettings().choice) !== provider.model) return;
     const batch = keys.slice(start, start + batchSize).flatMap((key) => prepare(db, key, s.failed));
     if (batch.length) {
       try {
@@ -179,9 +185,10 @@ async function indexOnce(resolution: ProviderResolution): Promise<void> {
         });
         failures = 0;
       } catch (error) {
-        // Another provider failing is the provider (down, key refused): stop and
-        // try again later. The local model failing on one record is that record.
-        if (provider.kind === 'custom' || ++failures >= 3) throw error;
+        // A service or another provider failing is the provider (down, rate
+        // limited, key refused): stop and try every record again later. The
+        // local model failing on one record is that record.
+        if (provider.kind !== 'local' || ++failures >= 3) throw error;
         for (const item of batch) s.failed.set(item.key, item.hash);
       }
     }

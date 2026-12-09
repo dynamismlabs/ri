@@ -121,10 +121,32 @@ export function customProvider(custom: CustomProvider, options: { apiKey?: strin
     embed: async (texts) => checkSize(await embedWithEndpoint({
       baseUrl: custom.baseUrl,
       model: custom.model,
-      apiKey: options.apiKey !== undefined ? options.apiKey : await searchKey('custom'),
+      apiKey: options.apiKey !== undefined ? options.apiKey : await customKeyFor(custom.baseUrl),
       fetcher: options.fetcher,
     }, texts), custom.dimensions),
   };
+}
+
+/**
+ * The saved key for another provider, only while it's still the address it
+ * was given for. A run that started before the person switched address would
+ * otherwise send the new address's key to the old one.
+ */
+async function customKeyFor(baseUrl: string): Promise<string | null> {
+  if (readSearchSettings().custom?.baseUrl !== baseUrl) throw new SearchProviderChanged();
+  return searchKey('custom');
+}
+
+/** The person chose something else while a run was using this provider. The run stops. */
+export class SearchProviderChanged extends Error {
+  constructor() { super('The search provider changed.'); }
+}
+
+/** The vector space a choice makes, without loading or checking anything. */
+export function choiceModelId(choice: SearchChoice): string {
+  if (choice.kind === 'local') return LOCAL_MODELS[choice.model].space;
+  if (choice.kind === 'service') return serviceModelId(SERVICES[choice.service], choice.model);
+  return customModelId(choice);
 }
 
 /** What indexes and searches this Home now, or why nothing can. */

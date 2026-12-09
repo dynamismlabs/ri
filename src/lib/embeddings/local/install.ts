@@ -74,8 +74,11 @@ export class LocalModelInstaller {
     const totalBytes = localModelBytes(this.model);
     if (!this.platform.supported) return { phase: 'unsupported', downloadedBytes: 0, totalBytes, unavailable: this.platform.unavailable };
     const installed = !this.operation && localModelInstalled(this.model);
+    // The disk decides: a model removed since it was installed (another was
+    // chosen) is not installed, whatever this installer last did.
+    const phase = installed ? 'installed' : this.phase === 'installed' ? 'not-installed' : this.phase;
     return {
-      phase: installed ? 'installed' : this.phase,
+      phase,
       downloadedBytes: installed ? totalBytes : this.downloaded,
       totalBytes,
       ...(this.error && !installed ? { error: this.error } : {}),

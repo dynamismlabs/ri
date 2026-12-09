@@ -7,7 +7,8 @@ import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { embedWithEndpoint, normalizeBaseUrl } from './custom';
 import { stopSearchIndex } from './indexer';
 import { LOCAL_MODELS, localModelFolder } from './local/model';
-import { customModelId, customProvider, resolveProvider, serviceProvider } from './provider';
+import { customModelId, customProvider, resolveProvider, SearchProviderChanged, serviceProvider } from './provider';
+import { runSearchIndex } from './indexer';
 import { searchIndexRouter } from './router';
 import { SERVICES } from './services';
 import { readSearchSettings, saveSearchChoice, searchKey } from './settings';
@@ -192,5 +193,27 @@ describe('Settings, Search', () => {
     const status = await caller().useLocal({ model: 'nomic-embed' });
     expect(status).toMatchObject({ choice: { kind: 'local', model: 'nomic-embed' }, mode: 'keywords', label: 'Nomic Embed Text v1.5' });
     expect(readSearchSettings().keys.services).toEqual(['openai']);
+  });
+
+  it('never sends a new address’s key to the address a running index started with', async () => {
+    await saveSearchChoice({ kind: 'custom', baseUrl: 'https://old.example.test/v1', model: 'm', dimensions: 3 }, 'old-key');
+    const old = customProvider({ baseUrl: 'https://old.example.test/v1', model: 'm', dimensions: 3 }, { fetcher: endpoint(3) as never });
+    await saveSearchChoice({ kind: 'custom', baseUrl: 'https://new.example.test/v1', model: 'm', dimensions: 3 }, 'new-key');
+    await expect(old.embed(['a'], 'document')).rejects.toBeInstanceOf(SearchProviderChanged);
+  });
+
+  it('stops a running index when the person switches provider, and sends it nothing more', async () => {
+    for (let index = 0; index < 20; index++) q.createTask({ title: `Task ${index}`, rawInput: `Task ${index}` });
+    await saveSearchChoice({ kind: 'custom', baseUrl: 'https://old.example.test/v1', model: 'm', dimensions: 3 }, 'old-key');
+    const answer = endpoint(3);
+    const calls: Array<{ url: string; key: unknown }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), key: (init?.headers as Record<string, string> | undefined)?.authorization });
+      // The person switches while the first batch of 16 is being indexed.
+      if (calls.length === 1) await saveSearchChoice({ kind: 'custom', baseUrl: 'https://new.example.test/v1', model: 'm', dimensions: 3 }, 'new-key');
+      return answer(url, init);
+    }));
+    await runSearchIndex();
+    expect(calls).toEqual([{ url: 'https://old.example.test/v1/embeddings', key: 'Bearer old-key' }]);
   });
 });
