@@ -71,6 +71,10 @@ describe('the local embedding engine', () => {
     // Nothing from the server's environment beyond what Node needs: no keys, no Home paths.
     expect(Object.keys(options.env).every((name) => !/KEY|TOKEN|SECRET|RI_ROOT|RI_DB/.test(name))).toBe(true);
     expect(JSON.parse(options.env.RI_EMBEDDING_ENGINE)).toMatchObject({ dir, model: 'model_q4.onnx', pooling: 'sentence', maxTokens: 2048 });
+    // 8-bit math that can't overflow on x64 processors without VNNI, where the fast path collapses some models.
+    expect(JSON.parse(options.env.RI_EMBEDDING_ENGINE).session).toMatchObject({
+      executionProviders: ['cpu'], interOpNumThreads: 1, extra: { session: { x64quantprecision: '1' } },
+    });
     // Neither the child nor its error pipe keeps a CLI process open once it's answered.
     expect(children[0].unref).toHaveBeenCalled();
     expect(children[0].stderr.unref).toHaveBeenCalled();

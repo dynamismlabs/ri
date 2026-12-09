@@ -29,6 +29,16 @@ meaning half works. People's version: `guide/guides/search.md`.
   Macs, Windows and Linux on x64 and arm64. Intel Macs have none: there,
   search uses keywords unless the person picks another provider, and Settings
   says why (`localEnginePlatform`). Same platform story as local speech.
+- **Exact 8-bit math on every x64 processor (2026-12-09).** Without VNNI (AMD
+  before Zen 4, Intel before Ice Lake), onnxruntime's fast 8-bit math
+  overflows. On GitHub's AMD EPYC 7763 runners, Linux and Windows alike,
+  Granite 97M scored 0.999 for every text, and Nomic, Arctic L and BGE-M3
+  drifted by up to 0.02. `session.x64quantprecision` fixes it: every model
+  gave the same numbers on AMD EPYC 7763 and 9V74 and Intel Xeon 6975P. The
+  price is the 8-bit models (not the default) running two to three times
+  slower on x64, VNNI or not. It's on for all x64 because Node can't ask
+  Windows whether the processor has VNNI, and a wrong answer costs more than
+  a slow one (`sessionOptions` in `engine.ts`).
 - **Three kinds of choice, grouped (2026-12-08, Trey).** Settings, Search
   offers models on the computer, services where the person only adds an API
   key, and last "Another provider" for any OpenAI-compatible `/embeddings`

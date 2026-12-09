@@ -86,9 +86,7 @@ process.on('message', (message) => {
 process.on('disconnect', () => process.exit(0));
 (async () => {
   tokenizer = new Tokenizer(read('tokenizer.json'), read('tokenizer_config.json'));
-  session = await ort.InferenceSession.create(path.join(config.dir, config.model), {
-    executionProviders: ['cpu'], intraOpNumThreads: config.threads, interOpNumThreads: 1,
-  });
+  session = await ort.InferenceSession.create(path.join(config.dir, config.model), config.session);
   inputs = Object.fromEntries((session.inputMetadata || []).map((meta) => [meta.name, meta]));
   process.send({ ready: true });
 })().catch((error) => process.send({ fatal: String((error && error.message) || error) }, () => process.exit(1)));
@@ -106,6 +104,30 @@ function passThrough(): Record<string, string> {
 /** Threads for one record: half the cores, at most four, so a backfill leaves the computer usable. */
 function engineThreads(): number {
   return Math.max(1, Math.min(4, Math.floor(os.availableParallelism() / 2)));
+}
+
+/**
+ * How the child opens the model. On an x64 processor without VNNI (AMD before
+ * Zen 4, Intel before Ice Lake, so many Windows and Linux PCs), onnxruntime's
+ * fast 8-bit math adds pairs of products into 16 bits, and they overflow.
+ * Measured on GitHub's runners (2026-12-09): on an AMD EPYC 7763, Linux and
+ * Windows alike, Granite 97M scored 0.999 for every text and Nomic, Arctic L
+ * and BGE-M3 drifted by up to 0.02. With x64quantprecision every model gave
+ * the same numbers on every processor tried. On processors
+ * with VNNI both give identical vectors, but the exact math makes the 8-bit
+ * models (BGE-M3, Arctic, GTE ModernBERT, Granite) two to three times slower
+ * to load and run. A wrong answer costs more than a slow one, and Windows has
+ * no way to ask for VNNI from Node, so it's on for every x64 processor. Apple
+ * chips and arm64 never take that path, and the default 4-bit model doesn't
+ * either (docs/search.md).
+ */
+export function sessionOptions() {
+  return {
+    executionProviders: ['cpu'],
+    intraOpNumThreads: engineThreads(),
+    interOpNumThreads: 1,
+    extra: { session: { x64quantprecision: '1' } },
+  };
 }
 
 /** The model files are complete, by size. Their hashes were checked when they were installed. */
@@ -226,7 +248,7 @@ export class LocalEmbeddingEngine {
       dir: this.dir,
       model: this.model.modelFile,
       pooling: this.model.pooling,
-      threads: engineThreads(),
+      session: sessionOptions(),
       maxTokens: this.model.maxTokens,
     };
     this.stderr = '';
