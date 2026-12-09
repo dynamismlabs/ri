@@ -35,7 +35,7 @@ const config = JSON.parse(process.env.RI_EMBEDDING_ENGINE);
 const ort = require(config.ort);
 const { Tokenizer } = require(config.tokenizers);
 const read = (name) => JSON.parse(fs.readFileSync(path.join(config.dir, name), 'utf8'));
-let session, tokenizer;
+let session, tokenizer, inputs;
 function tokens(text) {
   const ids = tokenizer.encode(text).ids;
   if (ids.length <= config.maxTokens) return ids;
@@ -47,8 +47,19 @@ async function embed(text) {
   const ids = tokens(text);
   const n = ids.length;
   const feeds = { input_ids: int64(BigInt64Array.from(ids, BigInt), n), attention_mask: int64(new BigInt64Array(n).fill(1n), n) };
-  // BERT-style graphs also take segment ids (all one segment here).
-  if (session.inputNames.includes('token_type_ids')) feeds.token_type_ids = int64(new BigInt64Array(n), n);
+  for (const name of session.inputNames) {
+    const meta = inputs[name];
+    // BERT-style graphs take segment ids (all one segment here), decoder ones positions.
+    if (name === 'token_type_ids') feeds[name] = int64(new BigInt64Array(n), n);
+    else if (name === 'position_ids') feeds[name] = int64(BigInt64Array.from({ length: n }, (_, i) => BigInt(i)), n);
+    // A decoder exported for generation takes a key-value cache: empty, since
+    // each record is read whole. Multimodal graphs take image, video and audio
+    // features: none, for text.
+    else if (name.startsWith('past_key_values.') || /_features$/.test(name)) {
+      const shape = meta.shape.map((d, i) => (typeof d === 'number' ? d : name.startsWith('past_key_values.') && i === 0 ? 1 : 0));
+      feeds[name] = new ort.Tensor(meta.type, meta.type === 'float16' ? new Uint16Array(0) : new Float32Array(0), shape);
+    }
+  }
   let vector;
   if (config.pooling === 'sentence') {
     vector = Float32Array.from((await session.run(feeds, ['sentence_embedding'])).sentence_embedding.data);
@@ -57,6 +68,7 @@ async function embed(text) {
     const width = hidden.dims[2];
     vector = new Float32Array(width);
     if (config.pooling === 'cls') vector.set(hidden.data.subarray(0, width));
+    else if (config.pooling === 'last') vector.set(hidden.data.subarray((n - 1) * width, n * width));
     else for (let row = 0; row < n; row++) for (let col = 0; col < width; col++) vector[col] += hidden.data[row * width + col] / n;
   }
   let length = 0;
@@ -77,6 +89,7 @@ process.on('disconnect', () => process.exit(0));
   session = await ort.InferenceSession.create(path.join(config.dir, config.model), {
     executionProviders: ['cpu'], intraOpNumThreads: config.threads, interOpNumThreads: 1,
   });
+  inputs = Object.fromEntries((session.inputMetadata || []).map((meta) => [meta.name, meta]));
   process.send({ ready: true });
 })().catch((error) => process.send({ fatal: String((error && error.message) || error) }, () => process.exit(1)));
 `;

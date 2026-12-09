@@ -23,13 +23,25 @@ In **Settings**, under **Search**, pick one of these. Switching indexes every re
 
 Free and private. The model downloads by itself when you pick it, and only the one you use is kept.
 
-| Model | Download | Good for |
-| --- | --- | --- |
-| **EmbeddingGemma 300M** (recommended) | 210 MB | Over 100 languages. The best all-round choice. |
-| **Nomic Embed Text v1.5** | 140 MB | English only. Faster and lighter, and very good at finding the right record. |
-| **BGE Small** | 35 MB | English only. The lightest, for older computers. It reads the first 400 or so words of each record. |
+Settings lists every model Ri can run, best first. The order comes from a test on real tasks: searches that describe a task without using its words, and how often each model found the right one. Each row shows that quality as dots, plus the languages it reads, its download and how much memory it uses.
 
-The others read about the first 1,500 words of each record. Keyword search always covers the whole thing.
+| Model | Languages | Download | Good for |
+| --- | --- | --- | --- |
+| **EmbeddingGemma 300M** (recommended) | 100+ | 210 MB | The best all-round choice. |
+| **Harrier 0.6B** | Many | 400 MB | As good, but several times slower and needs about twice the memory. |
+| **Qwen3 Embedding 0.6B** | 100+ | 1.1 GB | As good, but needs about 3 GB of memory and is the slowest. |
+| **EmbeddingGemma 2** | 100+ | 350 MB | Google's newer EmbeddingGemma, under the Apache license. Close behind, and slower. |
+| **Granite Embedding English r2** | English | 160 MB | Half the memory of EmbeddingGemma, and nearly as good. |
+| **Arctic Embed L v2** and **M v2** | Many | 590 and 330 MB | Many languages, more memory. |
+| **Granite Embedding Small English r2** | English | 55 MB | Small and quick. |
+| **Harrier 270M** | Many | 365 MB | A smaller Harrier. |
+| **BGE Small** | English | 35 MB | The lightest and fastest, for older computers. It reads the first 400 or so words of each record. |
+| **Nomic Embed Text v1.5** | English | 130 MB | Widely used, and the same model Ollama offers. |
+| **GTE ModernBERT** | English | 150 MB | English text. |
+| **BGE-M3** | 100+ | 590 MB | Many languages, about 2 GB of memory. |
+| **Granite Embedding 97M Multilingual r2** | 200+ | 140 MB | The smallest that reads many languages. |
+
+Every model reads about the first 1,500 words of each record, except BGE Small. Keyword search always covers the whole thing.
 
 Macs with Apple silicon, Windows, and Linux on Intel or ARM processors all run them. A model loads when there's something to index or search, and unloads after five quiet minutes. Intel Macs can't run them, so on an Intel Mac search uses keywords unless you pick a service.
 

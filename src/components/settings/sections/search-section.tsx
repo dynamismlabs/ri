@@ -16,7 +16,7 @@ import { DEFAULT_LOCAL_MODEL, LOCAL_MODEL_IDS, LOCAL_MODELS, localModelBytes, ty
 import { SERVICE_IDS, SERVICES, type ServiceId } from '@/lib/embeddings/services';
 import type { SearchIndexStatus } from '@/lib/embeddings/indexer';
 
-const mb = (bytes: number) => `${Math.round(bytes / 1024 ** 2)} MB`;
+const mb = (bytes: number) => bytes >= 1000 * 1024 ** 2 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
 const count = (value: number) => value.toLocaleString();
 
 /** One radio value per option: a local model, a service, or another provider. */
@@ -56,13 +56,21 @@ export function SearchSection() {
 
       <ChoiceGroup asChild name="search-provider" value={selected} disabled={useLocal.isPending} onValueChange={(value) => choose(value as Option)}>
         <div role="group" aria-label="What indexes your records" className="space-y-6">
-          <Group title="On this computer" note={status.localSupported ? 'Your records stay on this computer, and it costs nothing. The model downloads by itself and is kept out of backups.' : status.localUnavailable}>
+          <Group title="On this computer" note={status.localSupported ? 'Your records stay on this computer, and it costs nothing. Best first, by how well each found the right task in a test on real tasks. The model downloads by itself and is kept out of backups.' : status.localUnavailable}>
             {LOCAL_MODEL_IDS.map((id) => {
               const model = LOCAL_MODELS[id];
               return (
                 <Choice key={id} value={`local:${id}`} disabled={!status.localSupported}
-                  title={<>{model.label}<span className="font-normal text-muted-foreground">{model.maker}, {mb(localModelBytes(model))}</span>{id === DEFAULT_LOCAL_MODEL && <StatusBadge>Recommended</StatusBadge>}<InUse when={active === `local:${id}`} /></>}
-                  description={model.summary} />
+                  title={<>{model.label}<span className="font-normal text-muted-foreground">{model.maker}</span>{id === DEFAULT_LOCAL_MODEL && <StatusBadge>Recommended</StatusBadge>}<InUse when={active === `local:${id}`} /></>}
+                  description={<>
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span className="flex items-center gap-1">Quality <Dots value={model.quality} /></span>
+                      <span>{model.languages}</span>
+                      <span>{mb(localModelBytes(model))} download</span>
+                      <span>Up to {memory(model.memory)}</span>
+                    </span>
+                    <span className="mt-0.5 block">{model.summary}</span>
+                  </>} />
               );
             })}
           </Group>
@@ -93,6 +101,20 @@ export function SearchSection() {
         ))}.
       </p>
     </div>
+  );
+}
+
+const memory = (megabytes: number) => megabytes >= 1000 ? `${(megabytes / 1024).toFixed(1)} GB memory` : `${Math.round(megabytes / 10) * 10} MB memory`;
+
+/** Five dots for a 1 to 10 rating, the way Voice shows its models. */
+function Dots({ value }: { value: number }) {
+  const filled = Math.round(value / 2);
+  return (
+    <span className="inline-flex items-center gap-0.5" role="img" aria-label={`${filled} of 5`}>
+      {Array.from({ length: 5 }, (_, index) => (
+        <span key={index} className={`inline-block h-1.5 w-1.5 rounded-full ${index < filled ? 'bg-blue-500' : 'bg-muted-foreground/20'}`} />
+      ))}
+    </span>
   );
 }
 

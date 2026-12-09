@@ -33,13 +33,24 @@ meaning half works. People's version: `guide/guides/search.md`.
   offers models on the computer, services where the person only adds an API
   key, and last "Another provider" for any OpenAI-compatible `/embeddings`
   endpoint (Ollama, LM Studio, OpenRouter, Cohere's compatibility API).
-  - **On this computer:** EmbeddingGemma (default, 100+ languages), Nomic
-    Embed Text v1.5 (English, faster, 40 of 40 on the retrieval check), BGE
-    Small (English, 35 MB, for older computers, reads 512 tokens). Tried and
-    left out: Qwen3 Embedding 0.6B (8-bit build found the right task 8 of 40
-    times, 1.3 GB) and Snowflake Arctic M v2 (no gain over EmbeddingGemma at
-    970 MB). Nomic can read 8,192 tokens, but a record that long takes 20 s
-    and a search would wait behind it, so it reads 2,048 like EmbeddingGemma.
+  - **On this computer: every model that works, ranked (2026-12-09, Trey:
+    "a comprehensive list with a default, best at the top").** 14 models in
+    `model.ts`, in order of a test on the owner's tasks: 42 queries that
+    describe one of 400 real tasks without its words, scored by mean
+    reciprocal rank in the top 10, run on an M3 Max (results file in PR #138).
+    EmbeddingGemma 300M q4 stays the default: it tied for best (0.823), was
+    the only model with every right task in its top 5, and is the lightest of
+    the accurate ones. Harrier 0.6B (0.823), Qwen3 0.6B (0.813, Qdrant's 8-bit
+    build) and EmbeddingGemma 2 (0.812) tie it at more memory and time. Then
+    Granite English r2 (0.774), Arctic L and M v2, Granite Small English r2,
+    Harrier 270M, BGE Small (0.683, the lightest), Nomic v1.5, GTE ModernBERT,
+    BGE-M3 and Granite 97M Multilingual (0.583, the smallest multilingual).
+    One row per model, its best build. Left out: onnx-community's 8-bit Qwen3
+    (broken, vectors at 0.38 cosine to full precision, 0.28 in the test),
+    Jina v5 (non-commercial license), models with no ONNX build (Nomic v2).
+    The first quick check (a 4-word title finding its own task) ranked them
+    wrongly: it measured word overlap, not meaning. All read up to 2,048
+    tokens (BGE Small 512), so a search never waits long behind one record.
   - **With an API key:** OpenAI, Google Gemini, Voyage AI, Jina AI, Mistral
     (`services.ts`). Each lists exactly the fields it takes: Gemini, Voyage
     and Mistral reject unknown fields, Voyage rejects `encoding_format:
@@ -85,7 +96,10 @@ from the installation by absolute path (`runtimeRequire`), tokenizes, keeps
 the first tokens up to the model's limit and the end marker, and pools the
 graph's output into one vector: EmbeddingGemma's graph pools itself
 (`sentence_embedding`), Nomic averages its tokens, BGE takes the first.
-BERT-style graphs also get `token_type_ids`. Every vector is normalized.
+BERT-style graphs also get `token_type_ids`, decoders (Qwen3) position ids
+and an empty key-value cache, and multimodal graphs (EmbeddingGemma 2) empty
+image, video and audio inputs. Pooling is the graph's own output, the first
+token, the last token (Qwen3) or the average. Every vector is normalized.
 
 Why a child: native code can crash, the model holds hundreds of MB, and the
 server's single thread (better-sqlite3) must never wait on it. A crash fails
@@ -146,8 +160,11 @@ release's own, and on Macs drops the duplicate versioned dylib (the binding
 loads `libonnxruntime.1.dylib`), so a Mac release grows by about 46 MB. Its
 install script only downloads GPU builds, so it's off in `allowBuilds`.
 `desktop/native-probe.mjs` loads the kept build at packaging time, and
-`desktop/search-smoke.ts` runs every local model through each package's own
-Node in `desktop.yml`, cached until `model.ts` changes. Smokes set
+`desktop/search-smoke.ts` runs one model per way the engine feeds and pools
+a graph through each package's own Node in `desktop.yml`, cached until
+`model.ts` changes, and checks each against reference scores (8-bit math can
+overflow on some older x86 processors). Every model runs in the engine's
+real-model test (`RI_SEARCH_MODEL_FIXTURE`). Smokes set
 `RI_SEARCH_MODEL_DOWNLOAD=off` so each fixture Home doesn't download 210 MB.
 `pnpm dev:reseed` keeps the downloaded model across reseeds.
 
