@@ -9,13 +9,12 @@
  * 2. Snapshots `config.json` and the `api_keys` table.
  * 3. Moves the current dev home to `~/ri-dev.previous` (replacing an older
  *    one), so one reseed can always be undone by moving it back.
- * 4. Builds a fresh database, restores the config and keys, seeds
- *    (`seed.ts`), and computes search embeddings when an OpenAI key is
- *    available (from the environment or `.env.local`).
+ * 4. Builds a fresh database, restores the config and keys, and seeds
+ *    (`seed.ts`). It keeps the downloaded search model, and the dev server
+ *    indexes the new records when it starts (docs/search.md).
  *
  * For a true factory reset: `rm -rf ~/ri-dev && pnpm dev:reseed`.
  */
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import pc from 'picocolors';
@@ -33,17 +32,6 @@ if (path.resolve(devRoot) === path.resolve(getProductionAppRoot())) {
 // Everything below acts on the dev home, whatever the shell had set.
 for (const name of ['RI_DB_PATH', 'RI_CONFIG_DIR', 'RI_WORK_DIR']) delete process.env[name];
 process.env[APP_ROOT_ENV] = devRoot;
-
-/** OPENAI_API_KEY from the environment, else from the checkout's .env.local. */
-function openAiKey(): string | null {
-  if (process.env.OPENAI_API_KEY) return process.env.OPENAI_API_KEY;
-  try {
-    const line = fs.readFileSync('.env.local', 'utf8').split('\n').find((l) => /^\s*OPENAI_API_KEY\s*=/.test(l));
-    return line ? line.split('=').slice(1).join('=').trim().replace(/^["']|["']$/g, '') || null : null;
-  } catch {
-    return null;
-  }
-}
 
 async function main() {
   const { readAuthConfig, writeAuthConfig } = await import('../../src/lib/auth/config-file');
@@ -88,6 +76,13 @@ async function main() {
   // ── Bootstrap ─────────────────────────────────────────────────────────
   console.log(pc.dim('Bootstrapping…'));
   fs.mkdirSync(devRoot, { recursive: true, mode: 0o700 });
+  // The search model (210 MB) doesn't depend on the data: keep it rather than
+  // download it again. Its records are indexed fresh when the server starts.
+  const model = path.join(previous, '.work', 'search-model');
+  if (fs.existsSync(model)) {
+    fs.mkdirSync(path.join(devRoot, '.work'), { recursive: true, mode: 0o700 });
+    fs.renameSync(model, path.join(devRoot, '.work', 'search-model'));
+  }
   releaseOwner = acquireServiceOwner();
   try {
     // Restore config.json before ensureLocalToken so it sees the prior token.
@@ -126,21 +121,9 @@ async function main() {
     releaseOwner();
   }
 
-  // ── Search embeddings ─────────────────────────────────────────────────
-  const key = openAiKey();
-  if (key) {
-    console.log(pc.dim('Computing search embeddings…'));
-    const tsx = path.resolve('node_modules/.bin/tsx');
-    const res = spawnSync(tsx, ['src/lib/embeddings/backfill.ts'], {
-      env: { ...process.env, OPENAI_API_KEY: key, [APP_ROOT_ENV]: devRoot },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      encoding: 'utf8',
-    });
-    if (res.status === 0) console.log(pc.green('✓ embeddings'));
-    else console.log(pc.yellow(`Embeddings skipped (search falls back to text): ${(res.stderr || res.stdout).trim().split('\n').at(-1)}`));
-  } else {
-    console.log(pc.dim('No OPENAI_API_KEY, so no embeddings. Search falls back to text.'));
-  }
+  // Search by meaning: the dev server indexes these records itself when it
+  // starts, with the model on this computer (docs/search.md).
+  console.log(pc.dim('Search indexes itself when the dev server starts.'));
 
   console.log();
   console.log(pc.dim(`Run \`pnpm dev\` to start. The old home is in ${previous}.`));

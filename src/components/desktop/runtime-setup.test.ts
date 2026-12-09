@@ -29,7 +29,8 @@ describe('runtime setup harness fields', () => {
     const positions = labels.map((label) => html.indexOf(label));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
-    expect(html).toContain('Embeddings API key');
+    expect(html).toContain('Pocket webhook secret');
+    expect(html).not.toContain('Embeddings API key');
   });
 
   it('hides disabled harness fields while retaining the core runtime settings', async () => {

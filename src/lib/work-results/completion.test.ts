@@ -21,7 +21,7 @@ vi.mock('@/lib/sessions/workstream-runtime', () => ({ inProcessWorkstreamRuntime
 vi.mock('./observe', () => ({ observeWorkResultCodeRevision: observation, observeWorkResultExecutionCodeRevision: executionObservation }));
 vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/embeddings/embed')>(),
-  upsertEmbedding: vi.fn(async () => {}), deleteEmbedding: vi.fn(),
+  scheduleEmbedding: vi.fn(), deleteEmbedding: vi.fn(),
 }));
 
 const human: WorkResultActor = { userId: 'local', source: 'human' };

@@ -6,7 +6,7 @@ import { PRIORITY_RANK_FILTER } from '@/lib/tasks/priority-rank';
 
 vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/embeddings/embed')>(),
-  upsertEmbedding: vi.fn(async () => {}),
+  scheduleEmbedding: vi.fn(),
 }));
 vi.mock('@/lib/sessions/workstream', () => ({ coordinateLifecycleChange: vi.fn(async () => {}) }));
 vi.mock('@/lib/sessions/workstream-runtime', () => ({ inProcessWorkstreamRuntime: {} }));

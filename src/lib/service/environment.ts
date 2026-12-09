@@ -15,12 +15,26 @@ const commandInputs = Object.fromEntries(
 export const EnvironmentInput = z.object({
   ...commandInputs,
   LOCAL_SPEECH_TO_TEXT_URL: z.string().url().refine(value => { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password; }).nullable().optional(),
-  GROQ_API_KEY: z.string().max(4096).nullable().optional(), OPENAI_API_KEY: z.string().max(4096).nullable().optional(),
+  GROQ_API_KEY: z.string().max(4096).nullable().optional(),
+  // No longer read by Ri (search runs its own model, docs/search.md). Kept so
+  // a saved one still loads and `service configure` can clear it.
+  OPENAI_API_KEY: z.string().max(4096).nullable().optional(),
+  // The Pocket and Pebble capture webhooks refuse every request without theirs.
+  POCKET_WEBHOOK_SECRET: z.string().max(4096).nullable().optional(), PEBBLE_WEBHOOK_SECRET: z.string().max(4096).nullable().optional(),
   paths: z.array(z.string().max(4096).refine(value => path.isAbsolute(value) && !value.includes(path.delimiter))).max(30).optional(),
 }).strict();
 export type EnvironmentSettings = z.infer<typeof EnvironmentInput>;
-const secretNames = ['GROQ_API_KEY', 'OPENAI_API_KEY'] as const;
-interface Stored { version: 1; values: Omit<EnvironmentSettings, 'GROQ_API_KEY' | 'OPENAI_API_KEY'>; sealed?: string }
+export const SECRET_SETTINGS = ['GROQ_API_KEY', 'OPENAI_API_KEY', 'POCKET_WEBHOOK_SECRET', 'PEBBLE_WEBHOOK_SECRET'] as const;
+type SecretName = (typeof SECRET_SETTINGS)[number];
+const secretNames = SECRET_SETTINGS;
+interface Stored { version: 1; values: Omit<EnvironmentSettings, SecretName>; sealed?: string }
+/** Split settings into the plain values and the secrets, which are only ever stored sealed. */
+function split(settings: EnvironmentSettings): { values: Omit<EnvironmentSettings, SecretName>; secrets: Partial<Record<SecretName, string | null>> } {
+  const values: Record<string, unknown> = { ...settings };
+  const secrets: Partial<Record<SecretName, string | null>> = {};
+  for (const name of secretNames) { if (name in values) secrets[name] = values[name] as string | null; delete values[name]; }
+  return { values: values as Omit<EnvironmentSettings, SecretName>, secrets };
+}
 function file() { return path.join(getConfigDir(), 'service-environment.json'); }
 function keyFile() { return path.join(getConfigDir(), 'service-environment.key'); }
 function key(create = false) {
@@ -43,12 +57,8 @@ function read(): EnvironmentSettings {
   return EnvironmentInput.parse({ ...saved.values, ...secrets });
 }
 export function environmentStatus() {
-  const settings = read();
-  const { GROQ_API_KEY, OPENAI_API_KEY, ...values } = settings;
-  return { values, secrets: {
-    GROQ_API_KEY: !!(GROQ_API_KEY === undefined ? process.env.GROQ_API_KEY : GROQ_API_KEY),
-    OPENAI_API_KEY: !!(OPENAI_API_KEY === undefined ? process.env.OPENAI_API_KEY : OPENAI_API_KEY),
-  } };
+  const { values, secrets } = split(read());
+  return { values, secrets: Object.fromEntries(secretNames.map((name) => [name, !!(secrets[name] === undefined ? process.env[name] : secrets[name])])) as Record<SecretName, boolean> };
 }
 export function saveEnvironment(input: unknown) {
   const patch = EnvironmentInput.parse(input);
@@ -60,10 +70,10 @@ export function saveEnvironment(input: unknown) {
         fs.accessSync(String(value), fs.constants.X_OK);
       }
     }
-    const { GROQ_API_KEY, OPENAI_API_KEY, ...values } = merged;
+    const { values, secrets } = split(merged);
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', key(true), iv);
-    const body = Buffer.concat([cipher.update(JSON.stringify({ GROQ_API_KEY, OPENAI_API_KEY })), cipher.final()]);
+    const body = Buffer.concat([cipher.update(JSON.stringify(secrets)), cipher.final()]);
     atomicWriteFile(file(), JSON.stringify({ version: 1, values, sealed: Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64') }));
     return environmentStatus();
   });

@@ -4,7 +4,7 @@ Open source agentic productivity tool built with Next.js 16 (App Router), React 
 
 Our design constraint is to remove the pieces of digital system that were created only for human organization. We want to be simple/minimal and only have the necessary structure to make it easy for a human to utilize and straightforward for agents to engage. The rest relies on AI intelligence to manage. We believe simple systems are ultimately the most robust and what will have longevity.
 
-Local-first with SQLite (via better-sqlite3 + Drizzle ORM) and vector search (sqlite-vec) for semantic embeddings.
+Local-first with SQLite (via better-sqlite3 + Drizzle ORM) and vector search (sqlite-vec) over embeddings from a model that runs on the computer (docs/search.md).
 
 IMPORTANT: When writing any copy or text for the website, never us em or long dashes (—). Use other punctuation or write the text in a different manner. You should also avoid semicolons as well ";"
 
@@ -148,7 +148,7 @@ When NOT to add an action: behavior that belongs in the NL MCP (free-form interp
 
 ## Background AI calls
 
-Server-side background AI (deck generation, the stream urgency lane, image-capture extraction, the NL MCP inner agent) runs through the user's default subscription harness via `src/lib/harness/one-shot.ts` (`runHarnessText` / `runHarnessJson`), never through a direct model API key. The only sanctioned direct OpenAI API use in the app is embeddings (`src/lib/embeddings/`). STT providers are Parakeet (local) and Groq only. New background AI features must use the one-shot helper. Full architecture: `docs/background-ai.md`.
+Server-side background AI (deck generation, the stream urgency lane, image-capture extraction, the NL MCP inner agent) runs through the user's default subscription harness via `src/lib/harness/one-shot.ts` (`runHarnessText` / `runHarnessJson`), never through a direct model API key. Embeddings are the exception, since no subscription offers them: they come from a local model the Home downloads itself (`src/lib/embeddings/local/`), or from a service or other OpenAI-compatible provider the person chose in Settings, Search, with their own key. Never add an embeddings path that needs a key by default (docs/search.md). STT providers are Parakeet (local) and Groq only. New background AI features must use the one-shot helper. Full architecture: `docs/background-ai.md`.
 
 Invariants: action names are the public contract (renaming breaks every agent that learned them). Params are Zod raw shapes, not `z.object(...)` — the generators wrap. Names are `snake_case` on the wire. Every mutating action should be safe under retry.
 

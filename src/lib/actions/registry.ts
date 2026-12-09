@@ -1475,8 +1475,8 @@ const search_action = defineAction({
   },
   cli: { positional: ['query'] },
   handler: async (ctx, { query, limit, kind }) => {
-    // Lazy: embedding generation pulls in the AI SDKs (vector half of the
-    // hybrid). FTS-only fallback still applies when no OPENAI_API_KEY.
+    // Lazy: the vector half loads the search model's engine. Keyword search
+    // alone answers while the model downloads or can't run (docs/search.md).
     const { hybridSearchWithEntities } = await import('@/lib/embeddings/search');
     return hybridSearchWithEntities(query, { limit, noteKind: kind, includeStream: ctx.caller?.scope !== 'home_content' });
   },

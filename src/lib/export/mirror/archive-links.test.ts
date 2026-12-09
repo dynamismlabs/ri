@@ -8,7 +8,7 @@ import { mirrorFilename, mirrorLinkPath, renderArea, renderNote, renderStream, r
 
 vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/embeddings/embed')>(),
-  upsertEmbedding: vi.fn(async () => {}),
+  scheduleEmbedding: vi.fn(),
 }));
 vi.setConfig({ testTimeout: 30_000 });
 

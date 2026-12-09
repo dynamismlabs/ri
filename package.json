@@ -37,7 +37,6 @@
     "db:retriage:apply": "tsx scripts/triage/apply.ts --apply",
     "dev:seed-ui": "tsx personal/notion-import/serve.ts",
     "dev:seed-ui:kill": "lsof -ti :3333 | xargs kill -9 2>/dev/null || true",
-    "db:embed": "dotenv -e .env.local -- tsx src/lib/embeddings/backfill.ts",
     "eval:triage": "dotenv -e .env.local -- tsx scripts/eval-triage.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/db-migrate.ts",
@@ -124,6 +123,7 @@
     "@emoji-mart/react": "^1.1.1",
     "@floating-ui/dom": "^1.7.6",
     "@google/generative-ai": "^0.24.1",
+    "@huggingface/tokenizers": "0.2.0",
     "@integrations/engine": "workspace:*",
     "@lezer/highlight": "^1.2.3",
     "@mastra/core": "^1.9.0",
@@ -197,6 +197,7 @@
     "next-themes": "^0.4.6",
     "node-pty": "1.2.0-beta.13",
     "officeparser": "^6.1.1",
+    "onnxruntime-node": "1.31.1",
     "open": "^11.0.0",
     "openai": "^6.26.0",
     "pdfjs-dist": "5.6.205",
@@ -227,9 +228,9 @@
     "ws": "^8.22.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "yaml": "^2.9.0",
+    "yauzl": "3.4.0",
     "zod": "^3.25.76",
-    "zod-to-json-schema": "3.25.2",
-    "yauzl": "3.4.0"
+    "zod-to-json-schema": "3.25.2"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

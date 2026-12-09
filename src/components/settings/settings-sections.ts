@@ -17,6 +17,7 @@ import {
   FileInput,
   HeartPulse,
   Users,
+  Search,
   DatabaseBackup,
   type LucideIcon,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ export type SectionId =
   | 'heartbeat'
   | 'models'
   | 'voice'
+  | 'search'
   | 'browser'
   | 'plugins'
   | 'notifications'
@@ -125,6 +127,13 @@ export const SECTIONS: readonly SettingsSectionDef[] = [
     icon: Mic,
     title: 'Voice',
     description: 'Speech-to-text model and whether voice transcriptions send automatically.',
+  },
+  {
+    id: 'search',
+    label: 'Search',
+    icon: Search,
+    title: 'Search',
+    description: 'How Ri finds your tasks, notes and captures by what they mean, and which model indexes them.',
   },
   {
     id: 'browser',

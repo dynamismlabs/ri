@@ -8,7 +8,7 @@ const provider = vi.hoisted(() => ({ live: new Set<string>(), background: new Se
 vi.mock('@/lib/executor/adapter', () => ({ dispatch: provider.dispatch, isRunning: (id: string) => provider.live.has(id),
   hasBackgroundTasks: (id: string) => provider.background.has(id) }));
 vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/embeddings/embed')>(), upsertEmbedding: vi.fn(),
+  ...await importOriginal<typeof import('@/lib/embeddings/embed')>(), scheduleEmbedding: vi.fn(),
 }));
 vi.mock('@/lib/harness/model-discovery', () => ({
   getHarnessModelCatalog: async () => [{ id: 'opus', supportedEfforts: ['high'] }],

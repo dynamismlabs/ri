@@ -1,6 +1,7 @@
 import { getRawDb } from '@/lib/db';
-import { isTeamAuthority } from '@/lib/home/authority';
-import { generateEmbedding } from './embed';
+import { assertPersonalCapability, isTeamAuthority } from '@/lib/home/authority';
+import { resolveProvider, SearchByMeaningUnavailable, spaceOf } from './provider';
+import { spaceMatches } from './space';
 import { toFtsMatchQuery, normalizeFtsRank, titleMatch } from './fts-query';
 import type { NoteKind } from '@/db/types';
 import { isTerminal, normalizeTaskStatus } from '@/lib/tasks/lifecycle';
@@ -41,11 +42,19 @@ export interface SearchHit {
 /**
  * Vector similarity search using sqlite-vec.
  * Returns results sorted by cosine similarity descending.
+ *
+ * The query's vector comes from the same model as the stored ones, or there's
+ * no vector search: `SearchByMeaningUnavailable` while the model downloads,
+ * on a computer that can't run it, or while the index starts over for a new
+ * model. Keyword search covers those times (docs/search.md).
  */
 export async function vectorSearch(query: string, limit = 20, filter: SearchKindFilter = {}): Promise<SearchHit[]> {
+  assertPersonalCapability('Search by meaning');
+  const resolution = resolveProvider();
+  if (!('provider' in resolution)) throw new SearchByMeaningUnavailable(resolution.unavailable);
   const db = getRawDb();
-  const queryVector = await generateEmbedding(query);
-  const queryEmbedding = new Float32Array(queryVector);
+  if (!spaceMatches(db, spaceOf(resolution.provider))) throw new SearchByMeaningUnavailable('The search index is getting ready.');
+  const [queryEmbedding] = await resolution.provider.embed([query], 'query');
   const { noteKind, entityType } = filter;
   const onlyType = noteKind ? 'note' : entityType;
   if (onlyType) {
@@ -188,14 +197,13 @@ export async function hybridSearch(
   // A team space searches by keyword only: it runs no AI (docs/homes-spec.md §9.2).
   if (isTeamAuthority()) return ftsSearch(query, limit, filter);
 
-  // Run both searches in parallel. The vector half needs OPENAI_API_KEY to
-  // embed the query — degrade to FTS-only instead of failing the whole
-  // search when it's unavailable (matches upsertEmbedding's silent skip).
+  // Both at once. Meaning isn't available while the model downloads, on a
+  // computer that can't run it, or while the index starts over: keywords
+  // alone then, and only a real failure is logged.
   const [vecResults, ftsResults] = await Promise.all([
     vectorSearch(query, limit * 2, filter).catch((err) => {
-      if (process.env.OPENAI_API_KEY) {
-        // A real failure, not the expected keyless path — keep it visible.
-        console.warn('[search] vector search failed, falling back to FTS:', err);
+      if (!(err instanceof SearchByMeaningUnavailable)) {
+        console.warn('[search] vector search failed, using keywords:', err instanceof Error ? err.message : err);
       }
       return [] as SearchHit[];
     }),
