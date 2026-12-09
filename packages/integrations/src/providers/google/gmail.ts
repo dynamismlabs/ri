@@ -9,14 +9,20 @@ import { defineToolkit, httpAction } from '../../core/authoring';
 import { GOOGLE_SCOPES } from './provider';
 
 const GMAIL = '/gmail/v1/users/me';
-const boundedId=z.string().min(1).max(256);
-// Gmail attachment ids are opaque tokens, often several hundred characters and past a
-// thousand on forwarded mail, so they get their own, larger bound.
-const attachmentId=z.string().min(1).max(8192);
-const messageRef=z.object({id:boundedId,threadId:boundedId.optional()});
+// Gmail's ids and page tokens are opaque, and Google promises no length for them: attachment
+// ids run to hundreds of characters and past a thousand. A length cap here rejected real mail
+// (an old 256-character bound stopped every mail account in CRM), so these schemas check shape
+// only. What Ri holds per response is bounded once, in boundedMail.
+const googleId=z.string().min(1);
+const messageRef=z.object({id:googleId,threadId:googleId.optional()});
 type MailPart={mimeType?:string;filename?:string;headers?:{name:string;value:string}[];body?:{data?:string;attachmentId?:string;size?:number};parts?:MailPart[]};
-const mailPart:z.ZodType<MailPart>=z.lazy(()=>z.object({mimeType:z.string().max(200).optional(),filename:z.string().max(1000).optional(),headers:z.array(z.object({name:z.string().max(200),value:z.string().max(20000)})).max(200).optional(),body:z.object({data:z.string().max(8*1024*1024).optional(),attachmentId:attachmentId.optional(),size:z.number().int().nonnegative().optional()}).optional(),parts:z.array(mailPart).max(100).optional()}));
-const fullMessage=z.object({id:boundedId,threadId:boundedId.optional(),historyId:z.string().max(128).optional(),internalDate:z.string().max(32).optional(),snippet:z.string().max(5000).optional(),labelIds:z.array(z.string().max(128)).max(100).optional(),payload:mailPart.optional(),sizeEstimate:z.number().int().nonnegative().optional()});
+const mailPart:z.ZodType<MailPart>=z.lazy(()=>z.object({mimeType:z.string().optional(),filename:z.string().optional(),headers:z.array(z.object({name:z.string(),value:z.string()})).optional(),body:z.object({data:z.string().optional(),attachmentId:googleId.optional(),size:z.number().int().nonnegative().optional()}).optional(),parts:z.array(mailPart).optional()}));
+const fullMessage=z.object({id:googleId,threadId:googleId.optional(),historyId:z.string().optional(),internalDate:z.string().optional(),snippet:z.string().optional(),labelIds:z.array(z.string()).optional(),payload:mailPart.optional(),sizeEstimate:z.number().int().nonnegative().optional()});
+/**
+ * The one bound on a Gmail response, for memory and time: at most 10 MB of JSON, 20,000 values
+ * and 30 levels of nesting. A full message carries attachments as ids, not data, so real mail
+ * sits far inside this. An attachment's own data counts against the 10 MB.
+ */
 function boundedMail(raw:unknown){let nodes=0;const walk=(part:unknown,depth=0)=>{if(depth>30||++nodes>20000)throw new Error('Gmail response exceeds its structural limit');if(part&&typeof part==='object')for(const value of Object.values(part))walk(value,depth+1);};if(Buffer.byteLength(JSON.stringify(raw))>10*1024*1024)throw new Error('Gmail response exceeds its byte limit');walk(raw);return raw;}
 
 const hasNonAscii = (s: string): boolean => /[^\x00-\x7F]/.test(s);
@@ -160,12 +166,13 @@ export const gmail = defineToolkit({
       scopes: [GOOGLE_SCOPES.gmailReadonly],
       input: z.object({
         query: z.string().describe('Gmail search query'),
-        maxResults: z.number().int().positive().max(100).default(20),
-        pageToken: z.string().max(2000).optional(),
+        // 500 is Gmail's own maximum page size.
+        maxResults: z.number().int().positive().max(500).default(20),
+        pageToken: z.string().optional(),
       }),
       request: (i) => ({ method: 'GET', path: `${GMAIL}/messages`, query: { q: i.query, maxResults: i.maxResults, pageToken:i.pageToken } }),
       output: (raw) => {
-        const r = z.object({messages:z.array(messageRef).max(100).optional(),resultSizeEstimate:z.number().int().nonnegative().optional(),nextPageToken:z.string().max(2000).optional()}).parse(boundedMail(raw));
+        const r = z.object({messages:z.array(messageRef).optional(),resultSizeEstimate:z.number().int().nonnegative().optional(),nextPageToken:z.string().optional()}).parse(boundedMail(raw));
         return {
           messages: (r.messages ?? []).map((m) => ({ id: m.id, threadId: m.threadId })),
           estimate: r.resultSizeEstimate ?? 0,
@@ -174,24 +181,25 @@ export const gmail = defineToolkit({
       },
     }),
 
-    httpAction({id:'gmail.get_profile',description:'Read the mailbox history checkpoint.',scopes:[GOOGLE_SCOPES.gmailReadonly],input:z.object({}).strict(),request:()=>({method:'GET',path:`${GMAIL}/profile`}),output:raw=>z.object({emailAddress:z.string().max(320),historyId:z.string().max(128),messagesTotal:z.number().int().nonnegative().optional(),threadsTotal:z.number().int().nonnegative().optional()}).parse(boundedMail(raw))}),
-    httpAction({id:'gmail.read_message',description:'Read a full message with bounded MIME parts and attachment references.',scopes:[GOOGLE_SCOPES.gmailReadonly],input:z.object({messageId:boundedId}).strict(),request:i=>({method:'GET',path:`${GMAIL}/messages/${encodeURIComponent(i.messageId)}`,query:{format:'full'}}),output:raw=>fullMessage.parse(boundedMail(raw))}),
-    httpAction({id:'gmail.get_attachment',description:'Read one message attachment as bounded base64url data.',scopes:[GOOGLE_SCOPES.gmailReadonly],input:z.object({messageId:boundedId,attachmentId}).strict(),request:i=>({method:'GET',path:`${GMAIL}/messages/${encodeURIComponent(i.messageId)}/attachments/${encodeURIComponent(i.attachmentId)}`}),output:raw=>z.object({data:z.string().max(8*1024*1024),size:z.number().int().nonnegative().max(6*1024*1024)}).parse(boundedMail(raw))}),
+    httpAction({id:'gmail.get_profile',description:'Read the mailbox history checkpoint.',scopes:[GOOGLE_SCOPES.gmailReadonly],input:z.object({}).strict(),request:()=>({method:'GET',path:`${GMAIL}/profile`}),output:raw=>z.object({emailAddress:z.string(),historyId:z.string(),messagesTotal:z.number().int().nonnegative().optional(),threadsTotal:z.number().int().nonnegative().optional()}).parse(boundedMail(raw))}),
+    httpAction({id:'gmail.read_message',description:'Read a full message with bounded MIME parts and attachment references.',scopes:[GOOGLE_SCOPES.gmailReadonly],input:z.object({messageId:googleId}).strict(),request:i=>({method:'GET',path:`${GMAIL}/messages/${encodeURIComponent(i.messageId)}`,query:{format:'full'}}),output:raw=>fullMessage.parse(boundedMail(raw))}),
+    httpAction({id:'gmail.get_attachment',description:'Read one message attachment as bounded base64url data.',scopes:[GOOGLE_SCOPES.gmailReadonly],input:z.object({messageId:googleId,attachmentId:googleId}).strict(),request:i=>({method:'GET',path:`${GMAIL}/messages/${encodeURIComponent(i.messageId)}/attachments/${encodeURIComponent(i.attachmentId)}`}),output:raw=>z.object({data:z.string(),size:z.number().int().nonnegative()}).parse(boundedMail(raw))}),
     httpAction({
       id:'gmail.list_history',
       description:'Read one bounded page of mailbox changes after a checkpoint. Additions only by default. Pass historyTypes to also receive deletions and label changes.',
       scopes:[GOOGLE_SCOPES.gmailReadonly],
       input:z.object({
-        startHistoryId:z.string().regex(/^\d+$/).max(128),
-        pageToken:z.string().max(2000).optional(),
-        maxResults:z.number().int().min(1).max(100).default(100),
+        startHistoryId:z.string().regex(/^\d+$/),
+        pageToken:z.string().optional(),
+        // 500 is Gmail's own maximum page size.
+        maxResults:z.number().int().min(1).max(500).default(100),
         // Gmail repeats this parameter. The default keeps earlier callers' additions-only stream.
         historyTypes:z.array(z.enum(['messageAdded','messageDeleted','labelAdded','labelRemoved'])).min(1).max(4).default(['messageAdded']),
       }).strict(),
       request:i=>({method:'GET',path:`${GMAIL}/history`,query:{startHistoryId:i.startHistoryId,pageToken:i.pageToken,maxResults:i.maxResults,historyTypes:[...new Set(i.historyTypes)]}}),
       output:raw=>{
-        const labelChange=z.object({message:messageRef.extend({labelIds:z.array(z.string().max(128)).max(100).optional()}),labelIds:z.array(z.string().max(128)).max(100).optional()});
-        return z.object({historyId:z.string().max(128),nextPageToken:z.string().max(2000).optional(),history:z.array(z.object({id:z.string().max(128),messages:z.array(messageRef).max(1000).optional(),messagesAdded:z.array(z.object({message:messageRef})).max(1000).optional(),messagesDeleted:z.array(z.object({message:messageRef})).max(1000).optional(),labelsAdded:z.array(labelChange).max(1000).optional(),labelsRemoved:z.array(labelChange).max(1000).optional()})).max(100).optional()}).parse(boundedMail(raw));
+        const labelChange=z.object({message:messageRef.extend({labelIds:z.array(z.string()).optional()}),labelIds:z.array(z.string()).optional()});
+        return z.object({historyId:z.string(),nextPageToken:z.string().optional(),history:z.array(z.object({id:z.string(),messages:z.array(messageRef).optional(),messagesAdded:z.array(z.object({message:messageRef})).optional(),messagesDeleted:z.array(z.object({message:messageRef})).optional(),labelsAdded:z.array(labelChange).optional(),labelsRemoved:z.array(labelChange).optional()})).optional()}).parse(boundedMail(raw));
       },
     }),
 
@@ -334,7 +342,8 @@ export const gmail = defineToolkit({
         'with Gmail search syntax.',
       scopes: [GOOGLE_SCOPES.gmailCompose],
       input: z.object({
-        maxResults: z.number().int().positive().max(100).default(20),
+        // 500 is Gmail's own maximum page size.
+        maxResults: z.number().int().positive().max(500).default(20),
         query: z.string().optional().describe('Gmail search query to filter drafts (e.g. "to:alice@example.com").'),
         pageToken: z.string().optional(),
       }),

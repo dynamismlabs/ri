@@ -322,9 +322,9 @@ describe('bounded Gmail mailbox reads',()=>{
 });
 
 describe('Gmail attachment ids', () => {
-  // Gmail's attachment ids are opaque tokens that are often longer than its message ids. A
-  // 256-character bound on them rejected whole messages, so mail with attachments couldn't be read.
-  const longId = 'ANGjdJ' + 'x'.repeat(900);
+  // Gmail's ids are opaque, and Google promises no length. A 256-character bound on attachment
+  // ids rejected whole messages, so mail with attachments couldn't be read. No length is checked now.
+  const longId = 'ANGjdJ' + 'x'.repeat(20_000);
   const withAttachment = {
     id: 'm1',
     threadId: 't1',
@@ -338,7 +338,7 @@ describe('Gmail attachment ids', () => {
     },
   };
 
-  it('reads a message whose attachment id is longer than a message id', async () => {
+  it('reads a message whose attachment id is far longer than a message id', async () => {
     const h = makeHarness();
     await h.connect();
     h.env.action = () => ({ json: withAttachment });
@@ -359,8 +359,8 @@ describe('Gmail attachment ids', () => {
   it('says in a sentence where a message it cannot read went wrong, not as JSON', async () => {
     const h = makeHarness();
     await h.connect();
-    const tooLong = { ...withAttachment, payload: { ...withAttachment.payload, parts: [withAttachment.payload.parts[0], { mimeType: 'application/pdf', filename: 'deck.pdf', body: { attachmentId: 'x'.repeat(9000) } }] } };
-    h.env.action = () => ({ json: tooLong });
+    const misshapen = { ...withAttachment, payload: { ...withAttachment.payload, parts: [withAttachment.payload.parts[0], { mimeType: 'application/pdf', filename: 'deck.pdf', body: { attachmentId: 42 } }] } };
+    h.env.action = () => ({ json: misshapen });
     const out = await h.runtime.runAction('gmail.read_message', { messageId: 'm1' });
     expect(out).toMatchObject({ ok: false, reason: 'error', code: 'provider_error' });
     const message = (out as { message: string }).message;
