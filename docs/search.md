@@ -29,6 +29,16 @@ meaning half works. People's version: `guide/guides/search.md`.
   Macs, Windows and Linux on x64 and arm64. Intel Macs have none: there,
   search uses keywords unless the person picks another provider, and Settings
   says why (`localEnginePlatform`). Same platform story as local speech.
+- **Exact 8-bit math on every x64 processor (2026-12-09).** Without VNNI (AMD
+  before Zen 4, Intel before Ice Lake), onnxruntime's fast 8-bit math
+  overflows. On GitHub's AMD EPYC 7763 runners, Linux and Windows alike,
+  Granite 97M scored 0.999 for every text, and Nomic, Arctic L and BGE-M3
+  drifted by up to 0.02. `session.x64quantprecision` fixes it: every model
+  gave the same numbers on AMD EPYC 7763 and 9V74 and Intel Xeon 6975P. The
+  price is the 8-bit models (not the default) running two to three times
+  slower on x64, VNNI or not. It's on for all x64 because Node can't ask
+  Windows whether the processor has VNNI, and a wrong answer costs more than
+  a slow one (`sessionOptions` in `engine.ts`).
 - **Three kinds of choice, grouped (2026-12-08, Trey).** Settings, Search
   offers models on the computer, services where the person only adds an API
   key, and last "Another provider" for any OpenAI-compatible `/embeddings`
@@ -72,6 +82,31 @@ meaning half works. People's version: `guide/guides/search.md`.
   one short card per chat (title, first message, status line, handoff), not
   every event: 119k messages and 79M characters on the owner's Home, mostly
   agent output.
+
+- **Recency is a filter, never part of the order (2026-12-09, Trey).** Search
+  is for the whole history, so ⌘K has a time menu (past week, month, year)
+  and shows each record's day, and the order stays best match first. Tested on
+  the owner's records with 42 searches that each have one right answer: the
+  top ten of a fused list differ by about 14%, so a boost big enough to notice
+  swamps the match. Fading a quarter of the score over 90 days cut right
+  answers in first place from 20 to 12, and from 14 to 2 for records untouched
+  for 90 days. Sinking finished work in the half that searches by meaning
+  dropped all 11 finished targets out of the top ten, so open-first stays a
+  keyword rule. There's no newest-first order either: a search by meaning
+  always returns its nearest records however far off, and sorting by date
+  would lead with the recent ones that don't match.
+- **A record's dates are when it was made and when its content last changed**
+  (its newest `entity_versions` row). Never `updated_at`: opening a record or
+  moving it in a list bumps it too, and it put 118 of the owner's tasks in the
+  past month where 26 had really been made or changed. A team's record saved
+  here gets no version when a teammate edits it, so it also goes by when the
+  team last changed it (`source.updatedAt`, which a team doesn't bump for
+  opening). That counts a status change or a move on the team's board too:
+  showing one extra record beats missing an edit. A period keeps a record when
+  either date falls in it, so `until` finds what was made in March and edited
+  since. The vector index filters before it ranks (`rowid IN`), so a narrowed
+  search fills its limit. The `search` action returns both dates and takes
+  `since` and `until`, so agents can tell an old note from a current one.
 
 ## Pieces
 

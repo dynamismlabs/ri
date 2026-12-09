@@ -173,6 +173,19 @@ describe('coordinator core actions (areas / deck / search / user state / notes)'
     }
   });
 
+  it('search says when each record was made and changed, and keeps to the dates asked for', async () => {
+    await resetDb();
+    const createTask = await findAction('create_task');
+    await createTask.handler(ctx, { title: 'Zeppelin lease' } as never);
+    const search = await findAction('search');
+    const find = (input: Record<string, unknown>) => search.handler(ctx, { query: 'zeppelin', ...input } as never) as Promise<Array<Record<string, unknown>>>;
+    const [hit] = await find({});
+    expect(hit).toMatchObject({ createdAt: expect.stringMatching(/^\d{4}-/), changedAt: expect.stringMatching(/^\d{4}-/) });
+    expect(await find({ since: '2020-01-01' })).toHaveLength(1);
+    expect(await find({ until: '2020-01-01' })).toEqual([]);
+    await expect(find({ since: 'last week' })).rejects.toMatchObject({ code: 'invalid_params', message: 'since is a date like 2026-03-01.' });
+  });
+
   it('user state: singleton row reads and patches through the actions', async () => {
     await resetDb();
     const get = await findAction('get_user_state');

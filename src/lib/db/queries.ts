@@ -10777,6 +10777,8 @@ export function searchChatSessions(opts: {
   /** The agent surface can include personal main and content conversations. */
   types?: ChatSessionRecord['type'][];
   userId?: string;
+  /** Only chats last active from this instant on. */
+  since?: string;
 }): ChatSearchResult[] {
   const match = toFtsMatchQuery(opts.query);
   const terms = searchTerms(opts.query);
@@ -10803,6 +10805,10 @@ export function searchChatSessions(opts: {
   if (opts.status) {
     conds.push('cs.status = :status');
     filterParams.status = opts.status;
+  }
+  if (opts.since) {
+    conds.push('julianday(COALESCE(cs.last_activity_at, cs.started_at)) >= julianday(:since)');
+    filterParams.since = opts.since;
   }
   if (opts.workspaceId) {
     conds.push('cs.workspace_id = :workspaceId');

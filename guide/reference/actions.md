@@ -1990,7 +1990,7 @@ ri agent save_skill <ref> [--param value]
 
 ## search
 
-Keyword + semantic search across tasks, notes, and stream entries. Returns hydrated entities, best match first: records whose title holds the words lead, then the rest by relevance, open work before done or archived. score only orders the results of one search. Use to find context before creating or answering. To work in a connected team, call list_homes then pass target_home_id. Connected writes require idempotency_key and use canonical team IDs. Each record in a connected result has a ref. Copy it to link that record, since a bare [[task:ID]] means this Home's record: a task's or note's works in chat or any body, an Area's only in chat.
+Keyword + semantic search across tasks, notes, and stream entries. Returns hydrated entities, best match first: records whose title holds the words lead, then the rest by relevance, open work before done or archived. score only orders the results of one search. createdAt is when a record was made and changedAt when its content last changed, so check them before trusting an old record over a newer one. Use to find context before creating or answering. To work in a connected team, call list_homes then pass target_home_id. Connected writes require idempotency_key and use canonical team IDs. Each record in a connected result has a ref. Copy it to link that record, since a bare [[task:ID]] means this Home's record: a task's or note's works in chat or any body, an Area's only in chat.
 
 Reads only. Open to other agents.
 
@@ -1999,6 +1999,8 @@ Reads only. Open to other agents.
 | `query` | string | yes |   |
 | `limit` | integer | no |   |
 | `kind` | "note" or "decision" | no | Only notes of this kind, e.g. "decision" to search recorded decisions. |
+| `since` | string | no | Only records made or last changed on or after this date, e.g. "2026-03-01". |
+| `until` | string | no | Only records made or last changed on or before this date, e.g. "2026-03-31". |
 | `target_home_id` | string | no | Stable Home ID from list_homes. Omit for the calling chat’s own Home. Never infer a destination from the current browser view or a record title. |
 
 ```sh

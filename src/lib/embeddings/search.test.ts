@@ -219,6 +219,135 @@ describe('vector search', () => {
     expect((await hybridSearch('launch blockers')).map((hit) => hit.entityId)).toEqual([named.id, both.id, meaning.id, words.id]);
   });
 
+  /** Records made long ago, one of which was really changed since and one only opened. */
+  async function datedRecords() {
+    await openAsServer();
+    const q = await import('@/lib/db/queries');
+    const { getRawDb } = await import('@/lib/db');
+    const db = getRawDb();
+    const old = q.createTask({ title: 'Zebra old' });
+    const opened = q.createTask({ title: 'Zebra opened' });
+    const edited = q.createNote({ title: 'Zebra edited', body: 'Stripes' });
+    const capture = q.createStream({ rawText: 'saw a zebra' });
+    // Both ways a timestamp is stored: Ri's own, and SQLite's with no zone.
+    db.prepare("UPDATE tasks SET created_at = '2025-01-02T18:00:00.000Z', updated_at = '2025-01-02T18:00:00.000Z'").run();
+    db.prepare("UPDATE notes SET created_at = '2025-03-10 12:00:00', updated_at = '2025-03-10 12:00:00'").run();
+    db.prepare("UPDATE stream SET created_at = '2025-03-20T12:00:00.000Z', updated_at = '2025-03-20T12:00:00.000Z'").run();
+    db.prepare("UPDATE entity_versions SET created_at = '2025-03-10T12:00:00.000Z'").run();
+    q.updateNote(edited.id, { body: 'Stripes, and spots' }, { source: 'human' });
+    q.markTaskViewed(opened.id);
+    const fresh = q.createTask({ title: 'Zebra fresh' });
+    return { q, db, old, opened, edited, capture, fresh };
+  }
+
+  it('narrows keyword search to records made or really changed in a period, never ones only opened', async () => {
+    const { q, opened, edited, capture, fresh } = await datedRecords();
+    const { ftsSearch, latestRecords } = await import('./search');
+    const ids = (hits: Array<{ entityId: string }>) => hits.map((hit) => hit.entityId).sort();
+    const lastWeek = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    // Opening a record stamps updatedAt, so a filter on it would let this one through.
+    expect(Date.parse(q.getTask(opened.id)!.updatedAt)).toBeGreaterThan(Date.parse('2026-01-01'));
+    expect(ids(ftsSearch('zebra', 20, { since: lastWeek }))).toEqual([edited.id, fresh.id].sort());
+    expect(ids(ftsSearch('zebra', 20, { since: lastWeek, entityType: 'task' }))).toEqual([fresh.id]);
+    // March 2025: the note was made then, though edited since, and the capture.
+    expect(ids(ftsSearch('zebra', 20, { since: '2025-03-01T00:00:00.000Z', until: '2025-04-01T00:00:00.000Z' }))).toEqual([edited.id, capture.id].sort());
+    expect(ftsSearch('zebra', 20, { until: '2025-01-01T00:00:00.000Z' })).toEqual([]);
+    // With no words, the newest of the period, latest first.
+    expect(latestRecords(10, { since: '2025-03-01T00:00:00.000Z' }).map((hit) => hit.entityId)).toEqual([fresh.id, edited.id, capture.id]);
+    expect(latestRecords(1, { since: lastWeek })).toHaveLength(1);
+    expect(latestRecords(10, { since: lastWeek, entityType: 'stream', includeStream: false })).toEqual([]);
+  });
+
+  it('fills a search by meaning from the period, however many nearer records are outside it', async () => {
+    const { old, opened, edited, fresh } = await datedRecords();
+    const tilted = new Float32Array(4);
+    tilted[0] = 0.9;
+    tilted[1] = 0.1;
+    await insertEmbedding('task', old.id, unitVector(0));
+    await insertEmbedding('task', opened.id, tilted);
+    await insertEmbedding('note', edited.id, unitVector(1));
+    await insertEmbedding('task', fresh.id, unitVector(2));
+    mocks.embed.mockResolvedValue([unitVector(0)]);
+    const { vectorSearch, hybridSearch } = await import('./search');
+    const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    expect((await vectorSearch('stripes', 2)).map((hit) => hit.entityId)).toEqual([old.id, opened.id]);
+    expect((await vectorSearch('stripes', 2, { since })).map((hit) => hit.entityId).sort()).toEqual([edited.id, fresh.id].sort());
+    expect((await vectorSearch('stripes', 2, { since, noteKind: 'note' })).map((hit) => hit.entityId)).toEqual([edited.id]);
+    expect((await hybridSearch('zebra', { since })).map((hit) => hit.entityId).sort()).toEqual([edited.id, fresh.id].sort());
+  });
+
+  it('tells people and agents when each record was made and last really changed', async () => {
+    const { q, old, opened, edited, fresh } = await datedRecords();
+    mocks.resolution = { kind: 'local', unavailable: 'The search model is still downloading.' };
+    const { GET } = await import('@/lib/server/operations/search');
+    const context = { headers: new Headers(), url: 'http://ri.test/api/search', nextUrl: new URL('http://ri.test/api/search'), signal: new AbortController().signal };
+    const all = await GET({ query: { q: 'zebra' } }, context);
+    const day = (id: string) => all.ok ? all.data.find((hit) => hit.id === id)?.changedAt.slice(0, 10) : null;
+    expect([day(old.id), day(opened.id)]).toEqual(['2025-01-02', '2025-01-02']);
+    expect(day(edited.id)).toBe(q.listEntityVersions('note', edited.id)[0].createdAt.slice(0, 10));
+    expect(day(edited.id)).not.toBe('2025-03-10');
+    const week = await GET({ query: { q: 'zebra', period: 'week' } }, context);
+    expect(week.ok && week.data.map((hit) => hit.id).sort()).toEqual([edited.id, fresh.id].sort());
+    // No words: what's new in the period, or nothing with no period either.
+    const recent = await GET({ query: { q: '', period: 'week', type: 'task' } }, context);
+    expect(recent.ok && recent.data.map((hit) => hit.id)).toEqual([fresh.id]);
+    const blank = await GET({ query: { q: ' ' } }, context);
+    expect(blank.ok && blank.data).toEqual([]);
+    expect(await GET({ query: { q: 'zebra', period: 'decade' } }, context)).toMatchObject({ ok: false, status: 400 });
+
+    const { hybridSearchWithEntities } = await import('./search');
+    const found = await hybridSearchWithEntities('zebra');
+    expect(found.find((hit) => hit.id === opened.id)).toMatchObject({ createdAt: '2025-01-02T18:00:00.000Z', changedAt: '2025-01-02T18:00:00.000Z' });
+    expect(String(found.find((hit) => hit.id === edited.id)!.changedAt) > '2026').toBe(true);
+  });
+
+  it('counts a team\u2019s edit to a record saved here as a change, though it adds no version', async () => {
+    await openAsServer();
+    const q = await import('@/lib/db/queries');
+    const { getRawDb } = await import('@/lib/db');
+    const db = getRawDb();
+    q.saveTeamConnection({ id: 'team-123', name: 'Team', url: 'https://team.test', memberId: 'member', memberName: 'Me', role: 'member' });
+    const recently = new Date(Date.now() - 2 * 86_400_000);
+    const note = (updatedAt: string, body: string) => q.saveNoteProjection({
+      teamId: 'team-123', sourceNoteId: 'remote-note', state: 'active',
+      fields: { title: 'Zebra shared note', body, url: null },
+      source: { addedAt: updatedAt, bodyRevision: 1, updatedAt, syncedAt: updatedAt, area: null },
+    });
+    const task = (updatedAt: string, body: string) => q.saveTaskProjection({
+      teamId: 'team-123', sourceTaskId: 'remote-task', state: 'active',
+      fields: { title: 'Zebra shared task', description: null, body, outcome: null, hardDeadline: null, status: 'todo' },
+      source: { assigned: true, addedAt: null, bodyRevision: 1, statusChangedCount: 0, updatedAt, syncedAt: updatedAt, area: null, assignee: null },
+    });
+    note('2025-01-02T18:00:00.000Z', 'Stripes');
+    task('2025-01-02T18:00:00.000Z', 'Stripes');
+    const age = () => {
+      db.prepare("UPDATE notes SET created_at = '2025-01-02T18:00:00.000Z'").run();
+      db.prepare("UPDATE tasks SET created_at = '2025-01-02T18:00:00.000Z'").run();
+    };
+    age();
+    const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    mocks.resolution = { kind: 'local', unavailable: 'The search model is still downloading.' };
+    const { ftsSearch, hybridSearchWithEntities, latestRecords } = await import('./search');
+    // Saved here long ago and only synced since: nothing has changed.
+    expect(ftsSearch('zebra', 20, { since })).toEqual([]);
+
+    // Teammates edit both. A team's times come in either stored format.
+    const savedNote = note(recently.toISOString(), 'Stripes, and spots');
+    const savedTask = task(recently.toISOString().slice(0, 19).replace('T', ' '), 'Stripes, and spots');
+    const both = [savedNote.id, savedTask.id].sort();
+    expect(q.listEntityVersions('note', savedNote.id)).toEqual([]);
+    expect(ftsSearch('zebra', 20, { since }).map((hit) => hit.entityId).sort()).toEqual(both);
+    expect(latestRecords(10, { since }).map((hit) => hit.entityId).sort()).toEqual(both);
+    const day = recently.toISOString().slice(0, 10);
+    const { GET } = await import('@/lib/server/operations/search');
+    const context = { headers: new Headers(), url: 'http://ri.test/api/search', nextUrl: new URL('http://ri.test/api/search'), signal: new AbortController().signal };
+    const found = await GET({ query: { q: 'zebra', period: 'week' } }, context);
+    expect(found.ok && found.data.map((hit) => hit.changedAt.slice(0, 10))).toEqual([day, day]);
+    expect((await hybridSearchWithEntities('zebra')).map((hit) => String(hit.changedAt).slice(0, 10))).toEqual([day, day]);
+    // Found by when it was made too, so a range in the past still holds it.
+    expect(ftsSearch('zebra', 20, { since: '2025-01-01T00:00:00.000Z', until: '2025-02-01T00:00:00.000Z' }).map((hit) => hit.entityId).sort()).toEqual(both);
+  });
+
   it('searches by meaning only with the model whose vectors are stored', async () => {
     await insertEmbedding('task', 'stored', unitVector(0));
     mocks.embed.mockResolvedValue([unitVector(0)]);

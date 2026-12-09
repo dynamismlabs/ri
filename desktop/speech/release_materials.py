@@ -52,11 +52,14 @@ def catalog(path=SOURCE / 'source-catalog.json'):
     ids = set()
     for item in value['artifacts']:
         safe_name(item['file'])
-        url = urllib.parse.urlsplit(item['url'])
         if '/' in item['file'] or item['file'] in seen or item['id'] in ids:
             raise ValueError('Duplicate or nested archive path')
-        if url.scheme != 'https' or not url.hostname or url.username or url.password:
-            raise ValueError('Source archives require credential-free HTTPS')
+        if not isinstance(item.get('mirrors', []), list):
+            raise ValueError('Source mirrors must be a list')
+        for address in source_urls(item):
+            url = urllib.parse.urlsplit(address)
+            if url.scheme != 'https' or not url.hostname or url.username or url.password:
+                raise ValueError('Source archives require credential-free HTTPS')
         if not re.fullmatch('[0-9a-f]{64}', item['sha256']):
             raise ValueError('Invalid source digest')
         if not isinstance(item['size'], int) or not 0 < item['size'] <= MAX_ARCHIVE:
@@ -92,6 +95,12 @@ def verify_archive(path, item):
         raise ValueError('Missing or altered source archive: ' + item['file'])
 
 
+def source_urls(item):
+    """The upstream address, then byte-identical mirrors for when its host is down. Every copy must
+    match the pinned size and hash, so a mirror changes where the bytes come from, never what they are."""
+    return [item['url'], *item.get('mirrors', [])]
+
+
 def fetch_archive(item, cache, opener=None):
     cache = Path(cache); cache.mkdir(parents=True, exist_ok=True)
     target = cache / item['file']
@@ -99,12 +108,24 @@ def fetch_archive(item, cache, opener=None):
         verify_archive(target, item)
         return target
     opener = opener or urllib.request.build_opener(SecureRedirect, urllib.request.HTTPSHandler(context=tls_context()))
+    urls = source_urls(item)
+    for index, url in enumerate(urls):
+        try:
+            return download_archive(item, url, cache, target, opener)
+        except OSError as error:
+            # Only an unreachable host moves on. Wrong bytes stop here, from any address.
+            if index == len(urls) - 1:
+                raise
+            print(f'{item["file"]}: {url} failed ({error}), trying {urls[index + 1]}', file=sys.stderr, flush=True)
+
+
+def download_archive(item, url, cache, target, opener):
     # A unique, exclusive partial file prevents symlink overwrite and leaves an
     # interrupted download outside the trusted final archive namespace.
     temporary = tempfile.NamedTemporaryFile(prefix=item['file'] + '.', suffix='.partial', dir=cache, delete=False)
     partial = Path(temporary.name)
     try:
-        with temporary as output, opener.open(urllib.request.Request(item['url'], headers={'User-Agent': 'Ri-source-materials/1'}), timeout=90) as response:
+        with temporary as output, opener.open(urllib.request.Request(url, headers={'User-Agent': 'Ri-source-materials/1'}), timeout=90) as response:
             if response.status != 200:
                 raise ValueError('Unexpected archive response status')
             size = 0
