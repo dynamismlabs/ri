@@ -205,7 +205,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
     <BackgroundTasksByCallContext.Provider value={taskByCall}>
     <Conversation className="flex-1 min-h-0" initial="instant">
       <ConversationContent className="gap-3 px-3.5 pt-3 pb-6 sm:px-5 sm:pt-4 sm:pb-8 max-w-3xl mx-auto" scrollClassName={scrollClassName}>
-        <InitialScrollSnap sessionId={session.id} ready={!isLoading} />
+        <OpenAtLatest sessionId={session.id} ready={!isLoading} />
         <ScrollUpPager
           ready={!isLoading}
           hasOlder={hasOlder}
@@ -282,7 +282,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
         })}
 
         {isRunning && <ThinkingState since={thinkingSince} />}
-        <ScrollOnSend trigger={latestUserEventId} />
+        <ScrollOnSend sessionId={session.id} ready={!isLoading} trigger={latestUserEventId} />
       </ConversationContent>
       {isLoadingOlder && (
         <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
@@ -305,34 +305,70 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
 }
 
 /**
- * Snaps to the bottom *instantly* on the initial load of each session —
- * users expect to open straight at the latest message, not watch a
- * scroll animation play out.
- *
- * Why this exists alongside `initial="instant"`: that prop only governs
- * the StickToBottom library's very first scroll-on-mount. But
- * ExecutionView doesn't remount between sessions, and events load async,
- * so for every session switch (and every first-time open) the first real
- * content growth is a *resize* — which uses the smooth `resize` animation,
- * producing the unwanted glide. Here we set `scrollTop` directly in a
- * layout effect (synchronously, before paint) so no animation is ever
- * visible. Streaming growth, sends (`ScrollOnSend`), and the scroll-down
- * arrow keep their smooth behavior — those still go through the library.
- *
- * Fires once per session id; the ref reset handles the reused instance
- * across session switches. `ready` (events settled) ensures `scrollHeight`
- * reflects the loaded transcript before we jump. Renders nothing.
+ * How long a chat holds its latest message in place after it opens. Long
+ * enough for what loads just after the transcript (a catch-up fetch, cards
+ * and images filling in, bars appearing around it), short enough that a
+ * running chat soon follows its new messages smoothly again.
  */
-function InitialScrollSnap({ sessionId, ready }: { sessionId: string; ready: boolean }) {
-  const { scrollRef } = useStickToBottomContext();
-  const snappedFor = useRef<string | null>(null);
+const OPEN_SETTLE_MS = 2_000;
+
+/**
+ * Opens each chat at its latest message, with no visible scrolling. People
+ * expect to open a chat already at the bottom, not watch it scroll there.
+ *
+ * Two parts. The snap sets `scrollTop` directly in a layout effect, before
+ * the first paint of the loaded transcript. `initial="instant"` alone isn't
+ * enough: it only governs the library's first scroll on mount, and
+ * ExecutionView doesn't remount between chats, so the first growth of a
+ * newly opened chat is a *resize*, which the library animates.
+ *
+ * The hold then keeps the bottom in place while the chat settles. For a
+ * moment after it opens, things still change size: a card above the
+ * messages fills in, a bar appears under the transcript, a handoff card or
+ * an image at the bottom loads. The library would glide each one into view
+ * (its smooth `resize`), and a bar that only shrinks the viewport would leave
+ * the latest message hidden under it. For `OPEN_SETTLE_MS` after the snap,
+ * every size change of the scroller or its content puts it back at the
+ * bottom from the ResizeObserver, which runs after layout and before paint,
+ * so no frame shows it anywhere else. A person who scrolls up meanwhile
+ * releases the library's lock, and the hold leaves them there.
+ *
+ * Streaming growth after that, sends (`ScrollOnSend`) and the Scroll to
+ * latest button keep their smooth behavior: those still go through the
+ * library. Fires once per session id, since the instance is reused across
+ * chats. `ready` (events settled) ensures `scrollHeight` reflects the loaded
+ * transcript before the snap. Renders nothing.
+ */
+function OpenAtLatest({ sessionId, ready }: { sessionId: string; ready: boolean }) {
+  const { scrollRef, contentRef, scrollToBottom, state } = useStickToBottomContext();
+  const openedFor = useRef<string | null>(null);
+  const holdUntil = useRef(0);
+
   useIsoLayoutEffect(() => {
-    if (!ready || snappedFor.current === sessionId) return;
+    if (!ready || openedFor.current === sessionId) return;
     const el = scrollRef.current;
     if (!el) return;
-    snappedFor.current = sessionId;
+    openedFor.current = sessionId;
+    holdUntil.current = performance.now() + OPEN_SETTLE_MS;
     el.scrollTop = el.scrollHeight;
-  }, [sessionId, ready, scrollRef]);
+    // Tell the library it's at the bottom (scrolling up in the last chat
+    // released its lock) and drop any glide still running from that chat.
+    void scrollToBottom('instant');
+  }, [sessionId, ready, scrollRef, scrollToBottom]);
+
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+    if (!scroller || !content) return;
+    const observer = new ResizeObserver(() => {
+      if (performance.now() > holdUntil.current || !state.isAtBottom) return;
+      scroller.scrollTop = scroller.scrollHeight;
+    });
+    observer.observe(scroller);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [scrollRef, contentRef, state]);
+
   return null;
 }
 
@@ -430,18 +466,24 @@ function ScrollUpPager({
  * when the user is already pinned to the bottom; without this, sending
  * a message while scrolled up leaves the new turn off-screen.
  *
+ * Only a newer message in the chat already on screen counts. Loading a
+ * chat or switching to another changes the latest user event too, and
+ * that's an open (`OpenAtLatest` lands it), not a send to glide to.
+ *
  * Lives inside `<Conversation>` so it can read the StickToBottom
  * context. Renders nothing.
  */
-function ScrollOnSend({ trigger }: { trigger: string | null }) {
+function ScrollOnSend({ sessionId, ready, trigger }: { sessionId: string; ready: boolean; trigger: string | null }) {
   const { scrollToBottom } = useStickToBottomContext();
-  const lastRef = useRef<string | null>(trigger);
+  const seen = useRef<{ sessionId: string; trigger: string | null } | null>(null);
   useEffect(() => {
-    if (trigger && trigger !== lastRef.current) {
+    if (!ready) return;
+    const last = seen.current;
+    seen.current = { sessionId, trigger };
+    if (last?.sessionId === sessionId && trigger && trigger !== last.trigger) {
       scrollToBottom();
     }
-    lastRef.current = trigger;
-  }, [trigger, scrollToBottom]);
+  }, [sessionId, ready, trigger, scrollToBottom]);
   return null;
 }
 
