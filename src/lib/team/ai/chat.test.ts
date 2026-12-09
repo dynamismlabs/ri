@@ -223,3 +223,12 @@ it('omits an unlabelled cancelled turn reply interleaved after a queued message'
   expect(prompt).toContain('Correct second reply');
   q.finishTeamChatTurn(next.turn.id, 'done');
 });
+
+it('finds chats within a time by when they were last active, and says when that was', async () => {
+  const { getRawDb } = await import('@/lib/db');
+  getRawDb().prepare("UPDATE chat_sessions SET label = 'Zebra plans', last_activity_at = '2025-03-10T12:00:00.000Z' WHERE id = ?").run(chat.id);
+  expect(await member.team.ai.searchChats.query({ query: 'zebra' })).toMatchObject([{ id: chat.id, at: '2025-03-10T12:00:00.000Z' }]);
+  expect(await member.team.ai.searchChats.query({ query: 'zebra', period: 'month' })).toEqual([]);
+  getRawDb().prepare('UPDATE chat_sessions SET last_activity_at = ? WHERE id = ?').run(new Date().toISOString(), chat.id);
+  expect(await member.team.ai.searchChats.query({ query: 'zebra', period: 'month' })).toMatchObject([{ id: chat.id }]);
+});

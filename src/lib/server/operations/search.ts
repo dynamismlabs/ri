@@ -1,5 +1,6 @@
-import { getNote, getStream, getTask } from '@/lib/db/queries';
-import { ftsSearch, hybridSearch, vectorSearch } from '@/lib/embeddings/search';
+import { getNote, getStream, getTask, listContentChangedAt } from '@/lib/db/queries';
+import { ftsSearch, hybridSearch, latestRecords, vectorSearch, type SearchHit } from '@/lib/embeddings/search';
+import { isSearchPeriod, periodStart, SEARCH_PERIOD_IDS } from '@/lib/search/period';
 import { reply, searchParams, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 
@@ -25,15 +26,20 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, _request: Opera
     if (typeParam && typeParam !== 'task' && typeParam !== 'note' && typeParam !== 'stream') {
       return reply({ error: 'type is "task", "note" or "stream".' }, { status: 400 });
     }
-    const filter = { noteKind, entityType: (typeParam ?? undefined) as 'task' | 'note' | 'stream' | undefined };
+    // Only records made or changed lately, as far back as the period goes.
+    const period = searchParams(rpcInput.query).get('period') ?? 'any';
+    if (!isSearchPeriod(period)) {
+      return reply({ error: `period is ${SEARCH_PERIOD_IDS.map((id) => `"${id}"`).join(', ')}.` }, { status: 400 });
+    }
+    const since = periodStart(period);
+    const filter = { noteKind, entityType: (typeParam ?? undefined) as SearchHit['entityType'] | undefined, since };
+
+    let hits: SearchHit[];
 
     if (!q || q.trim().length === 0) {
-      return reply([]);
-    }
-
-    let hits: Array<{ entityType: string; entityId: string; score: number }>;
-
-    if (mode === 'keyword') {
+      // A period alone lists what's new in it. With neither there's nothing to look for.
+      hits = since ? latestRecords(limit, filter) : [];
+    } else if (mode === 'keyword') {
       hits = ftsSearch(q, limit, filter);
     } else if (mode === 'vector') {
       try {
@@ -52,18 +58,21 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, _request: Opera
       }
     }
 
+    // When each record's content last changed. A record without a version hasn't since it was made.
+    const ids = (type: SearchHit['entityType']) => hits.filter((hit) => hit.entityType === type).map((hit) => hit.entityId);
+    const changed = { task: listContentChangedAt('task', ids('task')), note: listContentChangedAt('note', ids('note')) };
     const results = hits.map(hit => {
       if (hit.entityType === 'task') {
         const entity = getTask(hit.entityId);
-        return entity ? { ...entity, entityType: 'task' as const, score: hit.score } : null;
+        return entity ? { ...entity, entityType: 'task' as const, score: hit.score, changedAt: changed.task.get(entity.id) ?? entity.createdAt } : null;
       }
       if (hit.entityType === 'note') {
         const entity = getNote(hit.entityId);
-        return entity ? { ...entity, entityType: 'note' as const, score: hit.score } : null;
+        return entity ? { ...entity, entityType: 'note' as const, score: hit.score, changedAt: changed.note.get(entity.id) ?? entity.createdAt } : null;
       }
       if (hit.entityType === 'stream') {
         const entity = getStream(hit.entityId);
-        return entity ? { ...entity, entityType: 'stream' as const, score: hit.score } : null;
+        return entity ? { ...entity, entityType: 'stream' as const, score: hit.score, changedAt: entity.createdAt } : null;
       }
       return null;
     }).filter(result => result !== null);
@@ -75,4 +84,4 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, _request: Opera
   }
 }
 
-export const GETInput = rpcZ.object({ query: rpcZ.object({ "q": rpcZ.string().optional(), "mode": rpcZ.string().optional(), "limit": rpcZ.string().optional(), "kind": rpcZ.string().optional(), "type": rpcZ.string().optional() }).strict().optional() }).strict().default({});
+export const GETInput = rpcZ.object({ query: rpcZ.object({ "q": rpcZ.string().optional(), "mode": rpcZ.string().optional(), "limit": rpcZ.string().optional(), "kind": rpcZ.string().optional(), "type": rpcZ.string().optional(), "period": rpcZ.string().optional() }).strict().optional() }).strict().default({});

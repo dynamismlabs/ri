@@ -1,3 +1,4 @@
+import { InvalidSearchDate, searchDates } from '@/lib/search/period';
 import { declaredAuthorityKind, isTeamAuthority } from '@/lib/home/authority';
 import { nativeTeamExecutionAction } from '@/lib/team/mcp/native-start-action';
 import { coordinationActions } from '@/lib/coordination/actions';
@@ -1466,19 +1467,29 @@ const search_action = defineAction({
   description:
     'Keyword + semantic search across tasks, notes, and stream entries. Returns hydrated entities, ' +
     'best match first: records whose title holds the words lead, then the rest by relevance, open work ' +
-    'before done or archived. score only orders the results of one search. Use to find context before ' +
-    'creating or answering.',
+    'before done or archived. score only orders the results of one search. createdAt is when a record was made ' +
+    'and changedAt when its content last changed, so check them before trusting an old record over a newer one. ' +
+    'Use to find context before creating or answering.',
   params: {
     query: z.string().min(1),
     limit: z.number().int().positive().max(50).optional(),
     kind: noteKind.optional().describe('Only notes of this kind, e.g. "decision" to search recorded decisions.'),
+    since: z.string().optional().describe('Only records made or last changed on or after this date, e.g. "2026-03-01".'),
+    until: z.string().optional().describe('Only records made or last changed on or before this date, e.g. "2026-03-31".'),
   },
   cli: { positional: ['query'] },
-  handler: async (ctx, { query, limit, kind }) => {
+  handler: async (ctx, { query, limit, kind, since, until }) => {
+    let dates: ReturnType<typeof searchDates>;
+    try {
+      dates = searchDates({ since, until });
+    } catch (error) {
+      if (error instanceof InvalidSearchDate) throw new ActionError('invalid_params', error.message);
+      throw error;
+    }
     // Lazy: the vector half loads the search model's engine. Keyword search
     // alone answers while the model downloads or can't run (docs/search.md).
     const { hybridSearchWithEntities } = await import('@/lib/embeddings/search');
-    return hybridSearchWithEntities(query, { limit, noteKind: kind, includeStream: ctx.caller?.scope !== 'home_content' });
+    return hybridSearchWithEntities(query, { limit, noteKind: kind, includeStream: ctx.caller?.scope !== 'home_content', ...dates });
   },
 });
 

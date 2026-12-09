@@ -2646,6 +2646,22 @@ export function listEntityVersions(
   return (opts.limit ? base.limit(opts.limit) : base).all();
 }
 
+/**
+ * When each record's content last changed, for those that have a version.
+ * The rest haven't changed since they were made. Not `updatedAt`, which
+ * opening a record or moving it in a list bumps too.
+ */
+export function listContentChangedAt(entityType: EntityVersionEntityType, entityIds: string[]): Map<string, string> {
+  if (entityIds.length === 0) return new Map();
+  const rows = getDb()
+    .select({ id: entityVersions.entityId, at: sql<string>`max(${entityVersions.createdAt})` })
+    .from(entityVersions)
+    .where(and(eq(entityVersions.entityType, entityType), inArray(entityVersions.entityId, entityIds)))
+    .groupBy(entityVersions.entityId)
+    .all();
+  return new Map(rows.map((row) => [row.id, row.at]));
+}
+
 export function getEntityVersion(id: string): EntityVersionRecord | null {
   const db = getDb();
   return db.select().from(entityVersions).where(eq(entityVersions.id, id)).get() ?? null;
