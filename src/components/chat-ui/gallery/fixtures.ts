@@ -202,6 +202,62 @@ export function coordinationDeliveryExample(state: string): import('@/db/types')
  * going, a test run that finished and a lint run that failed. Timestamps are
  * relative to now, so the background list's elapsed times read true.
  */
+/** Running tasks in a background-work fixture: what the gallery's runtime reports live. */
+export function liveTaskIds(events: readonly ChatEventRecord[]): string[] {
+  const state = new Map<string, boolean>();
+  for (const row of events) {
+    const raw = row.raw as { type?: string; taskId?: string; phase?: string } | null;
+    if (raw?.type === 'background_task' && raw.taskId) state.set(raw.taskId, raw.phase !== 'completed');
+  }
+  return [...state].filter(([, live]) => live).map(([id]) => id);
+}
+
+/**
+ * The plan box's own example: the agent fixed a bug, opened a PR, and ended
+ * its turn while two review subagents work for "Review the fix" and the
+ * preview server keeps running. The plan was written as it went, so each
+ * reviewer belongs to the step that was under way when it started.
+ */
+export function planWork(): ChatEventRecord[] {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const at = (minutes: number, source: string, input: Partial<ChatEventRecord>) => {
+    const when = ago(minutes);
+    return event(source, { createdAt: when, updatedAt: when, ...input });
+  };
+  const titles = ['Find why late events land on the next day', 'Group events by your local day', 'Run the calendar tests and open the PR', 'Review the fix', 'Fold in what the reviews find', 'Hand PR #412 to you'];
+  const plan = (id: string, minutes: number, under: number) => at(minutes, 'system', {
+    id, role: 'system', content: 'plan',
+    raw: { type: 'plan', explanation: null, steps: titles.map((title, i) => ({ id: String(i + 1), title, activeTitle: null, status: i < under ? 'completed' : i === under ? 'in_progress' : 'pending' })) },
+  });
+  const started = (id: string, minutes: number, taskId: string, callId: string, description: string) => at(minutes, 'system', {
+    id, role: 'system', content: 'background_task',
+    raw: { type: 'background_task', phase: 'started', taskId, taskType: 'subagent', toolUseId: callId, description, status: 'running', parentTaskId: null, backgrounded: true },
+  });
+  const progress = (id: string, minutes: number, taskId: string, description: string) => at(minutes, 'system', {
+    id, role: 'system', content: 'background_task',
+    raw: { type: 'background_task', phase: 'progress', taskId, taskType: 'subagent', description, status: 'running', parentTaskId: null, backgrounded: true },
+  });
+  return [
+    at(9, 'user', { id: 'plan-ask', role: 'user', content: 'Events after 7pm show up on the next day in the calendar. Fix it and get a PR up.' }),
+    plan('plan-1', 9, 0),
+    at(8, 'agent', { id: 'plan-found', content: 'Found it. The calendar turned each event time into a UTC date before grouping by day, so anything after 7pm Eastern landed on the next day. Fixing it to group by your local day.' }),
+    plan('plan-2', 7, 1),
+    plan('plan-3', 6, 2),
+    at(5, 'tool_call', { id: 'plan-server', toolName: 'Bash', externalToolCallId: 'plan-server-call', toolInput: { command: 'pnpm dev --port 3123', description: 'Preview server', run_in_background: true } }),
+    at(5, 'tool_result', { id: 'plan-server-result', role: 'tool', externalToolCallId: 'plan-server-call', content: 'Command running in background with ID: plan-server-call' }),
+    at(5, 'system', { id: 'plan-server-start', role: 'system', content: 'background_task', raw: { type: 'background_task', phase: 'started', taskId: 'preview', taskType: 'process', toolUseId: 'plan-server-call', description: 'Preview server', status: 'running', parentTaskId: null, backgrounded: true } }),
+    plan('plan-4', 4, 3),
+    at(4, 'tool_call', { id: 'plan-bugs', toolName: 'Agent', externalToolCallId: 'plan-bugs-call', toolInput: { description: 'Review the diff for bugs', prompt: 'Review the diff on PR #412 for bugs. Check every view that groups by day.', run_in_background: true } }),
+    started('plan-bugs-start', 4, 'bugs', 'plan-bugs-call', 'Review the diff for bugs'),
+    at(4, 'tool_call', { id: 'plan-spec', toolName: 'Agent', externalToolCallId: 'plan-spec-call', toolInput: { description: 'Check the date math against the spec', prompt: 'Check the date math in PR #412 against the date spec, including daylight saving.', run_in_background: true } }),
+    started('plan-spec-start', 4, 'spec', 'plan-spec-call', 'Check the date math against the spec'),
+    at(3, 'agent', { id: 'plan-handoff', content: 'PR #412 is up and the calendar tests pass. Two reviewers are checking it now, one for bugs and one against the date spec, and the preview server is running at localhost:3123. I\'ll fold in what they find, then hand it to you.' }),
+    at(2, 'tool_call', { id: 'plan-bugs-read', toolName: 'Read', toolInput: { file_path: 'src/components/calendar/week-view.tsx' }, externalToolCallId: 'plan-bugs-read-call', externalParentToolCallId: 'plan-bugs-call' }),
+    progress('plan-bugs-now', 2, 'bugs', 'Reading week-view.tsx'),
+    progress('plan-spec-now', 2, 'spec', 'Searching the spec for daylight saving'),
+  ];
+}
+
 export function backgroundWork(): ChatEventRecord[] {
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const at = (minutes: number, source: string, input: Partial<ChatEventRecord>) => {

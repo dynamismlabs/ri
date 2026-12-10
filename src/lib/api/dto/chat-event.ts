@@ -33,6 +33,7 @@ import type { Serialize } from '@trpc/server/unstable-core-do-not-import';
 
 import type { ChatEventRecord } from '@/db/types';
 import { decodeBackgroundTaskEvent } from '@/lib/executor/background-task-event';
+import { decodePlan, isPlanRow } from '@/lib/executions/plan';
 import { MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
 import { isChatRateLimitFailure } from '@/lib/harness/rate-limit-failure';
 import { scheduleOrigin } from '@/lib/sessions/schedule-message';
@@ -82,6 +83,7 @@ export function toChatEventDTO(row: ChatEventRecord): ChatEventDTO {
     ...(row.source === 'user' && scheduleOrigin(row.content) ? { fromSchedule: scheduleOrigin(row.content)! } : {}),
     // Background tasks and device continuations retain their existing payloads.
     raw: decodeBackgroundTaskEvent(row.raw) || row.source === 'continuation' ? row.raw
+      : isPlanRow(row) ? decodePlan(row.raw)
       : raw?.agentCoordination && typeof raw.agentCoordination === 'object' ? { agentCoordination: raw.agentCoordination }
       : sentReceipt ? { chatMessageSent: sentReceipt }
       : row.source === 'work_result' && str(raw?.resultId) ? { resultId: raw!.resultId }

@@ -307,6 +307,19 @@ export function isPlumbingTool(toolName: string | null | undefined): boolean {
   return toolName === 'write_stdin' || toolName === 'read_thread_terminal';
 }
 
+/**
+ * The agent's to-do tools: Claude's Tasks and TodoWrite, Codex's update_plan,
+ * OpenCode's todowrite. In a chat with stored plans each call moves the plan
+ * box at the end of the chat (lib/executions/plan.ts), so the transcript
+ * folds them away there. A chat from before plans were stored keeps them as
+ * rows, since they are its only record of the checklist.
+ */
+const PLAN_TOOLS: ReadonlySet<string> = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'update_plan', 'todowrite', 'todoread']);
+
+export function isPlanTool(toolName: string | null | undefined): boolean {
+  return !!toolName && PLAN_TOOLS.has(toolName);
+}
+
 // ─── Result summaries ────────────────────────────────────────────────────
 
 /** Count content lines, ignoring a single trailing newline. */

@@ -25,7 +25,7 @@ export { listPersonalAreaDefaults, setPersonalAreaDefault } from './private-area
 import { emailDraftFieldsSchema, emailDraftPatchSchema, parseEmailDraft, EmailDraftError, type EmailDraftFields } from '@/lib/email/validation';
 import type { EmailDraft } from '@/db/types';
 import { teamContentChanged } from '@/lib/spaces/generation';
-import { tasks, notes, areas, stream, taskCompletions, taskStatusChanges, executionReviews, executionTasks, decks, userState, scratchpad, harnessSettings, harnessModelUsage, harnessOperations, apiKeys, home, devices, deviceGrants, members, teamActivity, teamGrants, teamConnections, sharedOperationReceipts, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks, workspaces, referenceFolders, executions, chatSessions, externalSessionImports, chatEvents, chatRefs, mcpToolResults, triggers, runs, previewTargets, entityVersions, entityLinks, entityProjectionState, notificationChannels, webPushSubscriptions, notificationDeliveries, triagePasses, triageDecisions, streamLinks, skillUsage, hubApps, hubTokens, hubCalls, hubApprovals, appSources, isBackgroundTaskEvent, isAuthRequiredEvent, isConnectionCardEvent, NOTE_KINDS } from '@/lib/db/schema';
+import { tasks, notes, areas, stream, taskCompletions, taskStatusChanges, executionReviews, executionTasks, decks, userState, scratchpad, harnessSettings, harnessModelUsage, harnessOperations, apiKeys, home, devices, deviceGrants, members, teamActivity, teamGrants, teamConnections, sharedOperationReceipts, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks, workspaces, referenceFolders, executions, chatSessions, externalSessionImports, chatEvents, chatRefs, mcpToolResults, triggers, runs, previewTargets, entityVersions, entityLinks, entityProjectionState, notificationChannels, webPushSubscriptions, notificationDeliveries, triagePasses, triageDecisions, streamLinks, skillUsage, hubApps, hubTokens, hubCalls, hubApprovals, appSources, isBackgroundTaskEvent, isPlanEvent, isAuthRequiredEvent, isConnectionCardEvent, NOTE_KINDS } from '@/lib/db/schema';
 import { decodeBackgroundTaskEvent, isSubagentTaskType, SUBAGENT_TASK_TYPES } from '@/lib/executor/background-task-event';
 import { normalizeNoteRow } from '@/lib/notes/kind';
 import { eq, ne, and, or, desc, asc, sql, gt, lt, inArray, notInArray, isNull, isNotNull, notExists, gte, lte, getTableColumns, type SQL } from 'drizzle-orm';
@@ -11633,6 +11633,34 @@ export function chatEventsPosition(sessionId: string): { after: string | null; s
  * `taskId`, and the legacy Claude `raw.task_id`). `decodeBackgroundTaskEvent`
  * is the authority, applied after, so this matches the decoder's own rules.
  */
+/** Plans per read: far more than one chat writes in practice, and the newest ones are kept. */
+const PLAN_EVENT_LIMIT = 500;
+
+/**
+ * A chat's stored plans (the agent's to-do list, lib/executions/plan.ts),
+ * oldest first, the newest `PLAN_EVENT_LIMIT`. Through `idx_chat_events_plan`
+ * alone: with no ANALYZE stats SQLite would otherwise walk the whole session
+ * through `idx_chat_events_session_created`, so the few rows are sorted here.
+ */
+export function listPlanEvents(sessionId: string): ChatEventRecord[] {
+  const db = getDb();
+  // The newest few, chosen through the plan index (SQLite sorts the matching
+  // rows' early columns only), so a chat with thousands of plan updates never
+  // reads every payload. `INDEXED BY` keeps the ORDER BY from pulling in the
+  // session-wide created_at index.
+  const newest = db.select({ rowid: sql<number>`rowid` })
+    .from(sql`${chatEvents} INDEXED BY idx_chat_events_plan`)
+    .where(and(eq(chatEvents.sessionId, sessionId), isPlanEvent(chatEvents)))
+    .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
+    .limit(PLAN_EVENT_LIMIT);
+  const rows = db.select().from(chatEvents)
+    .where(inArray(sql`${chatEvents}.rowid`, newest))
+    .all()
+    .map((r) => hydrateRow(r));
+  rows.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return rows;
+}
+
 export function listBackgroundTaskEvents(sessionId: string, taskIds: readonly string[]): ChatEventRecord[] {
   if (taskIds.length === 0) return [];
   const db = getDb();

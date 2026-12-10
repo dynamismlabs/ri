@@ -11,7 +11,6 @@ import { ChatDropZone } from '@/components/chat/editor/chat-drop-zone';
 import { AppCompanion } from '@/components/apps/app-companion';
 import { ChatRecovery } from '@/components/chat-ui/chat-recovery';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
-import { BackgroundTasksBar } from '@/components/chat-ui/activity/background-tasks-bar';
 import { useWorkActivity } from '@/contexts/work-context';
 import {
   useInterruptSession,
@@ -299,9 +298,9 @@ export function ExecutionChatColumn({
             <ExecutionReviewBar executionId={session.executionId} />
           </div>
         )}
-        {/* The input region: pending questions, then running background
-            work as a strip attached to the top of the composer. No rule
-            above it, so it reads as one piece with the conversation. */}
+        {/* The input region: pending questions, then the composer. No rule
+            above it, so it reads as one piece with the conversation. Work
+            still going shows in the plan box at the end of the chat. */}
         <div className={cn('flex-shrink-0 bg-background', clearBox)}>
           {/* A move to another device, while it runs or once it stopped (P4.2). */}
           <div className="space-y-1.5 px-3 pt-2 empty:hidden">
@@ -318,29 +317,12 @@ export function ExecutionChatColumn({
               cwd={workspace?.cwd ?? null}
             />
           )}
-          {!isPhone && (
-            <BackgroundTasksBar
-              sessionId={session.id}
-              runtimeHasBackgroundTasks={runtime?.backgroundTasks}
-              runtimeBackgroundTaskIds={runtime?.backgroundTaskIds}
-            />
-          )}
           <ExecutionComposer
             ref={composerRef}
             sessionId={session.id}
             autoFocus={autoFocus}
             placeholder={placeholder}
-            mobileShelfStart={isPhone ? (
-              <>
-                {mobileShelfStart}
-                <BackgroundTasksBar
-                  sessionId={session.id}
-                  runtimeHasBackgroundTasks={runtime?.backgroundTasks}
-                  runtimeBackgroundTaskIds={runtime?.backgroundTaskIds}
-                  presentation="pill"
-                />
-              </>
-            ) : undefined}
+            mobileShelfStart={isPhone ? mobileShelfStart : undefined}
             mobileShelfEnd={isPhone ? mobileShelfEnd : undefined}
             permissionMode={session.permissionMode}
             model={session.model}

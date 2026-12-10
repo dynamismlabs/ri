@@ -7,6 +7,7 @@ import {
   fileTargetPath,
   isSubagentTool,
   isPlumbingTool,
+  isPlanTool,
   toolDisplayName,
 } from './tool-display';
 
@@ -203,5 +204,16 @@ describe('FILE_TOOL_NAMES', () => {
     for (const name of ['Bash', 'Grep', 'Glob', 'LS', 'WebFetch', 'exec_command', 'mcp__x__read']) {
       expect(fileTargetPath(name, input)).toBeNull();
     }
+  });
+});
+
+describe('isPlanTool', () => {
+  it('names every harness\'s to-do tools, apart from PTY plumbing', () => {
+    for (const name of ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'update_plan', 'todowrite']) {
+      expect(isPlanTool(name)).toBe(true);
+      expect(isPlumbingTool(name)).toBe(false);
+    }
+    expect(isPlanTool('Bash')).toBe(false);
+    expect(isPlanTool('Task')).toBe(false);
   });
 });

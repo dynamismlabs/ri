@@ -10,7 +10,6 @@ import {
 	type MainChatIntro,
 } from '@/components/chat/main-chat-intro';
 import { ChatMenu } from '@/components/chat-ui/chat-menu';
-import { BackgroundTasksBar } from '@/components/chat-ui/activity/background-tasks-bar';
 import {
 	ExecutionComposer,
 	type ExecutionComposerHandle,
@@ -30,7 +29,6 @@ import { useMainChat, useNewMainChat, createMainChat, switchToMainChat, type Mai
 import { useSessionReconcile } from '@/hooks/use-session-reconcile';
 import { useSessionStream } from '@/hooks/use-session-stream';
 import { useMarkSessionRead } from '@/hooks/use-workspaces';
-import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { apiErrorBody, apiErrorStatus, apiErrorText } from '@/lib/api/client';
 import type { HarnessId } from '@/lib/harness/registry';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -192,7 +190,6 @@ function ChatSession({
   const sendMessage = useSendMessage(sessionId);
   const interruptSession = useInterruptSession(sessionId);
   const isRunning = runtime?.running ?? false;
-  const isPhone = useViewportTier() === 'phone';
   // The same cache the transcript reads. A send inserts its row
   // optimistically, so the intro gives way the moment anything is sent.
   const { data: events, isLoading: eventsLoading } = useSessionEvents(sessionId);
@@ -274,26 +271,11 @@ function ChatSession({
       <div className={cn('flex-shrink-0 bg-background', clearBox)}>
         <ChatRecovery sessionId={session.id} runtime={runtime} />
         <PendingInputArea sessionId={session.id} />
-        {!isPhone && (
-          <BackgroundTasksBar
-            sessionId={session.id}
-            runtimeHasBackgroundTasks={runtime?.backgroundTasks}
-            runtimeBackgroundTaskIds={runtime?.backgroundTaskIds}
-          />
-        )}
         <ExecutionComposer
           ref={composerHandleRef}
           sessionId={session.id}
           autoFocus={autoFocusComposer}
           placeholder={composerPlaceholder}
-          mobileShelfStart={isPhone ? (
-            <BackgroundTasksBar
-              sessionId={session.id}
-              runtimeHasBackgroundTasks={runtime?.backgroundTasks}
-              runtimeBackgroundTaskIds={runtime?.backgroundTaskIds}
-              presentation="pill"
-            />
-          ) : undefined}
           permissionMode={session.permissionMode}
           model={session.model}
           modelVariant={session.modelVariant}

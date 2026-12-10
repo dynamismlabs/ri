@@ -13,14 +13,24 @@ import { decodeBackgroundTaskEvent, isSubagentTaskType } from '@/lib/executor/ba
 import { listBackgroundTaskIds, listBackgroundTaskSessions } from '@/lib/executor/live-state';
 import type { ChatTurnStatus } from './turn-status';
 
-/** A subagent this chat started is running now, here or on a connected device. */
+/**
+ * A subagent this chat's agent started is running now, here or on a connected
+ * device. A subagent's own helpers don't count: the agent hears back from the
+ * subagent, not from them. A task's records each say only part of this (the
+ * start names the type and the parent), so they're read together.
+ */
 export function subagentsRunning(chatSessionId: string): boolean {
   const ids = listBackgroundTaskIds(chatSessionId);
   if (ids.length === 0) return false;
-  return listBackgroundTaskEvents(chatSessionId, ids).some((event) => {
+  const subagents = new Set<string>();
+  const nested = new Set<string>();
+  for (const event of listBackgroundTaskEvents(chatSessionId, ids)) {
     const task = decodeBackgroundTaskEvent(event.raw);
-    return task !== null && isSubagentTaskType(task.taskType);
-  });
+    if (!task) continue;
+    if (isSubagentTaskType(task.taskType)) subagents.add(task.taskId);
+    if (task.parentTaskId) nested.add(task.taskId);
+  }
+  return [...subagents].some((id) => !nested.has(id));
 }
 
 /** Working with no turn running: a subagent is still going, and the agent didn't end its turn needing you. */

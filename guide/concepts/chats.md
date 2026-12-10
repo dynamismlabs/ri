@@ -67,7 +67,7 @@ Phones have less room, so a chat keeps the conversation in focus with one top ba
 
 - **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
 - **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, Notes & tasks, Scratchpad and saved **Results** in a sheet.
-- **One row for status.** Git changes, running background work, **Up next**, active collaboration with other chats, PR suggestions and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Questions, permission prompts and send approvals still open right above the box so you never miss one.
+- **One row for status.** Git changes, **Up next**, active collaboration with other chats, PR suggestions and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Work still going shows at the end of the chat instead. Questions, permission prompts and send approvals still open right above the box so you never miss one.
 - **More room while typing.** While the keyboard is up, the status pills and the bottom bar step aside, so you can still read the conversation you're answering. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
 
 ## Knowing where it stands
@@ -86,12 +86,14 @@ Open an unread chat and a **New** line marks where you left off, so in a long ch
 
 ## Work still going
 
-You should be able to tell at a glance whether a chat needs you or is still working. So the chat itself shows what its agent says and does, and the work it hands off shows elsewhere:
+You should be able to tell at a glance whether a chat needs you or is still working. So the chat itself shows what its agent says and does, and a box at the end of the chat shows where the work stands:
 
-- **The strip on top of the message box** says what is still going, like **2 subagents working** or **Start the dev server · running**. While a subagent works and the agent hasn't asked you anything, it ends with **you'll hear back**: the agent picks up when the subagent reports, and you get a ping then. So you can leave and come back. A command can run for hours, like a dev server for a preview, so the strip says it's running without the chat waiting on it. When the strip is gone, nothing the chat started is still going.
-- **Subagents** keep their steps under the row that started them. Open the row to read them.
-- **Commands it left running** say how they ended on the row that started them: **in background**, **finished**, **failed** or **stopped**.
-- **The background list** opens from the strip. **Running** shows how long each task has run. **Finished** folds away and counts any that failed. Click a subagent to read its steps and its report. In Claude Code chats you can stop a task from there.
+- **The plan.** For work with several steps, the agent keeps a to-do list, and the box shows it: what's done, what's under way, and what's still to come. Steps still to come tell you the agent isn't finished.
+- **Subagents** show under the step they're working for, with what each is doing now and how long it has run. Click one to read its steps beside the chat. Without a plan, they're listed under **Waiting on 2 subagents**, or **2 subagents working** while the agent is still busy.
+- **No reply needed.** When the agent has replied, said it needs nothing from you, and its subagents are still working, the box says so. It never says it while a question or approval is waiting. The agent continues when they finish, and you get a ping if it needs you. So you can leave and come back. The chat's status says **Waiting on 2 subagents** too.
+- **Commands it left running**, like a dev server for a preview, sit at the bottom of the box with **Stop**. A command can run for hours, so the chat doesn't wait on it.
+
+When there's no box, nothing the chat started is still going. Each subagent's own steps also stay under the row that started it, and a command the agent left running says how it ended on that row: **in background**, **finished**, **failed** or **stopped**. In Claude Code chats you can stop a task from its details.
 
 A handoff stays the last thing in the chat, so a finished command never sits between you and it.
 

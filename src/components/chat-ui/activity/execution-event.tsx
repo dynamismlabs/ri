@@ -178,6 +178,13 @@ function CheckInOrigin({ sessionId, at }: { sessionId: string; at: string }) {
  *   - tool_call / tool_result — collapsible cards, paired visually.
  *   - system / result / background_task / recap / rate_limit / error / unknown — bespoke.
  */
+/**
+ * Tools that only read or search, under names tool-display doesn't classify
+ * (OpenCode's lowercase built-ins, Codex's web search). A PR link in what they
+ * return is something they found, not a PR the call made.
+ */
+const MENTION_ONLY_TOOLS: ReadonlySet<string> = new Set(['read', 'grep', 'glob', 'list', 'webfetch', 'websearch', 'codesearch', 'web_search', 'webSearch']);
+
 export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoff }: ExecutionEventProps) {
   hot(`render ExecutionEvent[${event.source}]`);
   const [expanded, setExpanded] = useState(false);
@@ -377,9 +384,12 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       const leftRunningOutcome = leftRunning && !leftRunning.isActive
         ? backgroundTaskOutcomePresentation(leftRunning.status)
         : null;
-      const pr =
-        extractPullRequestUrl(paired?.content) ??
-        extractPullRequestUrl(typeof event.toolInput === 'string' ? event.toolInput : null);
+      // A PR this call made or touched: a command's output (`gh pr create`) or
+      // a GitHub tool's result. Reading, searching and fetching only mention
+      // PRs, and a web search that listed one showed it as this call's PR.
+      const pr = d.kind === 'read' || d.kind === 'search' || d.kind === 'web' || MENTION_ONLY_TOOLS.has(event.toolName ?? '') ? null
+        : extractPullRequestUrl(paired?.content) ??
+          extractPullRequestUrl(typeof event.toolInput === 'string' ? event.toolInput : null);
       // A call that spawns nested work owns that work's whole transcript.
       // Those events arrive on this session's stream tagged with this call's
       // id; showing them here is what keeps them out of the parent

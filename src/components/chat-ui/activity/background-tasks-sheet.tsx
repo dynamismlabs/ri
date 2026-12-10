@@ -5,7 +5,6 @@ import { Button } from '@/components/system/button';
 import type { ChatEventDTO } from '@/lib/api/dto/chat-event';
 import { formatElapsed, formatSpanSeconds } from '@/lib/executions/duration';
 import { cn } from '@/lib/utils';
-import { useQuery } from '@tanstack/react-query';
 import {
 	Bot,
 	Boxes,
@@ -19,7 +18,7 @@ import {
 	Terminal,
 	XCircle,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import {
 	Sheet,
@@ -27,177 +26,74 @@ import {
 	SheetHeader,
 	SheetTitle,
 } from '@/components/system/sheet';
-import { StatusShelfPill } from '@/components/chat-ui/mobile-status-shelf';
-import { BACKGROUND_DOT } from '@/components/workspaces/activity-style';
 import {
 	deriveTaskDetail,
-	useBackgroundTasks,
 	type BackgroundTask,
 	type BackgroundTaskStatus,
 } from '@/hooks/use-background-tasks';
-import { useSession, useSessionEvents, useStopBackgroundTask } from '@/hooks/use-execution';
+import { useSession, useStopBackgroundTask } from '@/hooks/use-execution';
 import { useHarnesses } from '@/hooks/use-harnesses';
-import { sessionsApi } from '@/lib/api/sessions';
 import { harnessDefinition } from '@/lib/harness/registry';
-import {
-	mergeEventLists,
-	missingLiveTaskIds,
-	selectVisibleBackgroundTasks,
-	withLivePlaceholders,
-} from './background-task-visibility';
 import { Tip } from '@/components/ui/tip';
 import { isSubagentTaskType } from '@/lib/executor/background-task-event';
-import { backgroundTaskOutcomePresentation, finishedSummary, runningWorkLabel, runningWorkState } from './background-task-presentation';
+import { backgroundTaskOutcomePresentation, finishedSummary } from './background-task-presentation';
 import { SubagentTranscript } from './subagent-transcript';
 
 /**
- * Thin strip above the composer that says work is still going: subagents
- * working and commands running, and "you'll hear back" when the agent will
- * report on its own. Renders only while something runs, so when it's gone
- * nothing the agent started is still going. Finished work ends on
- * the row that started it (lib/executions/main-feed.ts), not as rows in the
- * feed. Click to open the background list: Running with elapsed time and
+ * The chat's background work, beside the chat rather than over it: no scrim,
+ * no focus trap, and clicks in the chat leave it open, so the conversation
+ * stays readable while a subagent's steps stream in. Opens on one task
+ * (`taskId`) from the plan box, or on the list: Running with elapsed time and
  * Stop (agentex `stopTask`), Finished folded with its failures, and each
  * task's detail, a subagent's own steps included.
  */
-export function BackgroundTasksBar({
-  sessionId,
-  runtimeHasBackgroundTasks,
-  runtimeBackgroundTaskIds,
-  presentation = 'strip',
-}: {
-  sessionId: string;
-  runtimeHasBackgroundTasks?: boolean;
-  runtimeBackgroundTaskIds?: string[];
-  /** Phone layout renders a compact pill on the status shelf that opens the same sheet. */
-  presentation?: 'strip' | 'pill';
-}) {
-  const { data: pageEvents } = useSessionEvents(sessionId);
-  const pageTasks = useBackgroundTasks(pageEvents);
-
-  // The transcript loads its newest page only, so a long-lived task (a dev
-  // server an agent left running) can start further back than that page
-  // while the runtime still reports it live. Fetch just those tasks' events
-  // (lifecycle, launching command, output) and merge them in, so the strip,
-  // the sheet's detail and its Stop button all cover them.
-  const missing = missingLiveTaskIds(pageTasks, runtimeHasBackgroundTasks, runtimeBackgroundTaskIds);
-  const { data: olderTaskEvents } = useQuery({
-    queryKey: ['session', sessionId, 'background-task-events', missing.join(',')],
-    queryFn: () => sessionsApi.backgroundTaskEvents(sessionId, missing),
-    enabled: missing.length > 0,
-    staleTime: 30_000,
-  });
-  const events = useMemo(
-    () => mergeEventLists(pageEvents ?? [], missing.length > 0 ? olderTaskEvents ?? [] : []),
-    [pageEvents, olderTaskEvents, missing.length],
-  );
-  const transcriptTasks = useBackgroundTasks(events);
-  // The runtime is the authority on what's live: anything it reports that
-  // no event describes still shows, unnamed, rather than hiding.
-  const tasks = withLivePlaceholders(
-    selectVisibleBackgroundTasks(transcriptTasks, runtimeHasBackgroundTasks, runtimeBackgroundTaskIds),
-    runtimeHasBackgroundTasks,
-    runtimeBackgroundTaskIds,
-  );
-  const running = tasks.filter((t) => t.isActive);
-  const [open, setOpen] = useState(false);
-  const { data: session } = useSession(sessionId);
-
-  // The list stays open when the last task ends while someone is reading it.
-  if (running.length === 0 && !open) return null;
-
-  const label = runningWorkLabel(running);
-  const state = runningWorkState(running, !!session?.turnStatus?.needsYou);
-  const lone = running.length === 1 ? running[0] : null;
-
-  return (
-    <>
-      {/* A tab attached to the top of the composer card: inset from its
-          edges, rounded on top only, no borders. Render it directly before
-          the composer so the two touch. Drawing: background-tasks-bar.css.
-          Up next under it continues the same tab (message-queue-strip.css). */}
-      {running.length > 0 && (presentation === 'pill' ? (
-        <StatusShelfPill
-          tone="working"
-          onClick={() => setOpen(true)}
-          aria-label={`Background work: ${label.text}`}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-        >
-          <span aria-hidden className={cn('size-1.5 shrink-0', BACKGROUND_DOT)} />
-          <span className="max-w-[10rem] truncate">{label.text}</span>
-        </StatusShelfPill>
-      ) : (
-        <div data-slot="background-tasks-bar" className="mx-auto max-w-3xl px-5">
-          <Button
-            type="button"
-            onClick={() => setOpen(true)}
-            variant="secondary"
-            size="xs"
-            className="ri-background-tasks-strip mx-3 flex w-[calc(100%-1.5rem)] items-center gap-2 justify-start"
-          >
-            {/* Sky and still: background work, not the agent working. */}
-            <span aria-hidden className={cn('size-1.5 shrink-0', BACKGROUND_DOT)} />
-            {lone && <TaskTypeIcon taskType={lone.taskType} className="size-3 shrink-0 text-muted-foreground/70" />}
-            <span className="truncate">{label.text}</span>
-            <span className="ml-auto flex shrink-0 items-center gap-0.5 text-muted-foreground/60">
-              {state} <ChevronRight className="size-3" />
-            </span>
-          </Button>
-        </div>
-      ))}
-
-      <BackgroundTasksSheet
-        open={open}
-        onOpenChange={setOpen}
-        sessionId={sessionId}
-        events={events}
-        tasks={tasks}
-      />
-    </>
-  );
-}
-
-function BackgroundTasksSheet({
+export function BackgroundTasksSheet({
   open,
   onOpenChange,
   sessionId,
   events,
   tasks,
+  taskId,
+  onTaskChange,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   sessionId: string;
   events: ChatEventDTO[];
   tasks: BackgroundTask[];
+  /** The task shown, or null for the list. */
+  taskId: string | null;
+  onTaskChange: (taskId: string | null) => void;
 }) {
   const running = tasks.filter((t) => t.isActive);
   const done = tasks.filter((t) => !t.isActive);
   const finished = finishedSummary(done);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
-  const selected = tasks.find((t) => t.taskId === selectedId) ?? null;
+  const selected = tasks.find((t) => t.taskId === taskId) ?? null;
   // Running rows count up while the list is open.
   const now = useNow(open && running.length > 0);
 
   return (
     <Sheet
+      modal={false}
       open={open}
       onOpenChange={(o) => {
-        if (!o) {
-          setSelectedId(null);
-          setShowDone(false);
-        }
+        if (!o) setShowDone(false);
         onOpenChange(o);
       }}
     >
-      <SheetContent side="right" className="w-full gap-0 sm:max-w-md">
+      <SheetContent
+        side="right"
+        overlay={false}
+        className="w-full gap-0 sm:max-w-md"
+        onInteractOutside={(e) => e.preventDefault()}
+      >
         {selected ? (
           <TaskDetail
             sessionId={sessionId}
             events={events}
             task={selected}
-            onBack={() => setSelectedId(null)}
+            onBack={() => onTaskChange(null)}
           />
         ) : (
           <>
@@ -217,7 +113,7 @@ function BackgroundTasksSheet({
                         sessionId={sessionId}
                         task={t}
                         now={now}
-                        onSelect={() => setSelectedId(t.taskId)}
+                        onSelect={() => onTaskChange(t.taskId)}
                       />
                     ))}
                   </ul>
@@ -247,7 +143,7 @@ function BackgroundTasksSheet({
                           sessionId={sessionId}
                           task={t}
                           now={now}
-                          onSelect={() => setSelectedId(t.taskId)}
+                          onSelect={() => onTaskChange(t.taskId)}
                         />
                       ))}
                     </ul>
@@ -423,14 +319,17 @@ function TaskDetail({
   );
 }
 
-function StopButton({
+export function StopButton({
   sessionId,
   taskId,
   providerType,
+  quiet = false,
 }: {
   sessionId: string;
   taskId: string;
   providerType?: string;
+  /** A calm control beside other work (the plan box), not the red one in the task list. */
+  quiet?: boolean;
 }) {
   const stop = useStopBackgroundTask(sessionId);
   const { data: session } = useSession(sessionId);
@@ -451,9 +350,9 @@ function StopButton({
           e.stopPropagation();
           stop.mutate(taskId);
         }}
-        variant="ghost"
+        variant={quiet ? 'secondary' : 'ghost'}
         size="xs"
-        tone={couldntStop ? "neutral" : "danger"}
+        tone={couldntStop || quiet ? "neutral" : "danger"}
       >
         {stop.isPending ? (
           <Loader2 className="size-2.5 animate-spin" />
@@ -480,7 +379,7 @@ function SubagentSteps({ events, sessionId, callId }: { events: ChatEventDTO[]; 
 }
 
 /** Now, ticking each second while `live`. */
-function useNow(live: boolean): number {
+export function useNow(live: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!live) return;
@@ -495,12 +394,12 @@ function useNow(live: boolean): number {
   return now;
 }
 
-function taskName(task: BackgroundTask): string {
+export function taskName(task: BackgroundTask): string {
   return task.description ?? (isSubagentTaskType(task.taskType) ? 'Subagent' : 'Background task');
 }
 
 /** How long a running task has run, counting each second. */
-function elapsedSince(startedAt: string | undefined, now: number): string | null {
+export function elapsedSince(startedAt: string | undefined, now: number): string | null {
   if (!startedAt) return null;
   const started = Date.parse(startedAt);
   if (!Number.isFinite(started)) return null;
@@ -550,7 +449,7 @@ function StatusBadge({ status, active }: { status: BackgroundTaskStatus; active:
   );
 }
 
-function TaskTypeIcon({ taskType, className }: { taskType?: string; className?: string }) {
+export function TaskTypeIcon({ taskType, className }: { taskType?: string; className?: string }) {
   if (taskType === 'local_bash' || taskType === 'process') {
     return <Terminal className={className} />;
   }

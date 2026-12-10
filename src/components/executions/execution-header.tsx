@@ -1,5 +1,6 @@
 'use client';
 import type { StartedFields } from '@/lib/sessions/started-by';
+import { useLiveBackgroundTasks } from '@/hooks/use-live-background-tasks';
 import { StartedFromLink } from '@/components/workspaces/started-mark';
 import { PopoverPrimitive } from '@/components/system/popover';
 import { Switch } from '@/components/ui/switch';
@@ -128,7 +129,8 @@ export function ExecutionHeader({
   const locationChip = where ? <LocationMenu session={session} workspace={workspace} name={where} /> : null;
 
   // The selected chat's status in words.
-  const chatStatus = useChatStatus({ session, workspace, isRunning, hasBackgroundTasks });
+  const { subagents: runningSubagents } = useLiveBackgroundTasks(session.id);
+  const chatStatus = useChatStatus({ session, workspace, isRunning, hasBackgroundTasks, waitingOnSubagents: runningSubagents.length });
   const statusEl = <ChatStatusText status={chatStatus} className={isPhone ? 'flex-shrink-0 text-[11px]' : undefined} />;
 
   const handleArchive = () => {
