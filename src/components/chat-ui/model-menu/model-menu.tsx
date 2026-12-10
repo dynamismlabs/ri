@@ -34,6 +34,7 @@ import { ModelMenuList } from './model-menu-list';
 import { HarnessIcon } from '@/components/settings/harness-connection-ui';
 import { Tip } from '@/components/ui/tip';
 import { TOUCH_FIRST_QUERY, useTouchFirst } from '@/hooks/use-touch-first';
+import { dismissOpenSuggestions } from '@/components/chat/editor/suggestion/escape-guard';
 import type { EffortLevel } from '@/db/types';
 import { serviceTierLabel, type ServiceTierOption } from '@/lib/harness/service-tiers';
 import {
@@ -56,9 +57,11 @@ export interface SpeedControl {
 /**
  * On a phone or tablet the menu opens without focusing search, so the
  * on-screen keyboard stays down until you tap it. A computer focuses search,
- * so typing filters the list at once.
+ * so typing filters the list at once. Suggestions close before either, so
+ * their higher layer cannot cover the menu. The draft stays as typed.
  */
 export function focusModelMenuOnOpen(event: Event) {
+  dismissOpenSuggestions();
   if (!window.matchMedia(TOUCH_FIRST_QUERY).matches) return;
   event.preventDefault();
   if (event.currentTarget instanceof HTMLElement) {

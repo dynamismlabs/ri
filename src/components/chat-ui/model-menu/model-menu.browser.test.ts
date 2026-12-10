@@ -26,6 +26,7 @@ beforeAll(async () => {
       import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
       import {TipProvider} from './src/components/ui/tip';
       import {ComposerProviderMenu} from './src/components/executions/composer-provider-menu';
+      import {ChatInputEditor} from './src/components/chat/editor/chat-input-editor';
       import {ModelMenuPreview} from './src/components/chat-ui/gallery/model-menu-preview';
       import {ModelControl} from './src/components/workspaces/launcher/launch-controls';
       import {RunsOnPicker} from './src/components/triggers/runs-on-picker';
@@ -54,6 +55,7 @@ beforeAll(async () => {
               <output hidden aria-label="Launch selection">{JSON.stringify(launch)}</output>
             </DialogPrimitive.Content>
           </DialogPrimitive.Root> : <>
+            {params.has('suggestions') && <ChatInputEditor ariaLabel="Draft" submitOnEnter={false} slashCommands={[{id:'review',name:'review',description:'Review the diff',source:'installed-user',userInvocable:true,available:true,execution:{kind:'provider-slash',provider:'codex',commandText:'/review'}}]} mentionFiles={[{kind:'file',path:'src/index.ts',name:'index.ts'}]} />}
             <ComposerProviderMenu size={params.has('touch') ? 'touch' : 'compact'} open={open} onOpenChange={setOpen} currentProvider="codex" model={model} fallbackLabel={model === 'gpt-6.1-sol' ? '6.1 Sol' : '6 Astra'} effort={effort} serviceTier={speed} onSelectSpeed={setSpeed} onSelectEffort={setEffort} onSelectVariant={()=>{}} onSelectModel={(id,next)=>{setModel(id);if(next)setEffort(next);}} onSwitchProvider={params.has('no-switch') ? undefined : setSwitched} currentProviderOnly={params.has('no-switch')} canChangeModel={!params.has('busy') && !params.has('fixed')} canChangeEffort={!params.has('fixed')} running={params.has('busy')} isEmpty={params.has('empty')} switching={params.has('switching')} selectionDisabled={params.has('busy')} />
             <output hidden aria-label="Speed selection">{speed}</output>
             <output hidden aria-label="Selection">{model + ':' + effort}</output>
@@ -79,6 +81,7 @@ beforeAll(async () => {
           builder.onLoad({filter:/.*/,namespace:'home-fixture'},()=>({loader:'js',contents:`
             export const useOptionalHomeContext=()=>location.search.includes('member')?{home:{id:'team',kind:'team'},viewer:{id:'member'},capabilities:{manageSignIns:false,privatePlanning:false,configureAgents:false}}:null;
             export const useHomeStorageScope=()=>location.search.includes('member')?{homeId:'team',viewerId:'member'}:null;
+            export const useHomeDocumentScope=()=>null;
           `}));
           builder.onResolve(
             {
@@ -142,7 +145,7 @@ beforeAll(async () => {
         export const useHarnessConnection = harness => ({connection:{connected:connected(harness)}});
         export const useHarnessConnections = harnesses => harnesses.map(harness => ({harness,connection:{connected:connected(harness)}}));
         export const useRecheckHarnessConnection = () => ({isPending:false,mutate(){}});
-        export const useDefaultSelection = () => ({harness:'codex',model:'gpt-6.1-sol',effort:'high'});
+        export const useDefaultSelection = () => location.search.includes('different-default') ? {harness:'claude',model:'opus',effort:'high'} : {harness:'codex',model:'gpt-6.1-sol',effort:'high'};
         export const useSetDefaultSelection = () => ({isPending:false,mutate(){}});
       `,
           }));
@@ -208,6 +211,41 @@ async function openMenu(page: Page) {
   await page.locator('[data-slot="popover-content"]').evaluate(element =>
     Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => {}))));
 }
+
+it.skipIf(!enabled).each([
+  { touch: false, draft: '/missing-skill', suggestion: 'No matching skills' },
+  { touch: true, draft: '/missing-skill', suggestion: 'No matching skills' },
+  { touch: false, draft: '/rev', suggestion: '/review' },
+  { touch: true, draft: '/rev', suggestion: '/review' },
+  { touch: false, draft: '@index', suggestion: 'index.ts' },
+  { touch: true, draft: '@index', suggestion: 'index.ts' },
+])('opening the model menu dismisses $draft suggestions without changing the draft (touch: $touch)', async ({ touch, draft, suggestion }) => {
+  const page = await openPage(`?suggestions&bottom&speed&different-default${touch ? '&touch' : ''}`, touch ? 390 : 1000, 800, touch);
+  try {
+    const editor = page.getByRole('textbox', { name: 'Draft', exact: true });
+    await editor.click();
+    await page.keyboard.type(draft);
+    const popup = page.locator('.slash-command-popup');
+    await popup.getByText(suggestion, { exact: false }).waitFor();
+    await openMenu(page);
+    expect(await popup.count()).toBe(0);
+    expect(await editor.textContent()).toBe(draft);
+    const manage = page.getByRole('button', { name: 'Manage models' });
+    // The row must be reachable by the pointer, not covered by a suggestion.
+    await manage.click({ trial: true });
+    await page.getByRole('button', { name: 'Make 6.1 Sol default' }).click({ trial: true });
+    // Trial clicks also hover. Leave the default button so its tooltip closes.
+    await page.mouse.move(0, 0);
+    await page.locator('[data-slot="tooltip-content"]').waitFor({ state: 'hidden' });
+    if (process.env.RI_MODEL_MENU_SCREENSHOTS && draft === '/missing-skill') {
+      await fs.mkdir(process.env.RI_MODEL_MENU_SCREENSHOTS, { recursive: true });
+      await page.locator('[data-slot="popover-content"]').screenshot({ path: path.join(process.env.RI_MODEL_MENU_SCREENSHOTS, `model-menu-suggestions-${touch ? 'phone' : 'desktop'}.png`), animations: 'disabled' });
+    }
+    await manage.click();
+    expect(await page.getByLabel('Settings', { exact: true }).textContent()).toBe('models');
+    expect(await editor.textContent()).toBe(draft);
+  } finally { await page.close(); }
+});
 
 it.skipIf(!enabled)(
   'searches visible models by id and selects with the keyboard',
