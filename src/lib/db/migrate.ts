@@ -232,7 +232,7 @@ export interface ForeignKeyViolation {
   fkid: number;
 }
 
-const KEEPS_ROWS = /^(?:CREATE TABLE|CREATE (?:UNIQUE )?INDEX|DROP INDEX|ALTER TABLE \S+ (?:ADD|RENAME COLUMN))\b/i;
+const KEEPS_ROWS = /^(?:CREATE TABLE|CREATE (?:UNIQUE )?INDEX|ALTER TABLE \S+ (?:ADD|RENAME COLUMN))\b/i;
 
 /**
  * Whether a migration statement leaves every existing row and its links as they
@@ -242,8 +242,9 @@ const KEEPS_ROWS = /^(?:CREATE TABLE|CREATE (?:UNIQUE )?INDEX|DROP INDEX|ALTER T
 export function keepsRows(statement: string): boolean {
   const sql = statement.trim().replace(/;$/, '');
   if (sql.includes(';') || !KEEPS_ROWS.test(sql)) return false;
-  // A new column's default fills every existing row, so it can point at nothing.
-  return !(/^ALTER/i.test(sql) && /\bREFERENCES\b/i.test(sql) && /\bDEFAULT\b/i.test(sql));
+  // A default or a generated value fills existing rows, so a new link can point
+  // at nothing. Without one it starts empty.
+  return !(/^ALTER/i.test(sql) && /\bREFERENCES\b/i.test(sql) && /\b(?:DEFAULT|AS)\b/i.test(sql));
 }
 
 function checkForeignKeys(sqlite: Database.Database): ForeignKeyViolation[] {

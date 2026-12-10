@@ -158,6 +158,31 @@ describe('runMigrations', () => {
     expect(foreignKeysOn()).toBe(true);
   });
 
+  it('rolls back a dropped unique index that a link points at', () => {
+    runMigrations(sqlite, dir);
+    addMigration('0001_code', [
+      `CREATE TABLE country (id text PRIMARY KEY NOT NULL, code text)`,
+      `CREATE UNIQUE INDEX country_code ON country (code)`,
+      `CREATE TABLE city (id text PRIMARY KEY NOT NULL, code text REFERENCES country(code))`,
+    ]);
+    runMigrations(sqlite, dir);
+    addMigration('0002_drop', [`DROP INDEX country_code`]);
+
+    expect(() => runMigrations(sqlite, dir)).toThrow('foreign key mismatch');
+
+    expect(appliedCount()).toBe(2);
+    expect(sqlite.prepare(`SELECT name FROM sqlite_master WHERE name = 'country_code'`).pluck().get()).toBe('country_code');
+  });
+
+  it('rolls back a generated column that links to nothing', () => {
+    runMigrations(sqlite, dir);
+    addMigration('0001_generated', [`ALTER TABLE child ADD other_parent text GENERATED ALWAYS AS ('gone') VIRTUAL REFERENCES parent(id)`]);
+
+    expect(() => runMigrations(sqlite, dir)).toThrow(MigrationForeignKeyError);
+
+    expect(appliedCount()).toBe(1);
+  });
+
   it('does not block on violations that predate the migration', () => {
     runMigrations(sqlite, dir);
     sqlite.pragma('foreign_keys = OFF');
@@ -196,10 +221,10 @@ describe('runMigrations', () => {
       'CREATE TABLE `t` (`id` text PRIMARY KEY NOT NULL, FOREIGN KEY (`id`) REFERENCES `p`(`id`));',
       'CREATE INDEX `i` ON `t` (`a`) WHERE ("t"."b" = \'x\');',
       'CREATE UNIQUE INDEX `i` ON `t` (`a`);',
-      'DROP INDEX `i`;',
       'ALTER TABLE `t` ADD `a` text;',
       'ALTER TABLE `t` ADD COLUMN `a` integer DEFAULT 0 NOT NULL;',
-      'ALTER TABLE `t` ADD `a` text REFERENCES p(id);',
+      'ALTER TABLE `t` ADD `a` text REFERENCES p(id) ON DELETE set null;',
+      "ALTER TABLE `t` ADD `a` text GENERATED ALWAYS AS ('x') VIRTUAL;",
       'ALTER TABLE `t` RENAME COLUMN "a" TO "b";',
     ]) expect(keepsRows(sql), sql).toBe(true);
     for (const sql of [
@@ -208,6 +233,10 @@ describe('runMigrations', () => {
       'DELETE FROM `t`;',
       'ALTER TABLE `t` DROP COLUMN `a`;',
       "ALTER TABLE `t` ADD `a` text DEFAULT 'gone' REFERENCES p(id);",
+      "ALTER TABLE `t` ADD `a` text GENERATED ALWAYS AS ('gone') VIRTUAL REFERENCES p(id);",
+      "ALTER TABLE `t` ADD `a` text AS ('gone') REFERENCES p(id);",
+      // A unique index can be what a link points at.
+      'DROP INDEX `i`;',
       'CREATE TRIGGER `x` AFTER INSERT ON `t` BEGIN SELECT 1; END;',
       // Two statements in one, and one this can't read.
       'CREATE INDEX `i` ON `t` (`a`);\nDELETE FROM `t`;',
