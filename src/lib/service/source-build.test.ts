@@ -92,6 +92,27 @@ it('ignores uncommitted changes and leaves the checkout exactly as it was', asyn
   expect(steps).toEqual([`Preparing ${head.slice(0, 12)}`, 'Installing dependencies', 'Building (a few minutes)', 'Adding it to this computer']);
 });
 
+it("leaves git working in a chat's worktree whose drive isn't connected", async () => {
+  const drive = path.join(root, 'drive');
+  const chat = path.join(drive, 'chat');
+  git(checkout, 'worktree', 'add', '-q', '-b', 'chat', chat);
+  fs.renameSync(drive, `${drive}-away`);
+  const run: Run = async (command, args) => {
+    if (args.includes('desktop/package.mjs')) throw new Error('next build failed');
+    if (command === 'git') execFileSync('git', args, { stdio: 'ignore' });
+  };
+  // A crashed build left its folder behind, with git's record of it.
+  const { commit } = selectCommit(checkout);
+  const left = path.join(root, 'installed/builds', commit.slice(0, 12));
+  git(checkout, 'worktree', 'add', '-q', '--detach', left, commit);
+  await expect(buildRelease({ checkout, commit, run, free: () => 64 * 1024 ** 3 })).rejects.toThrow('next build failed');
+  fs.renameSync(`${drive}-away`, drive);
+  expect(git(chat, 'branch', '--show-current')).toBe('chat');
+  // Its own is gone, as ever.
+  expect(git(checkout, 'worktree', 'list')).not.toContain(commit.slice(0, 12) + ' ');
+  expect(fs.existsSync(left)).toBe(false);
+});
+
 it('cleans up a failed build and keeps nothing half-staged', async () => {
   const run: Run = async (command, args) => {
     if (args.includes('desktop/package.mjs')) {

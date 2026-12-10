@@ -17,6 +17,7 @@ import {
 import { useDiffStats, useReadOnLeave } from '@/hooks/use-workspaces';
 import { useElementWidth } from '@/hooks/use-element-width';
 import { cn } from '@/lib/utils';
+import { ArchivedChatNotice } from './archived-chat-notice';
 import { ExecutionHeader } from './execution-header';
 import { ExecutionChatTabs } from './execution-chat-tabs';
 import { type ExecutionComposerHandle } from './execution-composer';
@@ -99,6 +100,10 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   }, [session?.executionId, setActiveExecutionId]);
   useEffect(() => () => setActiveExecutionId(null), [setActiveExecutionId]);
   const continueWork = useContinueSession(sessionId);
+
+  // Which chat couldn't reopen, kept while it tries again.
+  const [reopenFailedFor, setReopenFailedFor] = useState<string | null>(null);
+  if (continueWork.isError && reopenFailedFor !== sessionId) setReopenFailedFor(sessionId);
 
   // The execution, not the chat, is what "which code am I looking at"
   // means. Every reset below keys off this: a new chat on the same
@@ -375,6 +380,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   }
 
   const isGitWorktree = !!workspace?.isGit && !!folder;
+  const reopenFailed = session.status === 'archived' && reopenFailedFor === sessionId;
   const chatLabel = session.label ?? 'this chat';
   const needsInput = pendingInputSessionIds.has(session.id);
   const openWorkspaceSettings = session.workspaceId ? () => openAgent(session.workspaceId!, 'setup') : undefined;
@@ -448,6 +454,9 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
           {session.executionId && <ExecutionTaskChips executionId={session.executionId} presentation="pill" />}
         </>
       ) : undefined}
+      // It reopens as it's opened. When that fails, say why rather than "Resuming…" for good.
+      composerDisabledReason={reopenFailed && !continueWork.isPending ? 'Reopen this chat to reply' : undefined}
+      notice={reopenFailed && <ArchivedChatNotice reopen={continueWork} />}
       overlay={withBox && desktopVisible && (
         <ToolsBox
           {...toolsListProps}

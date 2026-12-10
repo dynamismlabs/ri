@@ -169,4 +169,49 @@ describe('ensureWorktreeReady', () => {
     expect(provisionWorktreeForSession).toHaveBeenCalledTimes(1);
     expect(res.ok).toBe(false);
   });
+
+  it('git workspace, worktree on a drive that is not connected → says so, and keeps the worktree and branch', async () => {
+    const { setWorktreesFolder } = await import('@/lib/workspaces/worktrees-folder');
+    const drive = path.join(tmpBase, 'drive');
+    const onDrive = path.join(drive, 'worktrees', 'ws', 'wt');
+    try {
+      await setWorktreesFolder(path.join(drive, 'worktrees'));
+      fs.mkdirSync(onDrive, { recursive: true });
+      fs.writeFileSync(path.join(onDrive, 'unsaved.txt'), 'not committed');
+      const execution = makeExecution(gitWsId, onDrive);
+      const before = q.getExecution(execution.id);
+      const { ensureWorktreeReady } = await import('./dispatch');
+
+      fs.renameSync(drive, drive + '-away');
+      const away = await ensureWorktreeReady('chat1', execution);
+      expect(away).toEqual({ ok: false, error: expect.stringContaining('Connect the drive') });
+      expect(provisionWorktreeForSession).not.toHaveBeenCalled();
+      expect(q.getExecution(execution.id)).toEqual(before);
+
+      // Back again, the chat carries on in the same folder.
+      fs.renameSync(drive + '-away', drive);
+      expect(await ensureWorktreeReady('chat1', q.getExecution(execution.id)!)).toEqual({ ok: true });
+      expect(provisionWorktreeForSession).not.toHaveBeenCalled();
+      expect(q.getExecution(execution.id)).toMatchObject({ worktreePath: onDrive, branchName: 'feat', baseSha: 'abc' });
+      expect(fs.readFileSync(path.join(onDrive, 'unsaved.txt'), 'utf8')).toBe('not committed');
+    } finally {
+      await setWorktreesFolder(null);
+    }
+  });
+
+  it("git workspace, the agent's own Worktree root on a drive that is not connected → the same", async () => {
+    const drive = path.join(tmpBase, 'agent-drive');
+    const onDrive = path.join(drive, 'worktrees', 'wt');
+    const ws = await makeWorkspace(true);
+    q.updateWorkspace(ws, { worktreeRoot: path.join(drive, 'worktrees') });
+    fs.mkdirSync(onDrive, { recursive: true });
+    const execution = makeExecution(ws, onDrive);
+    const before = q.getExecution(execution.id);
+    const { ensureWorktreeReady } = await import('./dispatch');
+
+    fs.renameSync(drive, drive + '-away');
+    expect(await ensureWorktreeReady('chat1', execution)).toEqual({ ok: false, error: expect.stringContaining('Connect the drive') });
+    expect(provisionWorktreeForSession).not.toHaveBeenCalled();
+    expect(q.getExecution(execution.id)).toEqual(before);
+  });
 });
