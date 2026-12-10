@@ -147,7 +147,7 @@ function usageFrom(raw: Record<string, unknown> | null): DecodedBackgroundTaskEv
 }
 
 function taskDescription(description: string | null, providerType: string | null): string | null {
-  return description && providerType === 'codex' ? readableTaskName(description) : description;
+  return providerType === 'codex' && description?.startsWith('/root/') ? readableTaskName(description) : description;
 }
 
 /** Decode one normalized or legacy background-task lifecycle event. */

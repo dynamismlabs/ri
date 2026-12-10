@@ -18,6 +18,7 @@ vi.mock('@/lib/executor/live-state', () => ({
   listRunningSessions: () => [],
   listBackgroundTaskSessions: () => [...background.keys()],
   listBackgroundTaskIds: (id: string) => background.get(id) ?? [],
+  backgroundTaskFacts: () => new Map(),
   listSessionsWithPending: () => [...pending.keys()],
   listForSession: (id: string) => pending.get(id) ?? [],
 }));

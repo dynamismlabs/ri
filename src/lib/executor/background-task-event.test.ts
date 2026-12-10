@@ -41,6 +41,7 @@ describe('a Codex subagent\'s name', () => {
   it('leaves every other name as it is', () => {
     for (const name of ['Review the diff for bugs', '/Users/me/notes.md', '/root', '/root/a b']) expect(readableTaskName(name)).toBe(name);
     const event = { type: 'background_task', phase: 'started', taskId: 't', taskType: 'process', description: 'run_tests', raw: {} };
-    expect(decodeBackgroundTaskEvent({ ...event, providerType: 'claude' })?.description).toBe('run_tests');
+    // Only a path is Codex's own naming: anything else is what the task was called.
+    for (const providerType of ['claude', 'codex']) expect(decodeBackgroundTaskEvent({ ...event, providerType })?.description).toBe('run_tests');
   });
 });

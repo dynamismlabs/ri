@@ -21,6 +21,7 @@ export interface BackgroundWork {
 
 export function backgroundWork(chatSessionId: string): BackgroundWork {
   const ids = listBackgroundTaskIds(chatSessionId);
+  if (ids.length === 0) return { subagents: 0, commands: 0 };
   const known = backgroundTaskFacts(chatSessionId);
   const read = factsFromEvents(chatSessionId, ids.filter((id) => !known.has(id)));
   const work: BackgroundWork = { subagents: 0, commands: 0 };
