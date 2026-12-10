@@ -290,7 +290,9 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
     for (const taskId of taskIds) getDb().insert(workResultTasks).values({ id: workResultRequestScopedId(`result_task:${taskId}`, actor, input.requestId), createdAt: now, updatedAt: now, resultId: id, taskId }).run();
     if (sessionId) getDb().insert(chatEvents).values({
       id: workResultRequestScopedId('result_event', actor, input.requestId), sessionId,
-      createdAt: now, updatedAt: now,
+      // `updatedAt` is left to the table's clock, the shape a reconnecting page
+      // sends back. Any other is refused, and the resume scans the whole chat.
+      createdAt: now,
       // The transcript folds a replaced handoff from its events alone, before any card loads.
       role: 'assistant', source: 'work_result', authorMemberId: actor.memberId ?? null, raw: { resultId: id, ...(input.supersedesId ? { supersedesId: input.supersedesId } : {}) }, attachments: [],
     }).run();

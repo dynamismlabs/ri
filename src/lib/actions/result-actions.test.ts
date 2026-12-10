@@ -94,6 +94,8 @@ describe('signed handoff action surface', () => {
     expect(next.ok).toBe(true);
     const events = q.listChatEvents(session.id).filter((event) => event.source === 'work_result');
     expect(events.map((event) => event.raw)).toEqual([{ resultId: id }, { resultId: (next.result as { result_id: string }).result_id, supersedesId: id }]);
+    // The shape `/api/live` takes back from a reconnecting page. Any other makes it scan the whole chat.
+    for (const event of events) expect(event.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
     // A link with credentials is refused wherever it appears.
     expect((await runAction('report_result', { request_id: 'bad', body: 'x', try_it: [{ kind: 'url', label: 'Open', url: 'https://user:pass@example.com' }] }, context)).error?.code).toBe('invalid_params');
     // A handoff with none of the parts stores none.

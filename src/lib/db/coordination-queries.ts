@@ -1,8 +1,8 @@
-import { and, eq, inArray, isNull, lte, or, desc, ne, gt, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lte, or, desc, ne, gt, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { publishChatEvent } from '@/lib/realtime/bus';
 import { getDb } from '@/lib/db';
-import { type AgentCoordinationPayload, type StoredAttachment, agentCoordinationRequests as requests, agentCoordinationDeliveries as deliveries, chatSessions, chatEvents, executions, workspaces, userState, workerCommands, runs } from './schema';
+import { type AgentCoordinationPayload, type StoredAttachment, agentCoordinationRequests as requests, agentCoordinationDeliveries as deliveries, chatSessions, chatEvents, executions, workspaces, userState, workerCommands, runs, isRecallMessage } from './schema';
 import { camelizeKeys } from '@/lib/case/keys';
 import type { StartedBy } from '@/lib/sessions/started-by';
 import { timestampEpoch } from '@/lib/utils/timestamps';
@@ -644,21 +644,31 @@ export function startedChatActivity(chats: readonly { id: string; executionId: s
   const open = new Set(getDb().select({ chatId: requests.targetSessionId }).from(requests)
     .where(and(inArray(requests.targetSessionId, ids), inArray(requests.status, [...OPEN])))
     .all().map((row) => row.chatId!));
-  const turns = new Map(executionIds.length ? getDb().select({
-    chatId: runs.chatSessionId,
-    lastQueuedAt: sql<string>`MAX(${runs.queuedAt})`,
-    personWrote: sql<number>`MAX(CASE WHEN ${chatEvents.source} = 'user' AND ${chatEvents.senderSessionId} IS NULL THEN 1 ELSE 0 END)`,
-  }).from(runs)
-    .leftJoin(chatEvents, eq(chatEvents.id, runs.sourceEventId))
+  const lastTurn = new Map(executionIds.length ? getDb().select({ chatId: runs.chatSessionId, at: sql<string>`MAX(${runs.queuedAt})` })
+    .from(runs)
     .where(and(inArray(runs.executionId, executionIds), inArray(runs.chatSessionId, ids)))
     .groupBy(runs.chatSessionId)
     .all()
-    .map((row) => [row.chatId!, row] as const) : []);
+    .map((row) => [row.chatId!, row.at] as const) : []);
+  // Turns a person's own message started. The index holds only those messages
+  // and answers alone. Reading each turn's message from the table instead
+  // (`sender_session_id` sits after `raw`) took 0.9s for a rail of 300 chats,
+  // on every refresh, so the index is pinned.
+  const typed = new Set(executionIds.length ? getDb().selectDistinct({ chatId: sql<string>`${chatEvents.sessionId}` })
+    .from(sql`${chatEvents} INDEXED BY idx_chat_events_recall`)
+    .where(and(
+      inArray(chatEvents.sessionId, ids),
+      isRecallMessage(chatEvents),
+      inArray(chatEvents.id, getDb().select({ id: runs.sourceEventId }).from(runs)
+        .where(and(inArray(runs.executionId, executionIds), isNotNull(runs.sourceEventId)))),
+    ))
+    .all()
+    .map((row) => row.chatId) : []);
   for (const id of ids) {
     const at = returned.get(id) ?? null;
-    const turn = turns.get(id);
-    const since = !!at && !!turn?.lastQueuedAt && timestampEpoch(turn.lastQueuedAt) > timestampEpoch(at);
-    out.set(id, { answerReturnedAt: at && !since && !open.has(id) ? at : null, personWrote: !!turn?.personWrote || directed.has(id) });
+    const turnAt = lastTurn.get(id);
+    const since = !!at && !!turnAt && timestampEpoch(turnAt) > timestampEpoch(at);
+    out.set(id, { answerReturnedAt: at && !since && !open.has(id) ? at : null, personWrote: typed.has(id) || directed.has(id) });
   }
   return out;
 }

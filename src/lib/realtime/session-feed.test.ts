@@ -4,7 +4,7 @@
  * reads the transcript afresh. `ready` says where the transcript stands.
  */
 
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import type { ChatEventDTO } from '@/lib/api/dto/chat-event';
 
@@ -87,7 +87,35 @@ it('says where the transcript stands: the event written last, not the greatest i
   const { ready } = await open(null);
   expect(ready.resumed).toBe(false);
   expect(ready.position.after).toBe(last.id);
-  expect(ready.position.since).toBe(last.updatedAt);
+  expect(ready.position.since! >= last.updatedAt).toBe(true);
+});
+
+it('resumes from the position it gave, with the parts revised since', async () => {
+  const first = q.replaceChatEventPart(part('Hello', 1))!;
+  const { ready } = await open(null);
+  q.replaceChatEventPart(part('Hello, completed answer', 2));
+  const next = await open(ready.position.after, ready.position.since);
+  expect(next.ready.resumed).toBe(true);
+  expect(next.events.map((e) => [e.id, e.content])).toEqual([[first.id, 'Hello, completed answer']]);
+});
+
+it('gives that position without reading the whole chat', async () => {
+  // Reading every event for the newest change took 9s on a 300k-event chat, on the server's one thread.
+  for (let i = 0; i < 3; i++) q.insertChatEvent({ sessionId: chat, role: 'assistant', source: 'text', content: String(i), createdAt: new Date(i).toISOString() });
+  const { getRawDb } = await import('@/lib/db');
+  const prepare = vi.spyOn(getRawDb(), 'prepare');
+  const position = q.chatEventsPosition(chat);
+  const reads = prepare.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes('"chat_events"'));
+  prepare.mockRestore();
+  expect(position.after).not.toBeNull();
+  expect(reads).toHaveLength(1);
+  expect(reads[0]).toMatch(/order by rowid desc limit \?/i);
+  const plan = getRawDb().prepare(`EXPLAIN QUERY PLAN ${reads[0]}`).all(chat, 1) as { detail: string }[];
+  expect(plan.map((row) => row.detail)).toEqual(['SEARCH chat_events USING INDEX idx_chat_events_session_cursor (session_id=?)']);
+});
+
+it('gives nothing to resume from in an empty chat', async () => {
+  expect((await open(null)).ready.position).toEqual({ after: null, since: null });
 });
 
 it("replays nothing and says so from a cursor that isn't this chat's", async () => {
