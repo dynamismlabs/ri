@@ -48,7 +48,7 @@ export function PlanBox({ sessionId, isRunning }: { sessionId: string; isRunning
   return (
     <>
       {model && (
-        <Card as="section" surface="pane" padding="sm" data-slot="plan-box" aria-label="Where the work stands" className="flex flex-col">
+        <Card as="section" surface="pane" padding="sm" data-slot="plan-box" aria-label="Where the work stands" className="@container flex flex-col">
           {model.steps.length > 0 && (
             <ol className="flex flex-col">
               {model.steps.map(({ step, subagents }) => (
@@ -85,8 +85,8 @@ export function PlanBox({ sessionId, isRunning }: { sessionId: string; isRunning
               {model.commands.map((task) => (
                 <div key={task.taskId} className="flex min-w-0 items-center gap-2">
                   <Terminal aria-hidden className="size-3 shrink-0" />
-                  <InlineAction purpose="caption" onClick={() => show(task.taskId)} className="min-w-0 truncate text-left">
-                    {taskName(task)}
+                  <InlineAction purpose="caption" onClick={() => show(task.taskId)} className="flex min-w-0 items-center text-left pointer-coarse:min-h-10!">
+                    <span className="truncate">{taskName(task)}</span>
                   </InlineAction>
                   <span className="shrink-0">running</span>
                   <span className="ml-auto shrink-0">
@@ -136,14 +136,18 @@ const STATUS_WORDS: Record<PlanStep['status'], string> = {
   cancelled: 'Dropped',
 };
 
-/** A running subagent: its name, what it's doing now, how long it has run. Opens beside the chat. */
+/**
+ * A running subagent: its name, what it's doing now, how long it has run.
+ * Opens beside the chat. A narrow box gives the name the room, since what
+ * it's doing would be cut to a letter, and touch gets a full-height row.
+ */
 function SubagentRow({ task, now, onOpen }: { task: BackgroundTask; now: number; onOpen: (taskId: string) => void }) {
   const elapsed = elapsedSince(task.startedAt, now);
   return (
-    <InlineAction purpose="caption" onClick={() => onOpen(task.taskId)} className="flex w-full min-w-0 items-center gap-2 text-left">
+    <InlineAction purpose="caption" onClick={() => onOpen(task.taskId)} className="flex w-full min-w-0 items-center gap-2 text-left pointer-coarse:min-h-10!">
       <Bot aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-      <span className="shrink-0 text-foreground">{taskName(task)}</span>
-      {task.activity && <span className="min-w-0 truncate text-muted-foreground">{task.activity}</span>}
+      <span className="min-w-0 truncate text-foreground @md:max-w-[70%] @md:shrink-0">{taskName(task)}</span>
+      {task.activity && <span className="hidden min-w-0 truncate text-muted-foreground @md:block">{task.activity}</span>}
       {elapsed && <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">{elapsed}</span>}
     </InlineAction>
   );

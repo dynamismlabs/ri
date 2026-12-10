@@ -28,7 +28,7 @@ beforeAll(async () => {
       task('preview',5,{phase:'started',taskId:'preview',taskType:'process',description:'Preview server'}),
       plan('p3',4,3),
       task('bugs',4,{phase:'started',taskId:'bugs',taskType:'subagent',description:'Review the diff for bugs'}),
-      task('spec',4,{phase:'started',taskId:'spec',taskType:'subagent',description:'Check the date math against the spec'}),
+      task('spec',4,{phase:'started',taskId:'spec',taskType:'subagent',description:params.has('long')?'Check every date, time zone and daylight saving rule in the week view against the spec we agreed on':'Check the date math against the spec'}),
       task('helper',3,{phase:'started',taskId:'helper',taskType:'subagent',description:'A helper of the reviewer',parentTaskId:'bugs'}),
       task('foreground',3,{phase:'started',taskId:'fg',taskType:'process',description:'pnpm test',backgrounded:false}),
       task('bugs',2,{phase:'progress',taskId:'bugs',description:'Reading week-view.tsx'}),
@@ -138,4 +138,23 @@ it('opens a subagent beside the chat, leaving the chat readable', async () => {
     await page.waitForTimeout(200);
     expect(await sheet.isVisible()).toBe(true);
   } finally { await page.close(); }
+});
+
+it('fits a phone: rows a finger can hit, and a long name that never pushes past the box', async () => {
+  const context = await fixture.browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${fixture.url}/?long`);
+    await page.locator(box).waitFor();
+    const rows = await page.locator(box).locator('button').filter({ hasText: /Review the diff|Check every date|Preview server/ }).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+    expect(rows).toHaveLength(3);
+    for (const height of rows) expect(height).toBeGreaterThanOrEqual(38);
+    const fits = await page.locator(box).evaluate((el) => {
+      const right = el.getBoundingClientRect().right;
+      return { inside: [...el.querySelectorAll('*')].every((child) => child.getBoundingClientRect().right <= right), page: document.documentElement.scrollWidth };
+    });
+    expect(fits).toEqual({ inside: true, page: 390 });
+    // What it's doing would be cut to a letter here, so the name gets the room.
+    expect(await page.locator(box).getByText('Reading week-view.tsx').isVisible()).toBe(false);
+  } finally { await context.close(); }
 });
