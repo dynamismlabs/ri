@@ -151,7 +151,7 @@ function BesideChatRow({ chatId, onShow }: { chatId: string; onShow: () => void 
       icon={<MessageSquare size={15} />}
       label={title}
       right={dot && <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', dot)} />}
-      title="The chat open beside the main chat"
+      title="The chat open beside the agent"
       onClick={onShow}
     />
   );

@@ -337,7 +337,7 @@ export function GeneralSection() {
           </div>
           <p className="text-[11px] text-muted-foreground/85">
             {agentViewMode === 'view'
-              ? "Clicking an agent's name in the rail opens its view: its main chat on the left, its work and tools on the right. The chevron still folds its list. Switch back here at any time."
+              ? "Clicking an agent's name in the rail opens its view: the agent on the left, its chats and tools on the right. The chevron still folds its list. Switch back here at any time."
               : "Clicking an agent's name in the rail folds or unfolds its list of chats."}
           </p>
           <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2">
@@ -348,13 +348,13 @@ export function GeneralSection() {
               className="w-auto"
               aria-label={'Open chats'}
             >
-              <option value="beside">Beside its main chat (trial)</option>
+              <option value="beside">Beside the agent (trial)</option>
               <option value="full">Full view</option>
             </NativeSelect>
           </div>
           <p className="text-[11px] text-muted-foreground/85">
             {agentChatPlace === 'beside'
-              ? "A chat you open from an agent's view (a link in its main chat, a row in its Chats tab) opens on the right as one more tab, so you can read and answer it next to the main chat. Full view is one click away for its files, preview and terminal."
+              ? "A chat you open from an agent's view (a link the agent gave you, a row in its Chats tab) opens on the right as one more tab, so you can read and answer it next to the agent. Full view is one click away for its files, preview and terminal."
               : "A chat you open from an agent's view leaves the agent for that chat's full view, with its files, preview and terminal."}
           </p>
           <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2">

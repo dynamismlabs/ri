@@ -12,6 +12,8 @@ import { openLauncher } from '@/components/workspaces/launcher/launcher-store';
 import type { WorkspaceRecord } from '@/db/types';
 import { cn } from '@/lib/utils';
 import { AgentIcon } from './agent-icon';
+import { AGENT_PANE_LABEL } from '@/lib/client/agent-view-tab';
+import { agentToolTabs } from './agent-tools';
 import type { AgentPane } from './agent-view';
 import { Tip } from '@/components/ui/tip';
 import { WorkbenchToggles } from '@/components/executions/workbench/workbench-toggles';
@@ -21,6 +23,9 @@ function displayPath(path: string): string {
   const home = path.match(/^\/(?:Users|home)\/[^/]+/)?.[0];
   return home ? `~${path.slice(home.length)}` : path;
 }
+
+/** The tools as tabs of their own. Started chats is a filter in Chats there (`AgentOverview`). */
+const PANE_TABS = agentToolTabs(false, 'overview');
 
 /**
  * The agent view's header: who the agent is, where it lives, how much of
@@ -35,17 +40,21 @@ export function AgentHeader({
   terminal,
   tools,
   onBack,
-  pane,
+  tabs,
 }: {
   workspace: WorkspaceRecord;
   /** The terminal drawer's toggle. Left out where there's no terminal (a phone or tablet). */
   terminal?: { open: boolean; onToggle: () => void };
-  /** The tools panel's toggle, with what it reopens. Left out in one-pane mode, which has the switch. */
+  /** The tools panel's toggle, with what it reopens. Left out in one-pane mode, which has the tabs. */
   tools?: { open: boolean; onToggle: () => void; showLabel: string };
   /** Phone layout: a back button to the agents list. */
   onBack?: () => void;
-  /** Narrow layout: the Chat / Tools switch, in place of the Tools toggle. */
-  pane?: { value: AgentPane; onChange: (pane: AgentPane) => void };
+  /**
+   * One pane at a time (a phone, a narrow window): tabs for the agent (its
+   * main chat) and each tool, in place of the Tools toggle. Drawn in the
+   * view's own `SegmentedRoot`, which holds the pick.
+   */
+  tabs?: boolean;
 }) {
   const { working, needsYou } = useAgentExecutions(workspace.id);
   const archived = workspace.status === 'archived';
@@ -105,15 +114,27 @@ export function AgentHeader({
           </div>
         )}
       </div>
-      {pane && (
-        <div className="flex gap-1 px-4 pb-2">
-          <SegmentedList
-            ariaLabel="Chat or tools"
+      {tabs && (
+        <div className="flex px-3 pb-2">
+          <SegmentedList<AgentPane>
+            ariaLabel={`${workspace.name} tabs`}
             size="touch"
             stretch
+            distribution="natural"
             options={[
-              { value: 'chat', label: 'Chat' },
-              { value: 'tools', label: 'Tools', count: needsYou.length, tone: 'attention' },
+              { value: 'chat', label: AGENT_PANE_LABEL },
+              ...PANE_TABS.map(({ id, label }) => ({
+                value: id,
+                label,
+                // What wants you, else what's running: a phone has no room for the pills above.
+                ...(id === 'overview'
+                  ? {
+                      count: needsYou.length || working.length,
+                      countStyle: 'badge' as const,
+                      tone: needsYou.length ? ('attention' as const) : ('working' as const),
+                    }
+                  : {}),
+              })),
             ]}
           />
         </div>

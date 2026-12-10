@@ -122,11 +122,20 @@ beforeAll(async () => {
       };
       const activity={streamingSessionIds:new Set(['ri-1','fin-3','web-1','res-main']),backgroundSessionIds:new Set(),pendingInputSessionIds:new Set(['web-1']),activeSessionId:null,activeExecutionId:null,setActiveExecutionId:noop,setSessionStreaming:noop};
       const panel=new URLSearchParams(location.search).get('panel');
+      // A chat Finances' main chat started in another agent, blocked on you.
+      if(panel!=='chats')client.setQueryData(trpc.startedChats.list.queryKey({scope:{workspaceId:'fin'}}),[{requestId:'r1',requestStatus:'accepted',outcome:null,sessionId:'web-1',label:'Fix login bug',executionId:'web-1',executionLabel:'Fix login bug',status:'active',pinnedAt:null,workspaceId:'web',workspaceName:'Website',workspaceEmoji:null,workspaceAttachments:[],workspaceAreaId:null,startedAt:at(60),lastActivityAt:at(3),lastOutcomeEventAt:at(3),lastViewedAt:at(1),unreadMarkerAt:null,turnStatus:null,answerReturnedAt:null,personWrote:false,otherChats:false}]);
+      // An agent's Chats tab on a phone, where Started chats is one of its filters and the tab says which.
+      function PhoneChats(){
+        const [tab,setTab]=React.useState('overview');
+        return <div data-chats-tab data-tab={tab} className="flex h-screen flex-col bg-background"><AgentOverview workspace={workspaces.find(w=>w.id==='fin')} onSelectTab={setTab} startedShown={tab==='started'}/></div>;
+      }
       createRoot(document.getElementById('root')).render(
         <QueryClientProvider client={client}><TooltipProvider><ConfirmProvider>
           <WorkContext navigation={navigation} activity={activity}>
             {panel==='chats'
               ? <div data-chats-tab className="flex h-screen flex-col bg-background"><AgentOverview workspace={workspaces.find(w=>w.id==='fin')} onSelectTab={noop}/></div>
+              : panel==='phone-chats'
+              ? <PhoneChats/>
               : panel==='shell'
                 ? <HomeShell>
                     <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
@@ -338,6 +347,37 @@ it("opens an agent's Chats tab on All, with Unread and Working a tap away", asyn
     await page.reload();
     await page.getByRole('group', {name:'Show chats'}).waitFor();
     expect(await selected(page)).toBe('Working1');
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+it('keeps the chats its main chat started as a filter in Chats on a phone', async () => {
+  const { page, errors } = await phone('&panel=phone-chats', 'light');
+  try {
+    expect(await tabs(page)).toEqual(['All', 'Unread2', 'Working1', 'Started1']);
+    const filter = (name: RegExp) => page.getByRole('group', { name: 'Show chats' }).getByRole('button', { name });
+    await filter(/^Started chats/).tap();
+    expect(await selected(page)).toBe('Started1');
+    await panel(page).getByText('Fix login bug').waitFor();
+    expect(await panel(page).getByText('The agent started 1.', { exact: false }).count()).toBe(1);
+    // Another filter leaves it, and is the one remembered.
+    await filter(/^Unread/).tap();
+    expect(await selected(page)).toBe('Unread2');
+    expect(await page.locator('[data-chats-tab]').getAttribute('data-tab')).toBe('overview');
+    await page.reload();
+    await page.getByRole('group', { name: 'Show chats' }).waitFor();
+    expect(await selected(page)).toBe('Unread2');
+
+    // A finger has no hover, so a row shows its age and its menu side by side.
+    await filter(/^All/).tap();
+    const row = panel(page).locator('[role="button"]', { hasText: 'Import Chase CSV' });
+    const [age, menu] = await Promise.all([
+      row.getByText('20m', { exact: true }).boundingBox(),
+      row.getByRole('button', { name: 'Session actions' }).boundingBox(),
+    ]);
+    expect(age!.x + age!.width).toBeLessThanOrEqual(menu!.x);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

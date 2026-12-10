@@ -61,8 +61,9 @@ size, inline like the rail's Agents | Recent switch.
 | **All** (default) | Pinned chats, then every other chat newest first, each with its state's dot, inactive ones folded. Then the tasks its chats are working and its previews. |
 | **Unread** | Blocked and unread chats, the count amber. |
 | **Working** | Chats running now, the count green. |
+| **Started** | On a phone only, once the agent's main chat has started a chat: those chats ([started-chats.md](started-chats.md)). Beside the main chat they have a tab of their own. The amber count is how many wait on you. |
 
-The tab is kept per browser for every agent (`ri.client.agentChatLens`).
+On a phone, Chats is a tab of the agent's page beside its main chat (docs/agents-view-spec.md §11). The filter is kept per browser for every agent (`ri.client.agentChatLens`).
 
 ## Tests
 

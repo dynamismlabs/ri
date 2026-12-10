@@ -351,7 +351,7 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
               className="w-full"
               resize="vertical"
               label="Purpose"
-              description="What this agent is for, in a sentence or two. Its main chat keeps this in mind."
+              description="What this agent is for, in a sentence or two. The agent keeps this in mind."
               counter={{ value: form.purpose.trim().length, max: PURPOSE_MAX }}
             />
           </Section>
@@ -360,7 +360,7 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
 
           <Section
             title="Instructions"
-            description="Standing instructions every chat in this agent receives when it starts. The agent's main chat follows them too."
+            description="Standing instructions every chat in this agent receives when it starts. The agent follows them too."
           >
             <TextArea
               aria-invalid={instructionsOver}
@@ -436,7 +436,7 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
               <span className="text-[12px] text-muted-foreground/85 leading-relaxed">
                 Let this agent use the browser
                 <span className="block text-[11px] text-muted-foreground/60">
-                  Its executions and main chat can read and act on the web, in an isolated profile, not your
+                  The agent and its chats can read and act on the web, in an isolated profile, not your
                   logged-in one.
                 </span>
               </span>
