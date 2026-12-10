@@ -8,7 +8,7 @@ import { checkRuntime } from './runtime-manifest';
 import { releaseDirectory } from './store';
 import { clearMaintenance, exclusiveActivity, exclusiveDatabaseAccess, writeMaintenance } from './maintenance';
 import type { MaintenanceGate } from './maintenance-state';
-import { validateDatabase } from './checkpoint';
+import { checkSearchIndexes } from './checkpoint';
 import { createSnapshot, listSnapshots, restoreSnapshot, snapshotChanges, snapshotSpaceProblem, SNAPSHOT_RETENTION_MS, type SnapshotChanges } from './snapshot';
 import { beginActivation, clearActivation, readActivation, type Activation } from './activation';
 import { withStoreLock } from './store';
@@ -490,12 +490,13 @@ export class UpdateCoordinator {
         // The check-only start: the database is prepared and nothing that acts
         // outside it runs, so the snapshot can still undo everything (7.4 step 4).
         await this.backend.validate(target, token, migrations);
-        // A full integrity check reads the whole database. It can only find
-        // something new when this update changed the schema.
+        // Ri is offline here, so this must stay quick however large the database
+        // is (7.4 step 4). A migration that could break a link was checked by
+        // the check-only start, before it committed.
         if (this.backend.storage === 'worker') await this.backend.verifyDatabase?.(target);
         else if (migrations > 0) {
           if (this.backend.verifyDatabase) await this.backend.verifyDatabase(target);
-          else validateDatabase(serviceIdentity().database, true);
+          else checkSearchIndexes(serviceIdentity().database);
         }
         // Durable point of no rollback. From here every recovery preserves
         // the upgraded DB, even if activation or the controller then crashes.

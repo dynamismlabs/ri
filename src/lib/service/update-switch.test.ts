@@ -75,7 +75,7 @@ it('waits for running chats, unless asked to update now', async () => {
   expect(installedRuntime()?.id).toBe(candidate);
 });
 
-it('runs the full integrity check only when the update changes the schema', async () => {
+it('checks the database only when the update changes the schema', async () => {
   const updater = coordinator(); await updater.offer(candidate); await updater.apply();
   expect(backend.verifyDatabase).not.toHaveBeenCalled();
   fs.writeFileSync(path.join(directory, 'active-release'), `${prior}\n`);
@@ -84,6 +84,18 @@ it('runs the full integrity check only when the update changes the schema', asyn
   expect(backend.verifyDatabase).toHaveBeenCalledOnce();
   // The check-only start learns it migrates, so the controller gives it longer.
   expect(backend.validate).toHaveBeenLastCalledWith(expect.objectContaining({ id: candidate }), expect.any(String), 2);
+});
+
+it('leaves damage that was there before the update alone', async () => {
+  // Going back restores a copy of the same database, so failing here could
+  // never help. It would only keep the Home on the old version for good.
+  const db = new Database(database);
+  db.exec("CREATE TABLE replies (id INTEGER PRIMARY KEY, note_id INTEGER REFERENCES notes(id))");
+  db.pragma('foreign_keys = OFF'); db.exec('INSERT INTO replies VALUES (1, 999)'); db.close();
+  backend.pendingMigrations = vi.fn(async () => 1);
+  backend.verifyDatabase = undefined;
+  const updater = coordinator(); await updater.offer(candidate); await updater.apply();
+  expect(updater.status().phase).toBe('committed');
 });
 
 it('restores the snapshot exactly when the launcher put the previous release back', async () => {
