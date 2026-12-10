@@ -33,6 +33,8 @@ Then open **Settings**, under **Models**. **Harnesses and models** shows each ha
 
 The model and its effort decide how a chat works, so the model menu asks for both. Effort is how hard the model thinks before it answers.
 
+Opening the model menu closes any skill or mention suggestions and keeps your draft as you wrote it.
+
 - Pick a model, and the menu shows its effort levels. Choose one to switch. If you close the menu instead, the model keeps the effort that's marked.
 - Picked the wrong model? **Models** at the top takes you back, and nothing changes.
 - The icons below the search show one harness's models at a time, so you can find a model without typing.
