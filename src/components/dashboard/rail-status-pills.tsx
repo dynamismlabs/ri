@@ -22,7 +22,7 @@ import { executionView } from '@/lib/client/active-view';
 import { AgentAttentionRow } from '@/components/workspaces/agent-attention-row';
 import { AgentIcon } from '@/components/agents/agent-icon';
 import { Tip } from '@/components/ui/tip';
-import Link from 'next/link';
+import { ResultLink } from '@/components/results/result-link';
 import { ClipboardCheck, ShieldAlert, Maximize2 } from 'lucide-react';
 import type { RailResponse } from '@/lib/api/sessions';
 import { BackgroundTasksPill } from './background-tasks-pill';
@@ -75,10 +75,10 @@ export function ReviewAttentionPill({ reviews, pendingSessionIds }: { reviews: N
       <PopoverContent padding="sm" align="start" className="w-72">
         <p className="px-1 pb-2 text-xs font-medium">AI review activity</p>
         <div className="max-h-[min(28rem,60dvh)] overflow-y-auto space-y-1">
-          {reviews.map((review) => <Link key={review.reviewId} href={`/results/${review.resultId}`} onClick={() => setOpen(false)} className="block rounded-md px-2 py-2 hover:bg-muted">
+          {reviews.map((review) => <ResultLink key={review.reviewId} resultId={review.resultId} onClick={() => setOpen(false)} className="block rounded-md px-2 py-2 hover:bg-muted">
             <p className="truncate text-xs font-medium">{review.label ?? 'AI review'}</p>
             <p className="mt-1 text-[11px] text-muted-foreground">{pendingSessionIds.includes(review.sessionId) ? 'Needs your response' : review.statusReason ? review.statusReason.replaceAll('_', ' ') : review.status === 'running' ? 'Reviewing with AI' : review.status === 'queued' ? 'Queued' : 'Review failed'}</p>
-          </Link>)}
+          </ResultLink>)}
         </div>
       </PopoverContent>
     </Popover>

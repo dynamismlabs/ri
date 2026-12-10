@@ -108,6 +108,8 @@ interface ExecutionEventProps {
   sessionId?: string;
   /** True when this is the literal last event in the transcript. */
   isLast?: boolean;
+  /** The agent's latest reply in a chat that isn't working: it says when it came. */
+  isLatestReply?: boolean;
   /**
    * True when this event represents an unresolved condition that the
    * user still needs to act on. Computed by the transcript (e.g., an
@@ -185,7 +187,7 @@ function CheckInOrigin({ sessionId, at }: { sessionId: string; at: string }) {
  */
 const MENTION_ONLY_TOOLS: ReadonlySet<string> = new Set(['read', 'grep', 'glob', 'list', 'webfetch', 'websearch', 'codesearch', 'web_search', 'webSearch']);
 
-export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoff }: ExecutionEventProps) {
+export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestReply, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoff }: ExecutionEventProps) {
   hot(`render ExecutionEvent[${event.source}]`);
   const [expanded, setExpanded] = useState(false);
   const capabilities = useChatCapabilities();
@@ -324,6 +326,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
               align="left"
               alwaysVisible
               timestamp={event.createdAt}
+              age={isLatestReply ? event.createdAt : null}
             />
           )}
         </div>

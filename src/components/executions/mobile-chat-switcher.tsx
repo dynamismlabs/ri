@@ -34,7 +34,7 @@ interface MobileChatSwitcherProps {
   title: string | null;
   /** The agent's name, leading the second line when the title says enough. */
   agentName?: string | null;
-  /** Status, Live and location, after the lead on the second line. */
+  /** Status, Live and location, after the lead on the second line, when there's any to say. */
   meta?: ReactNode;
   emoji?: string | null;
   onNewChat?: () => void;
@@ -144,11 +144,12 @@ export function MobileChatSwitcher({
           <ChevronDown size={14} aria-hidden className="flex-shrink-0 text-muted-foreground" />
         </InlineAction>
       )}
-      <div className="flex items-center gap-1.5 min-w-0 pl-0.5 text-[11px] text-muted-foreground">
+      {/* Clipped, so the line can never run under Tools or the menu. */}
+      <div className="flex items-center gap-1.5 min-w-0 overflow-hidden pl-0.5 text-[11px] text-muted-foreground">
         {lead && (
           <>
             <span className={cn('min-w-0 truncate', tabLabel && 'font-medium text-foreground/80')}>{lead}</span>
-            <span aria-hidden className="flex-shrink-0 text-muted-foreground/50">·</span>
+            {meta && <span aria-hidden className="flex-shrink-0 text-muted-foreground/50">·</span>}
           </>
         )}
         {meta}

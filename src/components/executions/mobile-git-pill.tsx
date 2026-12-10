@@ -55,7 +55,7 @@ export function summarizeGitPill(state: ActionState, openablePr: OpenablePr | nu
       return { label: `${count} uncommitted`, tone: 'warning', icon: <GitCommitHorizontal size={12} aria-hidden /> };
     }
     case 'behindBase':
-      return { label: `${state.behind} behind`, tone: 'warning', icon: <ArrowDownToLine size={12} aria-hidden /> };
+      return { label: `${state.behind} behind`, tone: 'neutral', icon: <ArrowDownToLine size={12} aria-hidden /> };
     case 'behindRemote':
       return { label: `${state.behind} new`, tone: 'warning', icon: <ArrowDownToLine size={12} aria-hidden /> };
     case 'aheadNoPr':

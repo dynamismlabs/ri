@@ -15,7 +15,7 @@ Click **New chat** on an agent, or on its row in the rail. Describe the work, at
 
 Pick a PR when starting a chat to keep it one click away in the top bar. In **Worktree**, the chat starts from the PR's code. In **Live**, one attached PR links to the chat while it works in the folder as it stands. Attaching several PRs in Live leaves the choice to you. You can link or unlink a PR in the chat's three-dot menu under **Link PR**. Use a PR number or its GitHub URL.
 
-If a chat mentions `#123`, `PR 123`, `pr #123` or a GitHub PR link, Ri checks whether it names a PR in the agent's repository. A small **Link PR #123** button appears near the top bar. Open it to see the title and repository, then choose **Link PR** or **Dismiss**. It never changes an existing link. Dismissed suggestions stay hidden for that chat's work on this browser. Suggestions use recent messages, so you do not have to search through old history.
+If a chat mentions `#123`, `PR 123`, `pr #123` or a GitHub PR link, Ri checks whether it names a PR in the agent's repository. The chat's three-dot menu then lists it under **Mentioned in this chat**, with its title and repository. Choose **Link PR** or **Dismiss**. On your phone it's a pill above the message box. It never changes an existing link. Dismissed suggestions stay hidden for that chat's work on this browser. Suggestions use recent messages, so you do not have to search through old history.
 
 ## Where worktrees live
 
@@ -38,7 +38,7 @@ Ask a chat to start another conversation on the same work. They share the folder
 
 Your main chat and your chats can hand work to another agent. Each hand-off starts a new chat there, and its answer comes back to the chat that asked. Ri shows you where each one came from and keeps you from reading the same result twice.
 
-- **The mark.** A chat another chat started has a small corner arrow before its title. Point at it to see which chat started it. In the chat itself, **from** and that chat's name sit beside the title. Click it to go back.
+- **The mark.** A chat another chat started has a small corner arrow before its title. Point at it to see which chat started it. In the chat itself, click the arrow to go back. The three-dot menu has the same link, with that chat's name.
 - **In Recent and the rail.** Started chats sit under the chat that started them. Click the parent's name to open it. The small chevron beside the count shows or folds its started chats. Each child opens its own chat. An agent's messages button opens this grouped list too. On your phone, expand an agent to see it. Your browser remembers which groups you opened. A group reveals the chat on screen, and you can still fold it with its chevron. A parent outside the current list leaves its children as separate rows with the corner arrow.
 - **In the top bar and on the Board.** Each chat stays in the list for its own state. When two or more from the same chat land in one list, they stack under their parent's name. Click the name to open the parent, or the separate chevron to show or fold its children. The phone's Unread and Working lists work the same way. **Needs approval** never stacks, since each one needs your decision.
 - **Not unread twice.** Once a started chat's answer goes back, it leaves **Unread** and **Waiting response**, because the chat that asked already has it. It comes back the moment it needs your approval, works again, or you write in it. After you write in one, it reads like any other chat. **Mark as unread** still brings one back.
@@ -59,18 +59,20 @@ Next to the conversation, a panel shows what the chat is working with:
 | **Changes** | What it changed, file by file. |
 | **Files** | The folder it works in. |
 
-**Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
+**Results**, **Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. Results lists the work this chat has [handed off to you](/docs/concepts/chats#when-a-chat-finishes-work), so you can read it without leaving the chat. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
 
 ## On your phone
 
 Phones have less room, so a chat keeps the conversation in focus with one top bar, one row of status pills and a compact message box:
 
 - **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
-- **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, Notes & tasks, Scratchpad and saved **Results** in a sheet.
+- **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, Notes & tasks, Scratchpad and **Results** in a sheet.
 - **One row for status.** Git changes, **Up next**, active collaboration with other chats, PR suggestions and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Work still going shows at the end of the chat instead. Questions, permission prompts and send approvals still open right above the box so you never miss one.
 - **More room while typing.** While the keyboard is up, the status pills and the bottom bar step aside, so you can still read the conversation you're answering. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
 
 ## Knowing where it stands
+
+The bar at the top of a chat says what it is doing while it works or needs you. Once it's done, the time under its last message tells you how long ago that was.
 
 While a chat works, it writes you short notes as it goes: what it found and what it will do next. The notes stay in the conversation after the turn ends, and the steps between them fold into one line you can open. Click a file the chat read to look at it, beside the chat or large. Click a file it changed to see the change in **Files**.
 
@@ -112,7 +114,7 @@ Findings and research come the same way: the verdict first, then the calls behin
 
 **Have another agent review the code** asks a separate agent, one that didn't do the work, to read it against your request and report what it finds. It only looks. It never changes, merges or ships anything. For work that isn't code, the button says **Have another agent check this**. To have every handoff from an agent reviewed this way, turn on **Review before handoff** in that agent's settings. It's off by default, since each review takes time and uses your plan.
 
-If a chat finishes work without a handoff, ask it for one in the chat. **Open this handoff on its own page** is under **Show details**. A handoff never merges, ships or completes anything by itself.
+If a chat finishes work without a handoff, ask it for one in the chat. To find an earlier one, open **Results** in the chat's Tools. **Saved results** in search (⌘K or Ctrl+K) lists them from every chat. A handoff never merges, ships or completes anything by itself.
 
 Handoffs and reviews by another agent are on by default. Turn them off in **Settings**, under **General**.
 

@@ -20,7 +20,7 @@ beforeAll(async () => {
     };
     function App(){
       const state=usePrSuggestions({id:params.get('chat')||'chat',executionId:'execution',status:'active',prNumber:params.has('linked')?77:null},true);
-      return <main style={{display:'flex',justifyContent:'flex-end',padding:12}}><PrSuggestion prs={state.prs} onLink={state.link} onDismiss={state.dismiss} pending={state.pending} error={state.error}/></main>;
+      return <main style={{display:'flex',justifyContent:'flex-end',padding:12,paddingTop:400}}><PrSuggestion prs={state.prs} onLink={state.link} onDismiss={state.dismiss} pending={state.pending} error={state.error}/></main>;
     }
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient()}><App/></QueryClientProvider>);
   `, [{ name: 'pr-suggestion-context', setup(api) {

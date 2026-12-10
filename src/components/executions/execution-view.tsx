@@ -15,6 +15,9 @@ import {
   useScratchpad,
 } from '@/hooks/use-execution';
 import { useDiffStats, useReadOnLeave } from '@/hooks/use-workspaces';
+import { useHasResults } from '@/hooks/use-results';
+import { ResultOpenerProvider } from '@/components/results/result-link';
+import type { ResultsTarget } from '@/lib/client/results-modal';
 import { useElementWidth } from '@/hooks/use-element-width';
 import { cn } from '@/lib/utils';
 import { ArchivedChatNotice } from './archived-chat-notice';
@@ -229,10 +232,13 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   // empty on every open, and resets on a different execution, but survives
   // hopping between chats on one execution (same worktree, same files).
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  // The handoff open in Results, the same way: per execution, its list by default.
+  const [resultId, setResultId] = useState<string | null>(null);
   const lastExecutionRef = useRef(executionId);
   if (lastExecutionRef.current !== executionId) {
     lastExecutionRef.current = executionId;
     setSelectedPath(null);
+    setResultId(null);
     setMobileView(null);
     setToolsSheetOpen(false);
   }
@@ -274,6 +280,12 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
       [folder, selectFile, openViewHere],
     ),
   );
+
+  // A link to a handoff in this chat reads it in Results, beside the chat.
+  const openResult = useCallback(({ resultId: id }: ResultsTarget) => {
+    setResultId(id ?? null);
+    openViewHere('results', 'jump');
+  }, [openViewHere]);
 
   // Transcript task / note chips fire `ri:open-reference`: show Notes & tasks.
   useOpenReferenceListener(useCallback(() => openViewHere('notes', 'jump'), [openViewHere]));
@@ -335,6 +347,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   const { data: scratch } = useScratchpad(sessionId);
   const scratchHasContent = !!scratch?.scratchPad?.trim();
   const started = useStartedSummary(executionId ? { executionId } : null);
+  const hasResults = useHasResults(executionId);
 
   // ── Keyboard: ⌃` terminal, ⌃. tools, ⌘P go to file, Escape restores then closes ─
   // The same keys as the agent view (use-workbench-hotkeys.ts).
@@ -392,7 +405,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     linkedCount,
     scratchHasContent,
     started,
-    executionId: session.executionId,
+    hasResults,
   };
 
   const viewContext = (surface: 'desktop' | 'phone'): WorkbenchViewContext => ({
@@ -407,6 +420,9 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     controller,
     selectedPath,
     onSelectFile: selectFile,
+    resultId,
+    onSelectResult: setResultId,
+    hasResults,
     fileHistory,
     onReferenceInChat: handleReferenceFileInChat,
     onInsertChip: handleInsertChip,
@@ -428,6 +444,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   // ~1390px of chat width the parts it would cover pad themselves clear of
   // it, and below ~1060px the box folds into an icon strip.
   const renderChatBody = (withBox: boolean) => (
+    <ResultOpenerProvider value={executionId ? openResult : null}>
     <ExecutionChatColumn
       chat={chat}
       composerRef={composerHandleRef}
@@ -468,6 +485,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
       onSwitchProvider={newChat.start}
       switchingProvider={newChat.isPending}
     />
+    </ResultOpenerProvider>
   );
 
   const panelOpen = !!wb.view;
@@ -599,7 +617,6 @@ function MobilePrSuggestionPill({ session, isGit }: { session: NonNullable<Retur
   const prSuggestions = usePrSuggestions(session, isGit);
   return (
     <PrSuggestion
-      presentation="pill"
       prs={prSuggestions.prs}
       onLink={prSuggestions.link}
       onDismiss={prSuggestions.dismiss}

@@ -42,10 +42,12 @@ Why: the first instructions asked for "a short plain-English final message" and 
 - **Links.** A local address (`isLocalAddress`) shows only when the page runs on that computer (`clientIsHost`). Elsewhere it's left out, and if it was the only way in the card says where it opens. The chat's PR shows its live checks when its head is the commit the handoff saved, and Ri adds the PR when the agent didn't link it.
 - **Calls the agent made.** Each with what it means for the person, and **Change this** to start a reply about it.
 - **Check it yourself.** Numbered, each with what the person should see, and **Didn't work** to start a reply.
-- **Show details.** What the agent checked and couldn't test as plain lists (never empty circles that read as unfinished work), the summary, the technical record, and the handoff's page.
+- **Show details.** What the agent checked and couldn't test as plain lists (never empty circles that read as unfinished work), the summary, the technical record, and a link to the handoff on its own.
 - **The bottom of the card** is what the person can say next. One go step is the primary button. A decision shows as **Your decision**: the question, each option as a large button with what it means, the recommended one marked, and "Something else? Reply below." Both show only while nothing the person said came after the handoff, and not while its turn is still running.
 
 **Reviews by another agent** are a button, **Have another agent review the code** (or **check this** for work that isn't code), never "second review", which implies a first. A separate read-only agent inspects the work against the original request. Its status and findings show next to the button. Running one on every handoff is the per-agent **Review before handoff** switch, off by default because each review costs time and plan usage, and harnesses are adding their own review commands.
+
+**Reading saved ones.** Handoffs are read where you are, never on a page you leave for (`ResultsBrowser` in `src/components/results/`): a list of titles and times, newest first, and the one you pick with a way back. A chat's own are **Results** in its Tools, beside the chat, and links to a handoff in its messages open there too. Anywhere else they open in the Results window: **Saved results** in ⌘K, a task's **All results**, an AI review in the top bar. `ResultLink` picks the place, and stays a real link, so ⌘-click and pages without the window (`/results/<id>`, a task's own page) still work.
 
 **One current handoff per chat.** A handoff saved with `supersedes_id` records it on its chat event (`raw.supersedesId`), so the transcript folds the replaced one to a line before any card loads. Older events without that field fold once their saved successor is known.
 
@@ -66,4 +68,4 @@ On December 8 the card's ⋯ menu went too. Its page link moved under **Show det
 ## Checking it
 
 - Gallery: the **Handoffs** example has five states: a change to check, a decision for you, findings, replaced by a newer one, and its own page.
-- Tests: `transcript-grouping.test.ts` (placement, fold, next step, offer), `result-renderer.test.ts` (card contents by placement), `result-actions.test.ts` (saving the parts, conflicts, refused links, replaced events), `capabilities.test.ts` and `adapter.instructions.test.ts` (on by default, guidance delivery).
+- Tests: `transcript-grouping.test.ts` (placement, fold, next step, offer), `result-renderer.test.ts` (card contents by placement), `results-browser.browser.test.ts` (reading saved ones in place), `result-actions.test.ts` (saving the parts, conflicts, refused links, replaced events), `capabilities.test.ts` and `adapter.instructions.test.ts` (on by default, guidance delivery).

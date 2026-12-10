@@ -83,12 +83,12 @@ export function MobileDestination({ view, ctx, onShow, onBack, needsInput }: Mob
           />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <IconButton label="Notes & tasks, Scratchpad" size="touch">
+              <IconButton label="More tools" size="touch">
                 <MoreHorizontal />
               </IconButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={6} className="min-w-48">
-              {MORE_VIEWS.map((v) => {
+              {MORE_VIEWS.filter((v) => v !== 'results' || ctx.hasResults).map((v) => {
                 const Icon = VIEW_ICONS[v];
                 return (
                   <MenuAction kind="menu" key={v} onClick={() => onShow(v)}>
