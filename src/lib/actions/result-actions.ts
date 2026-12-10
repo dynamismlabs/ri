@@ -94,7 +94,7 @@ export const resultActions = [
   }),
   defineAction({
     name: 'report_result',
-    description: 'Hand finished work to the person so checking it is quick, after reading get_handoff_context. It shows under your final message in the chat: where to try it, screenshots, steps to check it, what you checked and couldn\'t, a button for your next step, and folded details. title and body are plain English for the person. Requires a signed producing Ri chat. Use ordinary chat for progress, questions and confirmations. Saving never accepts, completes or ships work. Retry identical intent with the same request_id.',
+    description: 'Hand finished work to the person so they can understand it, steer it and act on it quickly, after reading get_handoff_context. It shows under your final message in the chat, which still says everything that matters: where to open the work, screenshots, the calls you made without asking, checks only they can make, a button for your next step or a decision, and what you checked, folded. title and body are plain English for the person. Requires a signed producing Ri chat. Use ordinary chat for progress, questions and confirmations. Saving never accepts, completes or ships work. Retry identical intent with the same request_id.',
     params: { request_id: z.string().min(1).max(200), ...reportContentShape, ...walkthroughShape, attention: z.string().optional(), task_ids: z.array(z.string().min(1)).optional(), supersedes_id: z.string().optional(), independent_review: independentReviewSchema.optional() },
     mutating: true,
     handler: async (context, input) => {

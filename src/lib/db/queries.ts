@@ -11605,19 +11605,24 @@ export function listChatEventsToResume(
 
 /**
  * Where a session's transcript stands: the event written last, and the
- * newest change to any (`updatedAt`). A stream client resumes from here once
- * it has read the transcript. The last written rather than the greatest id:
- * a message keeps the id its sender minted, on its sender's clock.
+ * home's clock. A stream client resumes from here once it has read the
+ * transcript. The last written rather than the greatest id: a message keeps
+ * the id its sender minted, on its sender's clock.
+ *
+ * The clock rather than the newest `updatedAt`, which says no more (anything
+ * changed from here on is stamped at or after it, by the same clock) and has
+ * no index: finding it read every event in the chat, on every connect. That
+ * froze the server for 9s on a 300k-event chat not in memory.
  */
 export function chatEventsPosition(sessionId: string): { after: string | null; since: string | null } {
-  const db = getDb();
-  const last = db.select({ id: chatEvents.id }).from(chatEvents).where(eq(chatEvents.sessionId, sessionId)).orderBy(desc(sql`rowid`)).limit(1).get();
-  const since = db
-    .select({ since: sql<string | null>`max(${chatEvents.updatedAt})` })
+  const last = getDb()
+    .select({ id: chatEvents.id, now: sql<string>`datetime('now')` })
     .from(chatEvents)
     .where(eq(chatEvents.sessionId, sessionId))
+    .orderBy(desc(sql`rowid`))
+    .limit(1)
     .get();
-  return { after: last?.id ?? null, since: since?.since ?? null };
+  return { after: last?.id ?? null, since: last?.now ?? null };
 }
 
 /**
