@@ -34,7 +34,7 @@ export function PendingInputArea({ sessionId }: PendingInputAreaProps) {
 
   return (
     <div className="flex-shrink-0">
-      <div className="px-5 pt-3 pb-3 max-w-3xl mx-auto">
+      <div className="px-3 pt-2 pb-2 sm:px-5 sm:pt-3 sm:pb-3 max-w-3xl mx-auto">
         {!canAnswer && <p role="status" className="mb-2 text-[11px] text-muted-foreground">A signed-in member with permission can answer this request.</p>}
         <fieldset disabled={!canAnswer} inert={!canAnswer} className="min-w-0 border-0 p-0">
         {top.kind === 'question' ? (

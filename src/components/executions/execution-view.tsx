@@ -17,6 +17,7 @@ import {
 import { useDiffStats, useReadOnLeave } from '@/hooks/use-workspaces';
 import { useElementWidth } from '@/hooks/use-element-width';
 import { cn } from '@/lib/utils';
+import { ArchivedChatNotice } from './archived-chat-notice';
 import { ExecutionHeader } from './execution-header';
 import { ExecutionChatTabs } from './execution-chat-tabs';
 import { type ExecutionComposerHandle } from './execution-composer';
@@ -25,6 +26,10 @@ import { sessionFolder } from '@/lib/folders/source';
 import { useOpenFileListener, toWorktreeRelative } from '@/lib/entity-refs/open-file-event';
 import { useFileHistory } from '@/hooks/use-file-history';
 import { ExecutionActionBar } from './action-bar/execution-action-bar';
+import { ExecutionTaskChips } from './execution-task-chips';
+import { MobileGitPill } from './mobile-git-pill';
+import { PrSuggestion } from './pr-suggestion';
+import { usePrSuggestions } from '@/hooks/use-pr-suggestions';
 import { ExecutionSkeleton } from './execution-skeleton';
 import { useOpenReferenceListener } from '@/lib/entity-refs/open-event';
 import { hot } from '@/lib/_debug/hot-path';
@@ -95,6 +100,10 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   }, [session?.executionId, setActiveExecutionId]);
   useEffect(() => () => setActiveExecutionId(null), [setActiveExecutionId]);
   const continueWork = useContinueSession(sessionId);
+
+  // Which chat couldn't reopen, kept while it tries again.
+  const [reopenFailedFor, setReopenFailedFor] = useState<string | null>(null);
+  if (continueWork.isError && reopenFailedFor !== sessionId) setReopenFailedFor(sessionId);
 
   // The execution, not the chat, is what "which code am I looking at"
   // means. Every reset below keys off this: a new chat on the same
@@ -176,6 +185,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   // one transcript, not two.
   const tier = useViewportTier();
   const wide = tier === null ? null : tier === 'desktop';
+  const isPhone = tier === 'phone';
   const desktopVisible = (desktopWidth ?? 0) > 0;
   const mobileVisible = (mobileWidth ?? 0) > 0;
   const desktopVisibleRef = useRef(desktopVisible);
@@ -370,6 +380,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   }
 
   const isGitWorktree = !!workspace?.isGit && !!folder;
+  const reopenFailed = session.status === 'archived' && reopenFailedFor === sessionId;
   const chatLabel = session.label ?? 'this chat';
   const needsInput = pendingInputSessionIds.has(session.id);
   const openWorkspaceSettings = session.workspaceId ? () => openAgent(session.workspaceId!, 'setup') : undefined;
@@ -381,6 +392,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     linkedCount,
     scratchHasContent,
     started,
+    executionId: session.executionId,
   };
 
   const viewContext = (surface: 'desktop' | 'phone'): WorkbenchViewContext => ({
@@ -420,8 +432,8 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
       chat={chat}
       composerRef={composerHandleRef}
       clearBox={withBox ? TOOLS_BOX_CLEARANCE : undefined}
-      // Sibling-chat tabs: conversations only, never files.
-      tabs={!!session.executionId && (
+      // Sibling-chat tabs: desktop/tablet get the horizontal strip; phones switch chats from the header title.
+      tabs={!!session.executionId && !isPhone && (
         <ExecutionChatTabs
           sessionId={session.id}
           executionId={session.executionId}
@@ -429,6 +441,22 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
           newChatPending={newChat.isPending}
         />
       )}
+      mobileShelfStart={isPhone && (isGitWorktree || session.prNumber != null) && workspace ? (
+        <MobileGitPill
+          session={session}
+          workspace={workspace}
+          onOpenChanges={() => setMobileView('changes')}
+        />
+      ) : undefined}
+      mobileShelfEnd={isPhone ? (
+        <>
+          <MobilePrSuggestionPill session={session} isGit={!!workspace?.isGit} />
+          {session.executionId && <ExecutionTaskChips executionId={session.executionId} presentation="pill" />}
+        </>
+      ) : undefined}
+      // It reopens as it's opened. When that fails, say why rather than "Resuming…" for good.
+      composerDisabledReason={reopenFailed && !continueWork.isPending ? 'Reopen this chat to reply' : undefined}
+      notice={reopenFailed && <ArchivedChatNotice reopen={continueWork} />}
       overlay={withBox && desktopVisible && (
         <ToolsBox
           {...toolsListProps}
@@ -467,11 +495,12 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
             hasBackgroundTasks={hasBackgroundTasks}
             onOpenTools={() => setToolsSheetOpen(true)}
             toolsBadgeClass={runDot}
+            onNewChat={() => newChat.start()}
+            newChatPending={newChat.isPending}
           />
           {(isGitWorktree || session.prNumber != null) && workspace && (
-            // `empty:hidden`: the chip renders nothing in some states (a clean
-            // worktree with no branch commits), and the row goes with it.
-            <div className="flex-shrink-0 border-b border-border px-3 py-2 empty:hidden">
+            // Tablet keeps the action bar row; phones show a compact git pill on the status shelf.
+            <div className="hidden md:block flex-shrink-0 border-b border-border px-3 py-2 empty:hidden">
               <ExecutionActionBar session={session} workspace={workspace} />
             </div>
           )}
@@ -563,5 +592,19 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
       </div>
     </div>
     </>
+  );
+}
+
+function MobilePrSuggestionPill({ session, isGit }: { session: NonNullable<ReturnType<typeof useExecutionChat>['session']>; isGit: boolean }) {
+  const prSuggestions = usePrSuggestions(session, isGit);
+  return (
+    <PrSuggestion
+      presentation="pill"
+      prs={prSuggestions.prs}
+      onLink={prSuggestions.link}
+      onDismiss={prSuggestions.dismiss}
+      pending={prSuggestions.pending}
+      error={prSuggestions.error}
+    />
   );
 }

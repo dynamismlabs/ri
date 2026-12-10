@@ -61,3 +61,17 @@ describe('google_calendar.sync_events', () => {
     expect(Object.keys(event).sort()).toEqual(['colorId', 'end', 'htmlLink', 'iCalUID', 'id', 'joinUrl', 'location', 'responseStatus', 'start', 'status', 'summary', 'transparency'].sort());
   });
 });
+
+describe('google_calendar.sync_events with long tokens', () => {
+  // Google's page and sync tokens and calendar ids are opaque, with no length promised.
+  // Ri checks only their shape, so a long one passes both ways.
+  it('takes and returns tokens of any length', async () => {
+    const h = makeHarness(); await h.connect();
+    const long = (prefix: string) => prefix + 'x'.repeat(10_000);
+    const urls: string[] = [];
+    h.env.action = (call) => { urls.push(call.url); return { json: { nextPageToken: long('page-'), nextSyncToken: long('sync-'), items: [] } }; };
+    const out = await h.runtime.runAction('google_calendar.sync_events', { calendarId: long('calendar-') + '@group.calendar.google.com', syncToken: long('sync-') });
+    expect(out).toMatchObject({ ok: true, result: { nextPageToken: long('page-'), nextSyncToken: long('sync-') } });
+    expect(urls[0]).toContain(`syncToken=${long('sync-')}`);
+  });
+});

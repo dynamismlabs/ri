@@ -14,7 +14,9 @@
 @import '../components/calendar/calendar-modal.css';
 @import '../components/calendar/work/work-stats.css';
 @import '../components/chat-ui/chat-composer.css';
+@import '../components/chat-ui/mobile-status-shelf.css';
 @import '../components/chat-ui/gallery/model-menu-preview.css';
+@import '../components/chat-ui/handoffs/handoff-card.css';
 @import '../components/chat-ui/questions/question-card.css';
 @import '../components/chat-ui/queue/message-queue-strip.css';
 @import '../components/dashboard/content-panel.css';

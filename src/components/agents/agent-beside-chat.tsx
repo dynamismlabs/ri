@@ -1,11 +1,9 @@
 'use client';
 import { InlineAction } from '@/components/system/inline-action';
 
-import { Card } from '@/components/system/card';
-
 import { Button } from '@/components/system/button';
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { History, Loader2, Maximize2, MessageSquare } from 'lucide-react';
+import { History, Maximize2, MessageSquare } from 'lucide-react';
 import { apiErrorStatus } from '@/lib/api/client';
 import { ChatLookupState } from '@/components/chat/chat-lookup-state';
 import { HarnessChatSession } from '@/components/chat/harness-chat';
@@ -13,6 +11,7 @@ import { ExecutionTranscript } from '@/components/executions/execution-transcrip
 import { ExecutionActionBar } from '@/components/executions/action-bar/execution-action-bar';
 import { ExecutionChatsMenu } from '@/components/executions/execution-chat-tabs';
 import { ChatStatusText, CHAT_STATUS_DOT, useChatStatus } from '@/components/executions/chat-status';
+import { ArchivedChatNotice } from '@/components/executions/archived-chat-notice';
 import { ChatTitleInput, useChatRename } from '@/components/executions/chat-title-rename';
 import {
   ExecutionChatColumn,
@@ -164,22 +163,7 @@ function BesideExecutionChat({
           // Short, for the narrower column, and about what you do from here.
           placeholder="Steer this chat"
           composerDisabledReason={archived ? (continueWork.isPending ? 'Resuming…' : 'Continue this chat to reply') : undefined}
-          notice={archived && (
-            <Card padding="md" density="row" className="mx-3 mt-2 flex items-center justify-between gap-3">
-              <span className="min-w-0">This chat is archived.</span>
-              <Button
-                type="button"
-                disabled={continueWork.isPending}
-                onClick={() => continueWork.mutate(undefined)}
-                variant="primary"
-                size="md"
-                className="inline-flex flex-shrink-0 items-center gap-1.5"
-              >
-                {continueWork.isPending && <Loader2 size={11} className="animate-spin" />}
-                Continue
-              </Button>
-            </Card>
-          )}
+          notice={archived && <ArchivedChatNotice reopen={continueWork} />}
           onSwitchProvider={newChat.start}
           switchingProvider={newChat.isPending}
         />

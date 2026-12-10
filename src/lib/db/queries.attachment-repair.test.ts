@@ -7,7 +7,7 @@ import { APP_SHORT_ID } from '@/constants/app';
 
 vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/embeddings/embed')>(),
-  upsertEmbedding: vi.fn(async () => {}),
+  scheduleEmbedding: vi.fn(),
 }));
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -47,8 +47,8 @@ describe('note attachment metadata repair query', () => {
 
   it('persists only selected metadata, updates the mirror, and leaves content and embeddings unchanged', async () => {
     const { q, source, target, attachments, input } = await setup();
-    const { upsertEmbedding } = await import('@/lib/embeddings/embed');
-    vi.mocked(upsertEmbedding).mockClear();
+    const { scheduleEmbedding } = await import('@/lib/embeddings/embed');
+    vi.mocked(scheduleEmbedding).mockClear();
     const { getAttachmentsDir } = await import('@/lib/config/paths');
     const bytesBefore = fs.readFileSync(path.join(getAttachmentsDir(), 'first.png'));
     vi.stubEnv(`${prefix}_MIRROR_DISABLED`, '0');
@@ -59,7 +59,7 @@ describe('note attachment metadata repair query', () => {
     expect({ ...after, attachments: target.attachments, updatedAt: target.updatedAt }).toEqual(target);
     expect(q.getNote(source.id)).toEqual(source);
     expect(fs.readFileSync(path.join(getAttachmentsDir(), 'first.png'))).toEqual(bytesBefore);
-    expect(upsertEmbedding).not.toHaveBeenCalled();
+    expect(scheduleEmbedding).not.toHaveBeenCalled();
     expect(q.listEntityVersions('note', target.id)).toHaveLength(0);
     const { findByIdInType } = await import('@/lib/export/mirror/fs');
     const [mirror] = await findByIdInType('note', target.id);

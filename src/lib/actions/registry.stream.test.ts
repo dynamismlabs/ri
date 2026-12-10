@@ -15,7 +15,7 @@ vi.mock('@agentex/agent', () => ({
 // pending" error. Same stub the other entity-creating suites use.
 vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/embeddings/embed')>(),
-  upsertEmbedding: vi.fn(async () => {}),
+  scheduleEmbedding: vi.fn(),
 }));
 vi.mock('@/lib/executor/adapter', () => ({
   dispatch: vi.fn(async () => {}),

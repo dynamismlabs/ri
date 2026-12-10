@@ -7,11 +7,8 @@
  * `.gitignore` (machine-local `.config/`/`.work/`, db sidecars, snapshots) is
  * the single source of truth for exclusions.
  *
- * Does not push. Configure a remote manually with:
- *   git -C <home> remote add origin <url>
- *
- * Useful in a cron: pair with `scripts/backup.ts` for versioned local history
- * alongside cloud backups.
+ * Does not push, and a real Home's database soon outgrows what git hosts
+ * accept. For a copy off this computer, use `ri backup` (docs/backups.md).
  */
 
 import pc from 'picocolors';

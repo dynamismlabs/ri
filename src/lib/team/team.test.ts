@@ -567,8 +567,10 @@ describe('no AI in a team', () => {
     const boundary = /isn't part of a team space/;
     const { runHarnessText } = await import('@/lib/harness/one-shot');
     await expect(runHarnessText({ label: 'test', prompt: 'hi' })).rejects.toThrow(boundary);
-    const { generateEmbedding } = await import('@/lib/embeddings/embed');
-    await expect(generateEmbedding('hi')).rejects.toThrow(boundary);
+    const { vectorSearch } = await import('@/lib/embeddings/search');
+    await expect(vectorSearch('hi')).rejects.toThrow(boundary);
+    const { startSearchIndex } = await import('@/lib/embeddings/indexer');
+    expect(() => startSearchIndex()).toThrow(boundary);
     const { getHarnessRuntime } = await import('@/lib/harness/runtime');
     const { installFakeHarness } = await import('@/test/fixtures/fake-harness');
     const fake = installFakeHarness('claude');

@@ -8,6 +8,7 @@ import { personalAppsRouter } from '@/lib/integrations/apps-router';
 import { hubAppsRouter } from '@/lib/integrations/hub/router';
 import { appBuildsRouter } from '@/lib/apps/router';
 import { worktreesFolderRouter } from '@/lib/workspaces/worktrees-folder-router';
+import { backupsRouter } from '@/lib/backups/router';
 import { mcpSettingsRouter } from '@/lib/mcp-apps/settings-router';
 import { appMentionsRouter } from '@/lib/mcp-apps/mentions-router';
 import { integrationSourcesRouter } from '@/lib/integrations/sources/router';
@@ -48,6 +49,7 @@ import { resolveHomeExecutionChoices } from '@/lib/home/execution-choices';
 import { isTeamAuthority } from '@/lib/home/authority';
 import { SCRATCHPAD_MAX_LENGTH } from '@/lib/scratchpad/merge';
 import { feedbackRouter } from '@/lib/feedback/router';
+import { searchIndexRouter } from '@/lib/embeddings/router';
 
 /** A run of days for the work view (docs/work-view.md). */
 const workRangeInput = z.object({
@@ -94,6 +96,7 @@ export const appRouter = router({
   homeExecutionChoices: sp.query(({ ctx }) => resolveHomeExecutionChoices(ctx.key)),
   coordination: coordinationRouter,
   feedback: feedbackRouter,
+  searchIndex: searchIndexRouter,
   filePreviews: filePreviewsRouter,
   artifacts: artifactsRouter,
   // A chat's queue of messages waiting for their turn (docs/message-queue.md).
@@ -109,6 +112,8 @@ export const appRouter = router({
   appBuilds: appBuildsRouter,
   // Where new chats' worktrees go on this computer (Settings, This computer).
   worktreesFolder: worktreesFolderRouter,
+  // Nightly backups and where they go (Settings, Backups, docs/backups.md).
+  backups: backupsRouter,
   mcpSettings: mcpSettingsRouter,
   appMentions: appMentionsRouter,
   // Managed connection sources (Composio) and their accounts (docs/connector-service-spec.md).

@@ -11,6 +11,7 @@ import { deviceDesktopNotificationChannelId, isDesktopNotificationChannel } from
 const ADDED_AT: Array<[NotificationEventType, string]> = [
   ['agent.message', '2026-11-03T23:00:00.000Z'],
   ['system.disk_low', '2026-11-04T22:00:00.000Z'],
+  ['system.backup_failed', '2026-12-08T00:00:00.000Z'],
 ];
 
 export function backfillNewEvents(): void {

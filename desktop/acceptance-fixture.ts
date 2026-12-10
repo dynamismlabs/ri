@@ -234,6 +234,8 @@ export class AcceptanceFixture {
     // Empty values prevent Next from filling provider secrets back from a
     // source checkout's .env.local during isolated acceptance.
     for (const key of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GROQ_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CODEX_API_KEY', 'BEAMD_API_KEY']) this.env[key] = '';
+    // Every acceptance Home is new and the search model is 210 MB. search-smoke.ts runs it once instead.
+    this.env.RI_SEARCH_MODEL_DOWNLOAD = 'off';
     if (options.development) {
       // These are functional acceptance checks, not typography checks. Keep
       // Next's development compiler independent of the Google Fonts CDN.

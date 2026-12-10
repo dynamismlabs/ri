@@ -10,6 +10,8 @@ packages:
 # false work from what they publish (prebuilt binaries, platform packages), so
 # their scripts are skipped. node-pty must stay true: its postinstall makes
 # spawn-helper executable, and the terminal cannot start a shell without it.
+# onnxruntime-node ships its CPU builds in the package. Its script only
+# downloads GPU builds, which local search doesn't use.
 allowBuilds:
   "@parcel/watcher": false
   "@swc/core": false
@@ -19,6 +21,7 @@ allowBuilds:
   esbuild: false
   msw: false
   node-pty: true
+  onnxruntime-node: false
   pnpm: false
   sharp: false
   tesseract.js: false

@@ -420,11 +420,11 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
             <label className="flex items-start justify-between gap-3 cursor-pointer">
               <span className="text-[12px] text-muted-foreground leading-relaxed">
                 Review before handoff
-                <span className="block text-[11px]">Run one independent review after this agent saves a new handoff. Saving a reviewer choice does not turn this on.</span>
+                <span className="block text-[11px]">Have another agent review each handoff this agent saves. Each review takes time and uses your plan. Saving a reviewer choice does not turn this on.</span>
               </span>
               <Switch aria-label="Review before handoff" checked={form.reviewBeforeHandoff === true} onCheckedChange={(on) => set('reviewBeforeHandoff', on)} className="mt-0.5" />
             </label>
-            {form.reviewBeforeHandoff === true && !resultCapabilities?.aiReviewEnabled && <p className="text-xs text-muted-foreground">This preference is saved, but automatic reviews wait until handoffs and AI review are enabled in settings.</p>}
+            {form.reviewBeforeHandoff === true && !resultCapabilities?.aiReviewEnabled && <p className="text-xs text-muted-foreground">This preference is saved, but automatic reviews wait until handoffs and reviews by another agent are on in settings.</p>}
           </Section>
 
           {personalTools && <WorkspaceIntegrationsSection workspaceId={workspace.id} />}

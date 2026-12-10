@@ -73,9 +73,11 @@ const HANDOFF_BASE = {
 } as const;
 const shot = (fileName: string, originalName: string) => ({ fileName, originalName, mimeType: 'image/png', size: 2048, uploadedAt: NOW });
 
-/** A code change handed off the way the guidance asks: where to try it, pictures, steps, what was checked, the next step. */
+export const HANDOFF_COMMIT = '9ee2b3e4c1d0a7f6b5e4d3c2b1a09f8e7d6c5b4a';
+
+/** A code change handed off the way the guidance asks: where to open it, pictures, the calls it made, the one check only the person can make, the next step. */
 export const HANDOFF: WorkResultRecord = {
-  ...HANDOFF_BASE, id: RECORD_ID,
+  ...HANDOFF_BASE, id: RECORD_ID, codeRevision: { commitSha: HANDOFF_COMMIT, workingTreeState: 'clean', capturedAt: NOW },
   title: 'Tasks can repeat weekly, and the next date shows on the card',
   body: 'Repeating tasks now work from the task itself. Set Repeat to Weekly and the next date appears under the due date. Marking it done makes next week\'s copy right away.',
   attachments: [shot('gallery-shot-menu.png', 'Repeat menu.png'), shot('gallery-shot-rail.png', 'Task card on a phone.png')],
@@ -83,17 +85,33 @@ export const HANDOFF: WorkResultRecord = {
   walkthrough: {
     tryIt: [
       { kind: 'url', label: 'Open locally', url: 'http://localhost:42241/?task=example' },
-      { kind: 'url', label: 'Open on any device', url: 'https://repeat-sam.beamd.run/?task=example' },
+      { kind: 'url', label: 'Open remotely', url: 'https://repeat-sam.beamd.run/?task=example' },
     ],
-    steps: [
-      { step: 'Open any task and set Repeat to Weekly', expect: '"Next: Mon Dec 7" appears under the due date' },
-      { step: 'Mark the task done', expect: 'A copy for next week appears at the top of the list' },
-      { step: 'Open the same task on your phone', expect: 'The Repeat row fits on one line' },
+    calls: [
+      { call: 'The next copy counts from the due date, not the day you finish', why: 'Finishing a task late keeps it on the same weekday.' },
+      { call: 'Repeat sits under the due date instead of in the ⋯ menu', why: 'It shows on every task, so it takes one more row on a phone.' },
     ],
-    checked: ['Clicked through it at desktop and phone width', 'All 214 task tests pass, and typecheck and lint are clean'],
+    steps: [{ step: 'Open a repeating task on your phone', expect: 'The Repeat row fits on one line' }],
+    checked: ['Set Repeat to Weekly and marked it done at desktop and phone width', 'All 214 task tests pass, and typecheck and lint are clean'],
     notChecked: ['The Windows desktop app'],
     nextStep: { label: 'Merge PR #81', message: 'Looks good. Merge PR #81.' },
     details: '**Branch** `repeat-weekly` at `9ee2b3e`\n\n**Files changed**\n- `src/components/tasks/repeat-editor.tsx`\n- `src/lib/tasks/recurrence.ts`\n\n**Tests** 214 passed in `src/lib/tasks`',
+  },
+};
+
+/** The same change when the person has a choice to make before the agent goes on. */
+export const HANDOFF_DECISION: WorkResultRecord = {
+  ...HANDOFF,
+  walkthrough: {
+    ...HANDOFF.walkthrough,
+    nextStep: undefined,
+    decision: {
+      question: 'Merge now, or check it on Windows first?',
+      options: [
+        { label: 'Merge now', detail: 'Nothing about Repeat is specific to Windows, and the tests pass everywhere.', message: 'Merge PR #81 now.', recommended: true },
+        { label: 'Check it on Windows first', detail: 'I build the Windows app and click through Repeat, about 20 minutes, then merge.', message: 'Check it on Windows first, then merge if it works.' },
+      ],
+    },
   },
 };
 
@@ -109,6 +127,7 @@ export const HANDOFF_FINDINGS: WorkResultRecord = {
       { step: 'On staging, check out a membership with the coupon FRIDAY10', expect: 'The total shows $18. Today it shows $20' },
       { step: 'Read the second page of the audit', expect: 'The other eleven changes are marked ready' },
     ],
+    calls: [{ call: 'Counted the coupon bug as blocking', why: 'It charges people more than the price they see.' }],
     checked: ['Read all 12 changes since the last release', 'Ran checkout on staging with three coupons'],
     notChecked: ['Checkout with live payments'],
     nextStep: { label: 'Fix the coupon price', message: 'Fix the coupon price first, then hand it back.' },

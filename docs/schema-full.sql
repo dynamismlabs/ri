@@ -368,6 +368,16 @@ CREATE TABLE embeddings (
 );
 CREATE UNIQUE INDEX idx_embeddings_entity ON embeddings(entity_type, entity_id);
 
+-- Which model made the vectors, one row. A new model starts a new, empty space (docs/search.md).
+CREATE TABLE embeddings_space (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  model TEXT NOT NULL,
+  dimensions INTEGER NOT NULL
+);
+
+-- Sized by the space's model: 768 for the local EmbeddingGemma.
 CREATE VIRTUAL TABLE embeddings_vec USING vec0(
-  embedding float[1536] distance_metric=cosine
+  embedding float[768] distance_metric=cosine
 );

@@ -21,6 +21,16 @@ export async function startTeamSpace(): Promise<void> {
   } catch (err) {
     console.warn('[auto-tunnel] init failed', err);
   }
+  // A team's work is backed up nightly like a personal Home's
+  // (docs/backups.md), beside its folder until its owner adds places with
+  // `ri backup add` there.
+  try {
+    const { startBackupTimer } = await import('@/lib/backups/schedule');
+    const { perfScope } = await import('@/lib/perf/recorder');
+    startBackupTimer((work) => perfScope('timer:backups', work));
+  } catch (err) {
+    console.warn('[backups] init failed', err);
+  }
   // A failed recovery disables AI, while tasks, notes and history still serve.
   const recovery = await (await import('@/lib/home/execution-startup')).startHomeExecutionRuntime();
   if (!recovery.ready) {

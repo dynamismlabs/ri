@@ -2,7 +2,7 @@
 
 
 import { RecentSearchItems } from './recent-search-items';
-import { keepsRecord, searchNarrowing, usePaletteQuery } from '@/lib/client/search-query';
+import { filterHasDates, keepsRecord, listsNewest, searchNarrowing, usePaletteQuery } from '@/lib/client/search-query';
 
 import { SearchPalette } from './search-palette';
 import { CommandSearchItems } from './command-search-items';
@@ -68,24 +68,24 @@ export function SearchOverlay() {
   // Everything this palette can search, across the top. Apps once one is connected.
   const filters: SearchFilter[] = ['all', 'task', 'note', 'decision', 'stream', ...(appList.length ? ['app' as const] : []), 'command'];
   const palette = usePaletteQuery(filters);
-  const { filter, query } = palette;
-  // Every open starts from All with an empty box.
-  if (!open && (query !== '' || filter !== 'all')) palette.reset();
+  const { filter, period, query } = palette;
+  // Every open starts from All, any time, with an empty box.
+  if (!open && (query !== '' || filter !== 'all' || period !== 'any')) palette.reset();
   const searchQuery = query.trim();
   const isCommand = filter === 'command';
   // Tasks, notes and the stream come from the server. Apps and commands match here.
-  const searchesRecords = filter !== 'command' && filter !== 'app';
+  const searchesRecords = filterHasDates(filter);
 
   // Defer the query so we fire one request per settle, not one per keystroke.
   // Commands and apps are purely local and never touch the network.
-  const deferredQuery = useDeferredValue(searchesRecords ? searchQuery : '');
+  const deferredQuery = useDeferredValue(searchesRecords ? searchQuery : null);
 
   // One debounced request per settle. `useSearch` defaults to hybrid (semantic +
   // keyword) and keeps the previous hits visible while refining, so the list
   // updates in place rather than reflowing. The skeleton below covers the wait.
   // A filter narrows on the server, so Tasks fills its list with tasks.
   const narrowing = searchNarrowing(filter);
-  const { data, isFetching } = useSearch(deferredQuery, undefined, narrowing.kind, narrowing.type);
+  const { data, isFetching } = useSearch(deferredQuery, undefined, narrowing.kind, narrowing.type, period);
   const results = data ?? [];
 
   const createTask = useCreateTask();
@@ -99,7 +99,7 @@ export function SearchOverlay() {
   const filteredResults = searchesRecords ? results.filter((r) => keepsRecord(filter, r)) : [];
   const recentItems = (recents ?? []).filter((item) => keepsRecord(filter, item));
 
-  const hasQuery = searchesRecords && searchQuery.length > 0;
+  const hasQuery = searchesRecords && (searchQuery.length > 0 || listsNewest(filter, period));
   // The deferred query trails the input while React catches up; treat that lag
   // (and any in-flight fetch) as "still searching" so we show the skeleton
   // rather than a premature "no results".
@@ -251,22 +251,22 @@ export function SearchOverlay() {
   }, [reset]);
 
   return <SearchPalette open={open} onOpenChange={setOpen} query={query} onQueryChange={palette.type}
-    filters={filters} filter={filter} onFilterChange={palette.setFilter}
+    filters={filters} filter={filter} onFilterChange={palette.setFilter} period={period} onPeriodChange={palette.setPeriod}
     searchQuery={searchesRecords ? searchQuery : ''} results={filteredResults} searching={isSearching} fetching={isFetching}
     onSelect={handleSelect} inputRef={inputRef}
     beforeResults={<>          {isCommand && <CommandSearchItems commands={[...PALETTE_COMMANDS, ...appCommands].filter(command => (command.capability !== 'handoffs' || capabilities.data?.handoffsEnabled) && (command.capability !== 'privatePlanning' || scratchpadAvailable) && command.id !== `theme-${themePreference}`)} query={searchQuery} onSelect={executeCommand}/>}
 
           {/* ── Apps: every connected app under Apps, or the ones a search names under All ── */}
           {filter === 'app' && <CommandSearchItems commands={appCommands} query={searchQuery} heading="Apps" empty="No matching apps" onSelect={executeCommand}/>}
-          {filter === 'all' && hasQuery && <CommandSearchItems commands={appCommands} query={searchQuery} heading="Apps" empty={null} onSelect={executeCommand}/>}
+          {filter === 'all' && searchQuery.length > 0 && <CommandSearchItems commands={appCommands} query={searchQuery} heading="Apps" empty={null} onSelect={executeCommand}/>}
 
           {/* ── Recent items of this filter (empty query) ── */}
-          {searchesRecords && searchQuery.length === 0 && recentItems.length > 0 && (
+          {searchesRecords && !hasQuery && recentItems.length > 0 && (
             <RecentSearchItems items={recentItems} onSelect={handleSelect} />
           )}
 
           {/* ── Idle hint (empty query, no recents of this filter) ─────── */}
-          {searchesRecords && searchQuery.length === 0 && recentItems.length === 0 && (
+          {searchesRecords && !hasQuery && recentItems.length === 0 && (
             <p className="p-8 text-center text-muted-foreground text-[11px]">
               {SEARCH_FILTERS[filter].hint}
             </p>

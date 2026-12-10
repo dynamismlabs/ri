@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Dialog } from '@/components/system/dialog';
 import { SettingsPanel } from './settings-panel';
 import { SettingsNav } from './settings-nav';
@@ -9,14 +9,18 @@ import {
   openSettings,
   closeSettings,
   setSettingsSection,
+  consumeAutoLand,
 } from './settings-store';
-import { getSection, type SectionId, sectionFromParam } from './settings-sections';
+import { getSection, DEFAULT_SECTION, type SectionId, sectionFromParam } from './settings-sections';
+import { useSetupChecklist, type SetupChecklist } from './use-setup-checklist';
 
+import { GetStartedSection } from './sections/get-started-section';
 import { ProfileSection } from './sections/profile-section';
 import { GeneralSection } from './sections/general-section';
 import { HeartbeatSection } from './sections/heartbeat-section';
 import { ModelsSection } from './sections/models-section';
 import { VoiceSection } from './sections/voice-section';
+import { SearchSection } from './sections/search-section';
 import { BrowserSection } from './sections/browser-section';
 import { PluginsSection } from './sections/plugins-section';
 import { NotificationsSection } from './sections/notifications-section';
@@ -26,13 +30,16 @@ import { ConversationsSection } from './sections/conversations-section';
 import { TeamsSection } from './sections/teams-section';
 import { RemotePreviewSection } from './sections/remote-preview-section';
 import { UpdatesSection } from './sections/updates-section';
+import { BackupsSection } from './sections/backups-section';
 import { ThisComputerSection } from './sections/this-computer-section';
 import { ImportsSection } from './sections/imports-section';
 
-function SectionBody({ id }: { id: SectionId }) {
+function SectionBody({ id, checklist }: { id: SectionId; checklist: SetupChecklist }) {
   // Only the active pane mounts — the Notifications pane in particular fires a
   // batch of fetches on mount, so we never pay for panes the user isn't viewing.
   switch (id) {
+    case 'get-started':
+      return <GetStartedSection checklist={checklist} />;
     case 'profile':
       return <ProfileSection />;
     case 'general':
@@ -43,6 +50,8 @@ function SectionBody({ id }: { id: SectionId }) {
       return <ModelsSection />;
     case 'voice':
       return <VoiceSection />;
+    case 'search':
+      return <SearchSection />;
     case 'browser':
       return <BrowserSection />;
     case 'plugins':
@@ -51,6 +60,8 @@ function SectionBody({ id }: { id: SectionId }) {
       return <NotificationsSection />;
     case 'imports':
       return <ImportsSection />;
+    case 'backups':
+      return <BackupsSection />;
     case 'updates':
       return <UpdatesSection />;
     case 'this-computer':
@@ -76,9 +87,35 @@ function SectionBody({ id }: { id: SectionId }) {
  * and a single scrollable content pane (the Claude/OpenAI pattern).
  */
 export function SettingsModal() {
-  const { open, section, anchor } = useSettingsStore();
+  const { open, section, autoLand, anchor } = useSettingsStore();
   const def = getSection(section);
   useEffect(() => window.riDesktop?.onOpenSettings?.(() => openSettings('this-computer')), []);
+
+  // Single source for setup state: drives the Get-started tab + count. Only
+  // fetches while open.
+  const checklist = useSetupChecklist(open);
+
+  // The Get-started tab's visibility is decided ONCE per open (after data loads)
+  // and stays sticky until close — so skipping the last item doesn't yank the
+  // tab out from under you mid-session. `null` = not yet decided this session.
+  const [showGetStarted, setShowGetStarted] = useState<boolean | null>(null);
+  if (!open && showGetStarted !== null) setShowGetStarted(null);
+  if (open && showGetStarted === null && checklist.ready) setShowGetStarted(checklist.showGetStarted);
+  useEffect(() => {
+    if (!open || showGetStarted === null || !checklist.ready) return;
+    const shouldShow = showGetStarted;
+    // Generic open (gear/palette/mobile) → land on Get started while incomplete;
+    // an explicit-section open (CTA/deep link) keeps its target.
+    if (autoLand) {
+      if (shouldShow) setSettingsSection('get-started');
+      else consumeAutoLand();
+    }
+    // Reopened onto a now-hidden Get-started (everything got done/skipped last
+    // session) → move off it. Only at decide-time, so it's never mid-session.
+    if (!shouldShow && section === 'get-started') {
+      setSettingsSection(DEFAULT_SECTION);
+    }
+  }, [open, showGetStarted, checklist.ready, checklist.showGetStarted, autoLand, section]);
 
   // Open from a `?settings=<id>` deep link on first mount.
   useEffect(() => {
@@ -108,9 +145,13 @@ export function SettingsModal() {
         title={def.title}
         description={def.description}
         bodyClassName={section === 'plugins' ? 'pt-0' : undefined}
-        navigation={<SettingsNav active={section} onSelect={setSettingsSection} />}
+        navigation={<SettingsNav
+          active={section}
+          onSelect={setSettingsSection}
+          getStarted={showGetStarted ? { done: checklist.doneCount, total: checklist.total } : null}
+        />}
       >
-        <SectionBody id={section} />
+        <SectionBody id={section} checklist={checklist} />
       </SettingsPanel>
     </Dialog>
   );

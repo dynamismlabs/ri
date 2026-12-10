@@ -183,6 +183,25 @@ export async function register() {
     console.warn('[disk-warning] init failed', err);
   }
 
+  // Search by meaning (docs/search.md): downloads the local model on the first
+  // start, then keeps every record's vector current in the background.
+  try {
+    const { startSearchIndex } = await import('@/lib/embeddings/indexer');
+    startSearchIndex();
+  } catch (err) {
+    console.warn('[search] index init failed', err);
+  }
+
+  // Nightly backups (docs/backups.md). The timer only looks and starts
+  // `ri backup run` as its own process, so a backup never runs on the
+  // server's thread.
+  try {
+    const { startBackupTimer } = await import('@/lib/backups/schedule');
+    startBackupTimer((work) => perfScope('timer:backups', work));
+  } catch (err) {
+    console.warn('[backups] init failed', err);
+  }
+
   // Shared work from connected teams (docs/homes-spec.md §9.3, P7.2): the
   // tasks assigned to this person, and the ones they added, read now and
   // every two minutes. A viewer coming back to the window asks again.

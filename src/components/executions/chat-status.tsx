@@ -126,10 +126,10 @@ export function ChatStatusText({ status, className }: { status: ChatStatusDescri
     <Tip label={status.title}>
       <span
         aria-label={`Status: ${status.label}${status.detail ? `, ${status.detail}` : ''}`}
-        className={cn('inline-flex min-w-0 cursor-default items-center gap-1.5 whitespace-nowrap text-[12px]', CHAT_STATUS_TEXT[status.tone], className)}
+        className={cn('inline-flex min-w-0 cursor-default items-center gap-1.5 overflow-hidden whitespace-nowrap text-[12px]', CHAT_STATUS_TEXT[status.tone], className)}
       >
         <span aria-hidden className={cn('h-1.5 w-1.5 flex-shrink-0 rounded-full', CHAT_STATUS_DOT[status.tone], status.pulse && 'animate-pulse')} />
-        <span>{status.label}</span>
+        <span className="truncate">{status.label}</span>
         {status.detail && <span className="truncate text-muted-foreground/80">· {status.detail}</span>}
       </span>
     </Tip>

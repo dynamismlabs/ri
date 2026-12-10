@@ -8,7 +8,7 @@ import type { CreateTaskInput } from '@/db/types';
 
 vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/embeddings/embed')>(),
-  upsertEmbedding: vi.fn(async () => {}),
+  scheduleEmbedding: vi.fn(),
 }));
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -71,8 +71,8 @@ describe('selected-only Area task ordering', () => {
     const taskIds = [consider.id, todo.id, inProgress.id];
     const selectedIds = new Set(taskIds);
     const ledgerBefore = db.select().from(schema.taskStatusChanges).all();
-    const { upsertEmbedding } = await import('@/lib/embeddings/embed');
-    vi.mocked(upsertEmbedding).mockClear();
+    const { scheduleEmbedding } = await import('@/lib/embeddings/embed');
+    vi.mocked(scheduleEmbedding).mockClear();
 
     expect(await q.reorderTasksToTop({ areaId: area.id, taskIds })).toEqual({
       areaId: area.id, position: 'top', taskIds, changedTaskIds: taskIds,
@@ -88,7 +88,7 @@ describe('selected-only Area task ordering', () => {
       expect(q.listEntityVersions('task', original.id)).toHaveLength(0);
     }
     expect(db.select().from(schema.taskStatusChanges).all()).toEqual(ledgerBefore);
-    expect(upsertEmbedding).not.toHaveBeenCalled();
+    expect(scheduleEmbedding).not.toHaveBeenCalled();
   });
 
   it('preserves duplicate and null unselected keys, including archived siblings', async () => {

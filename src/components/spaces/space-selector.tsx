@@ -14,14 +14,16 @@ import { teamDisplayName } from '@/lib/home/team-display-name';
 import { myRiContextKey, teamConnectionsKey, teamIdentityKey } from '@/lib/spaces/client-cache';
 import { spaceColor } from '@/lib/home/home-color';
 import { SpaceGlyph, SpaceMark, spaceMarkLook } from './space-mark';
+import { SpaceComputers, useSpaceComputers } from './space-computers';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { restoredHomeNavigation } from '@/lib/home/navigation';
 import { useCoordinatorIdentity } from '@/hooks/use-user-state';
 
 /**
  * The compact space selector (docs/homes-spec.md §3.2, P7.1): My Ri and the
- * teams this Ri is connected to, plus Join a team and Create a team. It shows
- * only once a team is connected. Choosing a space opens it as its own page,
+ * teams this Ri is connected to, My Ri's computers with a dot for whether each
+ * is online, plus Join a team and Create a team. It shows once a team is
+ * connected or My Ri has a second computer. Choosing a space opens it as its own page,
  * back where it was last left on this screen, and changes nothing else:
  * running work keeps its owner and terminal, and other screens keep their
  * place.
@@ -104,7 +106,8 @@ export function SpaceSelector({ variant, onOpenSettings, onOpenAccount }: { vari
     retry: false,
   });
   const teams = standalone ? [] : (connected.data ?? []).filter((t) => t.status === 'active');
-  if (!standalone && !here && teams.length === 0) return null;
+  const computers = useSpaceComputers(!standalone && !here);
+  if (!standalone && !here && teams.length === 0 && computers.length === 0) return null;
   const currentName = standalone?.name ?? (here ? teamDisplayName(here, connected.data) : null);
   const label = currentName ?? 'My Ri';
   // The open team's own color is read live. Others are as My Ri last read them.
@@ -166,6 +169,7 @@ export function SpaceSelector({ variant, onOpenSettings, onOpenAccount }: { vari
             {here === team.id && <Check size={14} />}
           </MenuAction>
         ))}
+        <SpaceComputers computers={computers} />
         {onOpenAccount && <><DropdownMenuSeparator /><MenuAction kind="menu" onSelect={onOpenAccount} className="gap-2"><User size={14} className="text-muted-foreground" />Your account</MenuAction>
           {standalone && <MenuAction kind="menu" onSelect={onOpenAccount} className="gap-2"><House size={14} className="text-muted-foreground" />Connect to My Ri</MenuAction>}</>}
         <DropdownMenuSeparator />

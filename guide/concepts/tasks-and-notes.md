@@ -57,6 +57,8 @@ Search (⌘K or Ctrl+K) finds any task, note, decision or capture from a few of 
 
 What you named a thing is how you look for it, so titles count most. A task or note titled exactly what you typed comes first, then titles that start with it, then titles that hold every word. Records with the words only in their body come after. Open work comes before done or archived work that matches as well. Words can be partial or in any order, so "blocker launch" finds "Launch blockers".
 
+Each result shows its day. To look only at recent things, open **Any time** beside the filters and pick **Past week**, **Past month** or **Past year**. You see what was made or edited in that time, best match first. Opening a task or note doesn't count as editing it. Pick a time without typing anything to see what's new. Typing `week:`, `month:` or `year:` works too, and Backspace at the start of the box takes it off.
+
 In a team, search has **Chats** in place of **Stream**.
 
 ## Other ways to see your work

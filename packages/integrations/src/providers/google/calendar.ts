@@ -167,7 +167,7 @@ export const googleCalendar = defineToolkit({
         timeMax: z.string().optional(),
         maxResults: z.number().int().positive().max(2500).default(25),
         query: z.string().optional().describe('Free-text search over events'),
-        pageToken: z.string().max(2000).optional().describe('Continue from a previous nextPageToken'),
+        pageToken: z.string().optional().describe('Continue from a previous nextPageToken'),
       }),
       request: (i) => ({
         method: 'GET',
@@ -196,12 +196,15 @@ export const googleCalendar = defineToolkit({
       scopes: [GOOGLE_SCOPES.calendarEventsReadonly],
       input: z
         .object({
-          calendarId: z.string().min(1).max(1024).default('primary'),
-          syncToken: z.string().max(4000).optional(),
-          pageToken: z.string().max(4000).optional(),
-          timeMin: z.string().max(64).optional(),
-          timeMax: z.string().max(64).optional(),
-          maxResults: z.number().int().min(1).max(250).default(100),
+          // Calendar ids and Google's page and sync tokens are opaque, with no length promised, so
+          // only their shape is checked here.
+          calendarId: z.string().min(1).default('primary'),
+          syncToken: z.string().optional(),
+          pageToken: z.string().optional(),
+          timeMin: z.string().optional(),
+          timeMax: z.string().optional(),
+          // 2500 is Calendar's own maximum page size.
+          maxResults: z.number().int().min(1).max(2500).default(100),
         })
         // Google rejects a time window beside a sync token. The token already
         // carries the window of the full sync that produced it, so it wins.
@@ -222,10 +225,11 @@ export const googleCalendar = defineToolkit({
       output: (raw) => {
         const r = z
           .object({
+            // A page holds at most Calendar's maximum of 2500 events.
             items: z.array(z.record(z.string(), z.unknown())).max(2500).optional(),
-            nextPageToken: z.string().max(4000).optional(),
-            nextSyncToken: z.string().max(4000).optional(),
-            timeZone: z.string().max(100).optional(),
+            nextPageToken: z.string().optional(),
+            nextSyncToken: z.string().optional(),
+            timeZone: z.string().optional(),
           })
           .passthrough()
           .parse(raw);

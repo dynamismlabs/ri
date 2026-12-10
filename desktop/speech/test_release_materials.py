@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+import urllib.error
 import urllib.request
 
 import native_inventory as native
@@ -136,6 +137,41 @@ class MaterialTests(unittest.TestCase):
             def open(self, *args, **kwargs): return Response(data)
         materials.fetch_archive(self.item, self.cache, GoodOpener())
         self.assertEqual(target.read_bytes(), data)
+
+    def test_download_tries_mirrors_only_when_a_host_is_unreachable(self):
+        target = self.cache / self.item['file']; data = target.read_bytes(); target.unlink()
+        item = {**self.item, 'mirrors': ['https://mirror.example/ffmpeg.tar.gz']}
+        class Response(io.BytesIO): status = 200
+        class Opener:
+            def __init__(self, answers): self.answers = answers; self.asked = []
+            def open(self, request, **kwargs):
+                self.asked.append(request.full_url)
+                answer = self.answers[request.full_url]
+                if isinstance(answer, Exception): raise answer
+                return Response(answer)
+        refused = urllib.error.URLError(ConnectionRefusedError(61, 'Connection refused'))
+        # The upstream host is down: the mirror's identical bytes are used.
+        opener = Opener({self.item['url']: refused, item['mirrors'][0]: data})
+        materials.fetch_archive(item, self.cache, opener)
+        self.assertEqual(opener.asked, [self.item['url'], item['mirrors'][0]])
+        self.assertEqual(target.read_bytes(), data)
+        target.unlink()
+        # Wrong bytes from the upstream address stop the fetch. No mirror is asked.
+        opener = Opener({self.item['url']: data + b'poison', item['mirrors'][0]: data})
+        with self.assertRaisesRegex(ValueError, 'exceeds pinned size'): materials.fetch_archive(item, self.cache, opener)
+        self.assertEqual(opener.asked, [self.item['url']])
+        # A mirror is held to the pinned hash like the upstream address.
+        opener = Opener({self.item['url']: refused, item['mirrors'][0]: b'x' * len(data)})
+        with self.assertRaisesRegex(ValueError, 'altered source'): materials.fetch_archive(item, self.cache, opener)
+        # Every address down: the last error is the one reported.
+        opener = Opener({self.item['url']: refused, item['mirrors'][0]: refused})
+        with self.assertRaises(urllib.error.URLError): materials.fetch_archive(item, self.cache, opener)
+        self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_catalog_mirrors_must_be_credential_free_https(self):
+        for mirrors in [['http://mirror.example/ffmpeg.tar.gz'], ['https://user:secret@mirror.example/ffmpeg.tar.gz'], 'https://mirror.example/ffmpeg.tar.gz']:
+            self.catalog.write_text(json.dumps({'format': 1, 'artifacts': [{**self.item, 'mirrors': mirrors}]}))
+            with self.assertRaises(ValueError): materials.catalog(self.catalog)
 
     def test_download_refuses_symlink_cache_entries(self):
         target = self.cache / self.item['file']; target.unlink()

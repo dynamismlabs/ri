@@ -31,7 +31,7 @@ import { normalizeNoteRow } from '@/lib/notes/kind';
 import { eq, ne, and, or, desc, asc, sql, gt, lt, inArray, notInArray, isNull, isNotNull, notExists, gte, lte, getTableColumns, type SQL } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import slugify from '@sindresorhus/slugify';
-import { upsertEmbedding, buildEmbeddingText, deleteEmbedding } from '@/lib/embeddings/embed';
+import { scheduleEmbedding, deleteEmbedding } from '@/lib/embeddings/embed';
 import { toFtsMatchQuery, normalizeFtsRank } from '@/lib/embeddings/fts-query';
 import { searchTerms } from '@/lib/search/highlight';
 import { calendarDaysUntil, toDateOnly } from '@/lib/dates';
@@ -793,7 +793,7 @@ export function createTask(
     projectEntityLinksInline('task', created.id, [created.description, created.body]);
     return created;
   });
-  void upsertEmbedding('task', row.id, buildEmbeddingText('task', row));
+  scheduleEmbedding('task', row.id);
   void syncEntity('task', row.id);
   if (createdBy) recordCreatedVersion('task', row.id, taskSnapshot(normalizeTaskRow(row)), createdBy, now);
   return normalizeTaskRow(row);
@@ -961,7 +961,7 @@ export function updateTask(id: string, input: UpdateTaskInput, meta: EntityVersi
     return updated;
   });
   if (!row) return null;
-  void upsertEmbedding('task', row.id, buildEmbeddingText('task', row));
+  scheduleEmbedding('task', row.id);
   void syncEntity('task', row.id);
   captureEntityVersion('task', row.id, taskSnapshot(existing), taskSnapshot(normalizeTaskRow(row)), meta, existing.updatedAt);
   return normalizeTaskRow(row);
@@ -2365,7 +2365,7 @@ export function createNote(input: CreateNoteInput, identity?: {id: string}, crea
     projectEntityLinksInline('note', created.id, [created.body]);
     return created;
   });
-  void upsertEmbedding('note', row.id, buildEmbeddingText('note', row));
+  scheduleEmbedding('note', row.id);
   void syncEntity('note', row.id);
   if (createdBy) recordCreatedVersion('note', row.id, noteSnapshot(row), createdBy, now);
   return row;
@@ -2426,7 +2426,7 @@ export function updateNote(id: string, input: UpdateNoteInput, meta: EntityVersi
     return updated;
   });
   if (!row) return null;
-  void upsertEmbedding('note', row.id, buildEmbeddingText('note', row));
+  scheduleEmbedding('note', row.id);
   void syncEntity('note', row.id);
   captureEntityVersion('note', row.id, noteSnapshot(existing), noteSnapshot(row), meta, existing.updatedAt);
   return row;
@@ -2805,7 +2805,7 @@ function streamInsertValues(input: CreateStreamInput): typeof stream.$inferInser
 
 function finishCreatedStream(raw: typeof stream.$inferSelect): StreamRecord {
   const row = hydrateRow(raw);
-  void upsertEmbedding('stream', row.id, buildEmbeddingText('stream', row));
+  scheduleEmbedding('stream', row.id);
   void syncEntity('stream', row.id);
   return row;
 }
@@ -2904,7 +2904,7 @@ export function updateStream(id: string, input: UpdateStreamInput): StreamRecord
     .returning()
     .get());
 
-  void upsertEmbedding('stream', row.id, buildEmbeddingText('stream', row));
+  scheduleEmbedding('stream', row.id);
   void syncEntity('stream', row.id);
   return row;
 }
@@ -6042,7 +6042,7 @@ export function saveTaskProjection(input: {
     return updated;
   });
   teamContentChanged();
-  void upsertEmbedding('task', row.id, buildEmbeddingText('task', row));
+  scheduleEmbedding('task', row.id);
   void syncEntity('task', row.id);
   return normalizeTaskRow(row);
 }
@@ -6141,7 +6141,7 @@ export function saveNoteProjection(input: {
     return normalizeNoteRow(saved);
   });
   teamContentChanged();
-  void upsertEmbedding('note', row.id, buildEmbeddingText('note', row));
+  scheduleEmbedding('note', row.id);
   void syncEntity('note', row.id);
   return row;
 }
@@ -6224,7 +6224,7 @@ export function releaseTeamContent(teamId: string): void {
       return updated;
     });
     if (!row) continue;
-    void upsertEmbedding('task', row.id, buildEmbeddingText('task', row));
+    scheduleEmbedding('task', row.id);
     void syncEntity('task', row.id);
   }
   const noteIds = db.select({ id: notes.id }).from(notes).where(eq(notes.sourceTeamId, teamId)).all();
@@ -6243,7 +6243,7 @@ export function releaseTeamContent(teamId: string): void {
         .run();
       return updated;
     });
-    void upsertEmbedding('note', row.id, buildEmbeddingText('note', row));
+    scheduleEmbedding('note', row.id);
     void syncEntity('note', row.id);
   }
 }
@@ -9265,14 +9265,16 @@ export function resetOrphanedSetupScripts(): number {
  * call repopulates them. Used by the "Continue" flow when reopening an archived
  * execution whose worktree was torn down — the row's `worktreePath` still
  * points at the deleted directory after archive, so we null it (along with
- * `branchName` / `baseSha`) and bump `setupStartedAt` so the UI's
+ * `branchName` / `baseSha`, when it starts over) and bump `setupStartedAt` so the UI's
  * "setting up..." anchor reads as starting now, not at the original create.
+ *
+ * `keepBranch` leaves the branch on the row for a chat that reopens on it, so
+ * a reopen that fails, or a server that stops partway, still knows whose it is.
  */
-export function resetExecutionForReprovision(executionId: string): ExecutionRecord | null {
+export function resetExecutionForReprovision(executionId: string, { keepBranch = false } = {}): ExecutionRecord | null {
   return updateExecution(executionId, {
     worktreePath: null,
-    branchName: null,
-    baseSha: null,
+    ...(keepBranch ? {} : { branchName: null, baseSha: null }),
     setupStartedAt: new Date().toISOString(),
     setupError: null,
   });
@@ -10777,6 +10779,8 @@ export function searchChatSessions(opts: {
   /** The agent surface can include personal main and content conversations. */
   types?: ChatSessionRecord['type'][];
   userId?: string;
+  /** Only chats last active from this instant on. */
+  since?: string;
 }): ChatSearchResult[] {
   const match = toFtsMatchQuery(opts.query);
   const terms = searchTerms(opts.query);
@@ -10803,6 +10807,10 @@ export function searchChatSessions(opts: {
   if (opts.status) {
     conds.push('cs.status = :status');
     filterParams.status = opts.status;
+  }
+  if (opts.since) {
+    conds.push('julianday(COALESCE(cs.last_activity_at, cs.started_at)) >= julianday(:since)');
+    filterParams.since = opts.since;
   }
   if (opts.workspaceId) {
     conds.push('cs.workspace_id = :workspaceId');

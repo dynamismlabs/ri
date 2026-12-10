@@ -1,11 +1,15 @@
-import { assertPersonalCapability, isTeamAuthority } from '@/lib/home/authority';
+/**
+ * Records' search vectors: the text each one is indexed by, and storing and
+ * removing its vector. Saves never wait on a model. The query layer tells the
+ * search index which record changed (`scheduleEmbedding`), and the index makes
+ * the vector in the background (src/lib/embeddings/indexer.ts, docs/search.md).
+ */
 import { createHash } from 'crypto';
-import { embed } from 'ai';
-import { openai } from '@ai-sdk/openai';
 import { getRawDb } from '@/lib/db';
+import { processState } from '@/lib/process-state';
 import type { TaskRecord, NoteRecord, StreamRecord } from '@/db/types';
 
-type EntityType = 'task' | 'note' | 'stream';
+export type EntityType = 'task' | 'note' | 'stream';
 type EmbeddingTask = Pick<TaskRecord, 'title' | 'description' | 'outcome' | 'body' | 'userContext'>;
 type EmbeddingNote = Pick<NoteRecord, 'title' | 'body'>;
 type EmbeddingStream = Pick<StreamRecord, 'rawText'>;
@@ -49,61 +53,25 @@ export function buildEmbeddingText(
   }
 }
 
-// ~4 chars per token, stay well under 8192 token limit
-const MAX_CHARS = 28_000;
+type Nudge = (entityType: EntityType, entityId: string) => void;
+const nudges = () => processState<{ nudge?: Nudge }>('search-index.nudge', () => ({}));
 
-function truncate(text: string): string {
-  return text.length <= MAX_CHARS ? text : text.slice(0, MAX_CHARS);
+/**
+ * A record's indexed text may have changed: the search index re-checks it
+ * soon. Only the Home's server runs the index. Elsewhere (the CLI) this does
+ * nothing, and the server's next sweep finds the change by `updated_at`.
+ */
+export function scheduleEmbedding(entityType: EntityType, entityId: string): void {
+  nudges().nudge?.(entityType, entityId);
 }
 
-export async function generateEmbedding(text: string): Promise<number[]> {
-  assertPersonalCapability('Embeddings');
-  const result = await embed({
-    model: openai.embedding('text-embedding-3-small'),
-    value: truncate(text),
-  });
-  return result.embedding;
+/** The search index, when it starts in this process, takes the changes. */
+export function registerEmbeddingNudge(nudge: Nudge | undefined): void {
+  nudges().nudge = nudge;
 }
 
-export async function upsertEmbedding(
-  entityType: EntityType,
-  entityId: string,
-  textContent: string,
-): Promise<void> {
-  // Silently skip when the user hasn't configured OpenAI. Embeddings are a
-  // nice-to-have (they power hybrid search, not core CRUD), and we don't
-  // want save paths to fail or log noisy rejections just because the key
-  // isn't set. Hybrid search already handles the missing-embedding case by
-  // falling back to FTS.
-  if (textContent.trim() && !process.env.OPENAI_API_KEY) return;
-  // A team space runs no AI, an ambient key included: its search is keyword
-  // search (docs/homes-spec.md §9.2).
-  if (isTeamAuthority()) return;
-
-  try {
-    const db = getRawDb();
-    if (!textContent.trim()) {
-      db.transaction(() => {
-        if (currentText(db, entityType, entityId) === textContent) deleteEmbedding(entityType, entityId);
-      }).immediate();
-      return;
-    }
-    const hash = computeContentHash(textContent);
-    const existing = db
-      .prepare('SELECT content_hash FROM embeddings WHERE entity_type = ? AND entity_id = ?')
-      .get(entityType, entityId) as { content_hash: string } | undefined;
-    if (existing?.content_hash === hash) return;
-
-    const vector = await generateEmbedding(textContent);
-    persistEmbeddingIfCurrent(db, entityType, entityId, textContent, vector);
-  } catch (error) {
-    // Query-layer saves intentionally do not await this optional projection.
-    // Provider or storage failures must not become unhandled rejections.
-    console.error(`[embeddings] Could not update ${entityType} ${entityId}`, error);
-  }
-}
-
-function currentText(db: ReturnType<typeof getRawDb>, entityType: EntityType, entityId: string): string | undefined {
+/** The record's indexed text as it is now, or undefined when the record is gone. */
+export function currentText(db: ReturnType<typeof getRawDb>, entityType: EntityType, entityId: string): string | undefined {
   switch (entityType) {
     case 'task': {
       const row = db.prepare('SELECT title, description, outcome, body, user_context AS userContext FROM tasks WHERE id = ?')
@@ -126,8 +94,9 @@ function currentText(db: ReturnType<typeof getRawDb>, entityType: EntityType, en
  * together. The unique-key upsert also handles concurrent first writes. */
 export function persistEmbeddingIfCurrent(
   db: ReturnType<typeof getRawDb>, entityType: EntityType, entityId: string,
-  textContent: string, vector: number[],
-): void {
+  textContent: string, vector: ArrayLike<number>,
+): boolean {
+  let stored = false;
   db.transaction(() => {
     if (currentText(db, entityType, entityId) !== textContent) return;
     const row = db.prepare(`
@@ -140,15 +109,22 @@ export function persistEmbeddingIfCurrent(
     `).get(entityType, entityId, computeContentHash(textContent), textContent) as { id: number };
     // vec0 does not support UPDATE. The transaction keeps replacement atomic.
     db.prepare('DELETE FROM embeddings_vec WHERE rowid = ?').run(BigInt(row.id));
-    db.prepare('INSERT INTO embeddings_vec (rowid, embedding) VALUES (?, ?)').run(BigInt(row.id), new Float32Array(vector));
+    db.prepare('INSERT INTO embeddings_vec (rowid, embedding) VALUES (?, ?)').run(BigInt(row.id), Float32Array.from(vector));
+    stored = true;
   }).immediate();
+  return stored;
+}
+
+/** The stored vector still matches the record's text: it isn't stale even though the record was saved since. */
+export function confirmEmbedding(db: ReturnType<typeof getRawDb>, entityType: EntityType, entityId: string): void {
+  db.prepare("UPDATE embeddings SET created_at = datetime('now') WHERE entity_type = ? AND entity_id = ?").run(entityType, entityId);
 }
 
 export function deleteEmbedding(
-  entityType: 'task' | 'note' | 'stream',
+  entityType: EntityType,
   entityId: string,
+  db: ReturnType<typeof getRawDb> = getRawDb(),
 ): void {
-  const db = getRawDb();
   db.transaction(() => {
     const existing = db
       .prepare('SELECT id FROM embeddings WHERE entity_type = ? AND entity_id = ?')

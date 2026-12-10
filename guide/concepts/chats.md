@@ -26,7 +26,9 @@ A worktree is a full copy of the project, and installing and building in it adds
 
 Chats that already have a worktree keep it where it is. Your other devices keep their chats' worktrees in Ri's own folder on that device.
 
-If the worktrees folder is on a drive that isn't connected, new chats won't start, and they say why. Connect the drive or choose another folder. If the folder was removed, press **Save** in Settings and Ri makes it again.
+If the worktrees folder is on a drive that isn't connected, new chats won't start, and they say why. Connect the drive or choose another folder. Chats already on that drive can't take messages until it's back, then carry on where they were. The same goes for an agent's own Worktree root. If the folder was removed, press **Save** in Settings and Ri makes it again.
+
+An archived chat reopens on its own branch. If its drive isn't connected and you've chosen another folder since, it opens there. A chat you archived while its drive was away waits for that drive, because its work is still on it.
 
 ## Work in parallel
 
@@ -59,6 +61,15 @@ Next to the conversation, a panel shows what the chat is working with:
 
 **Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
 
+## On your phone
+
+Phones have less room, so a chat keeps the conversation in focus with one top bar, one row of status pills and a compact message box:
+
+- **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
+- **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, Notes & tasks, Scratchpad and saved **Results** in a sheet.
+- **One row for status.** Git changes, **Up next**, active collaboration with other chats, PR suggestions and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Work still going shows at the end of the chat instead. Questions, permission prompts and send approvals still open right above the box so you never miss one.
+- **More room while typing.** While the keyboard is up, the status pills and the bottom bar step aside, so you can still read the conversation you're answering. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
+
 ## Knowing where it stands
 
 While a chat works, it writes you short notes as it goes: what it found and what it will do next. The notes stay in the conversation after the turn ends, and the steps between them fold into one line you can open. Click a file the chat read to look at it, beside the chat or large. Click a file it changed to see the change in **Files**.
@@ -88,20 +99,22 @@ A handoff stays the last thing in the chat, so a finished command never sits bet
 
 ## When a chat finishes work
 
-A chat that finishes something you'll check, use or decide on hands it off to you. That way checking it takes a minute, and you don't have to read back through the chat. The handoff sits under the chat's last message:
+A chat that finishes something you'll check, use or decide on hands it off to you. The chat's last message tells you everything that matters: what it did or found, what that means, and what it needs from you. The handoff under it adds ways to open the work, check it and act on it in a minute, without reading back through the chat. If that last message only points at the handoff, the handoff shows its own summary too:
 
-- **Try it.** Links to the work itself: the app running on your computer, a Beamd address that opens on any device, or the staging or live site. Point at a link that opens only on the computer running the app, and it says so.
-- **Screenshots** of anything you'd see, and any files the chat made.
-- **How to check.** Two to four steps, each with what you should see. If a step doesn't match, click **Didn't work** to start a reply that names it.
-- **Checked.** What the agent verified itself, and what it couldn't, so you know where to look.
-- **The next step.** One button for what the agent does once you say go, like **Merge PR #81**. It sends that reply for you, and goes away once you write something else.
-- **Details.** The technical record, like the branch, commits and test results, folded away.
+- **Open it.** Buttons for the work itself. **Open locally** shows on the computer running it, and a link that opens on any device shows everywhere. The pull request shows its live checks, and a published package or document has its own button.
+- **Screenshots** you can open and page through with the arrow keys, and any files the chat made.
+- **Calls the agent made.** The choices it made without asking, each with what it means for you. Press **Change this** to start a reply about one.
+- **Check it yourself.** Only the checks the agent can't make for you, like how something feels or a device it can't reach. Each says what you should see. If it doesn't match, press **Didn't work** to start a reply.
+- **Show details.** What the agent checked, what it couldn't test, and the technical record, like the branch, commits and test results.
+- **What happens next.** One button for what the agent does once you say go, like **Merge PR #81**. When the agent needs you to choose, it asks under **Your decision**, with each option as a button and the one it recommends marked. Pressing one sends that reply for you. To say something else, write in the message box.
 
-Findings and research come the same way: the verdict first, then how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
+Findings and research come the same way: the verdict first, then the calls behind it and how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
 
-If a chat finishes work without a handoff, ask it for one in the chat. A handoff's menu opens it on a page of its own, and **Review with AI** has another agent check the work. A handoff never merges, ships or completes anything by itself.
+**Have another agent review the code** asks a separate agent, one that didn't do the work, to read it against your request and report what it finds. It only looks. It never changes, merges or ships anything. For work that isn't code, the button says **Have another agent check this**. To have every handoff from an agent reviewed this way, turn on **Review before handoff** in that agent's settings. It's off by default, since each review takes time and uses your plan.
 
-Handoffs and AI review are on by default. Turn them off in **Settings**, under **General**.
+If a chat finishes work without a handoff, ask it for one in the chat. **Open this handoff on its own page** is under **Show details**. A handoff never merges, ships or completes anything by itself.
+
+Handoffs and reviews by another agent are on by default. Turn them off in **Settings**, under **General**.
 
 ## Questions and permissions
 
@@ -143,7 +156,7 @@ Each time it goes, the message arrives marked with the schedule that sent it. Fo
 
 ### Up next
 
-Everything a chat is going to receive shows above the message box, in the order it goes. That's queued messages, messages you sent later, the Continue after a usage limit, and schedules that send into this chat, including the ones your agents set up to check back. The next two show, and the rest fold into one line that says how many more there are and when the next one goes.
+Everything a chat is going to receive shows above the message box, in the order it goes. That's queued messages, messages you sent later, the Continue after a usage limit, and schedules that send into this chat, including the ones your agents set up to check back. The next two show, and the rest fold into one line that says how many more there are and when the next one goes. On a phone, **Up next** collapses into a single pill above the message box and opens the full list in a sheet.
 
 On a repeat's row you can change how often it goes, pause it, open it in Schedules or delete it. A paused repeat leaves Up next, since it won't send anything. Resume it in Schedules.
 

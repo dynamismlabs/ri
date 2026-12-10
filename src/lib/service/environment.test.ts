@@ -11,8 +11,16 @@ it('seals keys, returns only configuration status, and loads them into the servi
   expect(fs.readFileSync(path.join(root, '.config/service-environment.json'), 'utf8')).not.toContain('secret-not-in-config-json');
   expect(JSON.stringify(environmentStatus())).not.toContain('secret-not-in-config-json');
   expect(serviceEnvironment('/runtime/node/bin/node').GROQ_API_KEY).toBe('secret-not-in-config-json');
-  saveEnvironment({ OPENAI_API_KEY: 'embedding-secret' });
-  expect(environmentStatus().secrets).toEqual({ GROQ_API_KEY: true, OPENAI_API_KEY: true });
+  saveEnvironment({ POCKET_WEBHOOK_SECRET: 'pocket-secret' });
+  expect(fs.readFileSync(path.join(root, '.config/service-environment.json'), 'utf8')).not.toContain('pocket-secret');
+  expect(environmentStatus().secrets).toEqual({ GROQ_API_KEY: true, OPENAI_API_KEY: false, POCKET_WEBHOOK_SECRET: true, PEBBLE_WEBHOOK_SECRET: false });
+  expect(serviceEnvironment('/runtime/node/bin/node').POCKET_WEBHOOK_SECRET).toBe('pocket-secret');
+});
+it('still loads a saved OpenAI key from before search ran its own model, and clears it', () => {
+  saveEnvironment({ OPENAI_API_KEY: 'old-embedding-key' });
+  expect(environmentStatus().secrets.OPENAI_API_KEY).toBe(true);
+  saveEnvironment({ OPENAI_API_KEY: null });
+  expect(environmentStatus().secrets.OPENAI_API_KEY).toBe(false);
 });
 it('keeps the bundled Node before discovered tool directories', () => {
   fs.mkdirSync(path.join(root, '.nvm/versions/node/v22/bin'), { recursive: true });
@@ -28,10 +36,10 @@ it('rejects unknown variables and refuses an unreadable encryption key', () => {
 });
 it('reports an explicitly cleared inherited key as disabled', () => {
   vi.stubEnv('GROQ_API_KEY', 'inherited-secret');
-  vi.stubEnv('OPENAI_API_KEY', 'inherited-embedding-key');
-  expect(environmentStatus().secrets).toEqual({ GROQ_API_KEY: true, OPENAI_API_KEY: true });
-  saveEnvironment({ GROQ_API_KEY: null, OPENAI_API_KEY: null });
-  expect(environmentStatus().secrets).toEqual({ GROQ_API_KEY: false, OPENAI_API_KEY: false });
+  vi.stubEnv('PEBBLE_WEBHOOK_SECRET', 'inherited-webhook-secret');
+  expect(environmentStatus().secrets).toMatchObject({ GROQ_API_KEY: true, PEBBLE_WEBHOOK_SECRET: true });
+  saveEnvironment({ GROQ_API_KEY: null, PEBBLE_WEBHOOK_SECRET: null });
+  expect(environmentStatus().secrets).toMatchObject({ GROQ_API_KEY: false, PEBBLE_WEBHOOK_SECRET: false });
   expect(serviceEnvironment('/runtime/node/bin/node')).not.toHaveProperty('GROQ_API_KEY');
 });
 it('removes explicitly disabled credentials from the current CLI environment', () => {

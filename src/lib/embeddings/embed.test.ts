@@ -2,33 +2,26 @@ import { getRawDb } from '@/lib/db';
 import * as q from '@/lib/db/queries';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { buildEmbeddingText, computeContentHash, persistEmbeddingIfCurrent, upsertEmbedding } from './embed';
-
-const mocks = vi.hoisted(() => ({ embed: vi.fn() }));
-vi.mock('ai', () => ({ embed: mocks.embed }));
+import { buildEmbeddingText, computeContentHash, persistEmbeddingIfCurrent, registerEmbeddingNudge, scheduleEmbedding } from './embed';
+import { DEFAULT_LOCAL_DIMENSIONS } from './local/model';
 
 let home: TestHome;
 beforeEach(async () => {
-  vi.stubEnv('OPENAI_API_KEY', '');
   vi.stubEnv('RI_MIRROR_DISABLED', '1');
-  mocks.embed.mockReset();
   home = await createTestHome({ prefix: 'ri-embedding-writes-' });
 });
 afterEach(async () => {
+  registerEmbeddingNudge(undefined);
   await home.cleanup();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
+/** A new Home's vector table is made at the local model's size. */
 function vector(dimension: number) {
-  const result = Array<number>(1536).fill(0);
+  const result = Array<number>(DEFAULT_LOCAL_DIMENSIONS).fill(0);
   result[dimension] = 1;
   return result;
-}
-function deferred() {
-  let resolve!: (value: { embedding: number[] }) => void;
-  const promise = new Promise<{ embedding: number[] }>(done => { resolve = done; });
-  return { promise, resolve };
 }
 function embedding(id: string) {
   return getRawDb().prepare('SELECT id, content_hash, text_content FROM embeddings WHERE entity_id = ?')
@@ -38,88 +31,43 @@ function storedVector(id: number) {
   const row = getRawDb().prepare('SELECT embedding FROM embeddings_vec WHERE rowid = ?').get(BigInt(id)) as { embedding: Buffer };
   return Array.from(new Float32Array(row.embedding.buffer, row.embedding.byteOffset, row.embedding.byteLength / 4));
 }
+const count = (table: string) => getRawDb().prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get();
 
-it('commits concurrent first writes without duplicate metadata or orphaned vectors', async () => {
+it('keeps one record and one vector when two writes for a new record race', () => {
   const task = q.createTask({ title: 'Concurrent', rawInput: 'Concurrent' });
   const text = buildEmbeddingText('task', task);
-  const first = deferred(), second = deferred();
-  mocks.embed.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-  vi.stubEnv('OPENAI_API_KEY', 'test');
-  const a = upsertEmbedding('task', task.id, text), b = upsertEmbedding('task', task.id, text);
-  second.resolve({ embedding: vector(1) });
-  await b;
+  expect(persistEmbeddingIfCurrent(getRawDb(), 'task', task.id, text, vector(0))).toBe(true);
   const rowid = embedding(task.id)!.id;
-  first.resolve({ embedding: vector(0) });
-  await a;
+  expect(persistEmbeddingIfCurrent(getRawDb(), 'task', task.id, text, vector(1))).toBe(true);
   expect(embedding(task.id)).toMatchObject({ id: rowid, content_hash: computeContentHash(text) });
-  expect(getRawDb().prepare('SELECT COUNT(*) FROM embeddings').pluck().get()).toBe(1);
-  expect(getRawDb().prepare('SELECT COUNT(*) FROM embeddings_vec').pluck().get()).toBe(1);
+  expect(storedVector(rowid)).toEqual(vector(1));
+  expect(count('embeddings')).toBe(1);
+  expect(count('embeddings_vec')).toBe(1);
 });
 
-it('cannot overwrite a newer edit when an older provider response finishes last', async () => {
+it('stores nothing for text the record no longer has, or a record that is gone', () => {
   const task = q.createTask({ title: 'Original', rawInput: 'Original' });
-  const older = deferred(), newer = deferred();
-  mocks.embed.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
-  vi.stubEnv('OPENAI_API_KEY', 'test');
-  const pending = upsertEmbedding('task', task.id, buildEmbeddingText('task', task));
-  vi.stubEnv('OPENAI_API_KEY', '');
-  const updated = q.updateTask(task.id, { title: 'Newest' }, { source: 'human' })!;
-  vi.stubEnv('OPENAI_API_KEY', 'test');
-  const latest = upsertEmbedding('task', task.id, buildEmbeddingText('task', updated));
-  newer.resolve({ embedding: vector(1) });
-  await latest;
-  older.resolve({ embedding: vector(0) });
-  await pending;
-  const row = embedding(task.id)!;
-  expect(row.text_content).toBe(buildEmbeddingText('task', updated));
-  expect(storedVector(row.id)).toEqual(vector(1));
-});
-
-it('does not resurrect an embedding after its entity was deleted', async () => {
-  const task = q.createTask({ title: 'Deleted', rawInput: 'Deleted' });
-  const generation = deferred();
-  mocks.embed.mockReturnValueOnce(generation.promise);
-  vi.stubEnv('OPENAI_API_KEY', 'test');
-  const pending = upsertEmbedding('task', task.id, buildEmbeddingText('task', task));
-  q.deleteTask(task.id);
-  generation.resolve({ embedding: vector(0) });
-  await pending;
+  const stale = buildEmbeddingText('task', task);
+  q.updateTask(task.id, { title: 'Newest' }, { source: 'human' });
+  expect(persistEmbeddingIfCurrent(getRawDb(), 'task', task.id, stale, vector(0))).toBe(false);
   expect(embedding(task.id)).toBeUndefined();
-  expect(getRawDb().prepare('SELECT COUNT(*) FROM embeddings_vec').pluck().get()).toBe(0);
+  const gone = q.createTask({ title: 'Deleted', rawInput: 'Deleted' });
+  const text = buildEmbeddingText('task', gone);
+  q.deleteTask(gone.id);
+  expect(persistEmbeddingIfCurrent(getRawDb(), 'task', gone.id, text, vector(0))).toBe(false);
+  expect(count('embeddings_vec')).toBe(0);
 });
 
 it('rolls back metadata and vector replacement together on a storage failure', () => {
   const task = q.createTask({ title: 'Before', rawInput: 'Before' });
   const db = getRawDb();
-  const text = buildEmbeddingText('task', task);
-  persistEmbeddingIfCurrent(db, 'task', task.id, text, vector(0));
+  persistEmbeddingIfCurrent(db, 'task', task.id, buildEmbeddingText('task', task), vector(0));
   const before = embedding(task.id)!;
   const updated = q.updateTask(task.id, { title: 'After' }, { source: 'human' })!;
+  // A vector of the wrong size: the vector table refuses it.
   expect(() => persistEmbeddingIfCurrent(db, 'task', task.id, buildEmbeddingText('task', updated), [1, 0])).toThrow();
   expect(embedding(task.id)).toEqual(before);
   expect(storedVector(before.id)).toEqual(vector(0));
-});
-
-it('reports optional provider failures without rejecting a successful entity save', async () => {
-  const task = q.createTask({ title: 'Saved', rawInput: 'Saved' });
-  mocks.embed.mockRejectedValue(new Error('Provider unavailable'));
-  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-  vi.stubEnv('OPENAI_API_KEY', 'test');
-  await expect(upsertEmbedding('task', task.id, buildEmbeddingText('task', task))).resolves.toBeUndefined();
-  expect(q.getTask(task.id)?.title).toBe('Saved');
-  expect(log).toHaveBeenCalledOnce();
-  expect(embedding(task.id)).toBeUndefined();
-});
-
-it('skips provider calls for missing credentials and unchanged content', async () => {
-  const task = q.createTask({ title: 'Same', rawInput: 'Same' });
-  const text = buildEmbeddingText('task', task);
-  await upsertEmbedding('task', task.id, text);
-  expect(mocks.embed).not.toHaveBeenCalled();
-  persistEmbeddingIfCurrent(getRawDb(), 'task', task.id, text, vector(0));
-  vi.stubEnv('OPENAI_API_KEY', 'test');
-  await upsertEmbedding('task', task.id, text);
-  expect(mocks.embed).not.toHaveBeenCalled();
 });
 
 it('uses the same current-content check for note and stream projections', () => {
@@ -133,11 +81,17 @@ it('uses the same current-content check for note and stream projections', () => 
   expect(storedVector(embedding(item.id)!.id)).toEqual(vector(1));
 });
 
-it('clears an empty document projection even without provider credentials', async () => {
-  const note = q.createNote({ body: 'Current body' });
-  persistEmbeddingIfCurrent(getRawDb(), 'note', note.id, buildEmbeddingText('note', note), vector(0));
-  q.updateNote(note.id, { body: '' }, { source: 'human' });
-  await upsertEmbedding('note', note.id, '');
-  expect(embedding(note.id)).toBeUndefined();
-  expect(getRawDb().prepare('SELECT COUNT(*) FROM embeddings_vec').pluck().get()).toBe(0);
+it('tells the search index about saves, and saves never wait on a model', () => {
+  // No index in this process (the CLI): a save just saves.
+  const before = q.createTask({ title: 'Quiet', rawInput: 'Quiet' });
+  expect(q.getTask(before.id)?.title).toBe('Quiet');
+  const nudge = vi.fn();
+  registerEmbeddingNudge(nudge);
+  const task = q.createTask({ title: 'Indexed', rawInput: 'Indexed' });
+  q.updateTask(task.id, { title: 'Indexed again' }, { source: 'human' });
+  const note = q.createNote({ title: 'Note', body: 'Body' });
+  const item = q.createStream({ rawText: 'Captured' });
+  expect(nudge.mock.calls).toEqual([['task', task.id], ['task', task.id], ['note', note.id], ['stream', item.id]]);
+  scheduleEmbedding('note', 'by-hand');
+  expect(nudge).toHaveBeenLastCalledWith('note', 'by-hand');
 });

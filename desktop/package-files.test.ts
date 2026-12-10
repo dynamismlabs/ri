@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { copyNextVectorExtension, appPartId, assertCompanionPackage, assertShellDependencies, pruneDependencySourceMaps, removeUnusedPackageCopy, removeWhatInstallersDrop, assertWindowPreloadsShipped, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } from './package-files.mjs';
+import { copyNextVectorExtension, appPartId, assertCompanionPackage, assertShellDependencies, pruneDependencySourceMaps, pruneForeignSearchEngines, removeUnusedPackageCopy, removeWhatInstallersDrop, assertWindowPreloadsShipped, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } from './package-files.mjs';
 import { guideRoot, loadGuide } from '@/lib/guide/guide';
 
 const dirs: string[] = [];
@@ -274,4 +274,31 @@ it('ships the user guide beside the server, where read_docs finds it in a releas
     expect(shipped?.map((page) => page.id)).toEqual(loadGuide(path.join(repo, 'guide'))?.map((page) => page.id));
     expect(shipped?.[0]?.id).toBe('index');
   } finally { vi.unstubAllEnvs(); }
+});
+
+it('keeps only this platform’s search engine, once, and the library name its binding loads', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-search-engines-')); dirs.push(root);
+  const server = path.join(root, 'server');
+  const engine = path.join(server, 'node_modules/onnxruntime-node');
+  fs.mkdirSync(engine, { recursive: true });
+  fs.writeFileSync(path.join(server, 'package.json'), '{"name":"server"}');
+  fs.writeFileSync(path.join(engine, 'package.json'), '{"name":"onnxruntime-node","main":"index.js"}');
+  const builds = {
+    'darwin/arm64': ['libonnxruntime.1.31.1.dylib', 'libonnxruntime.1.dylib', 'onnxruntime_binding.node'],
+    'linux/x64': ['libonnxruntime.so.1', 'onnxruntime_binding.node'],
+    'linux/arm64': ['libonnxruntime.so.1', 'onnxruntime_binding.node'],
+    'win32/x64': ['onnxruntime.dll', 'DirectML.dll', 'onnxruntime_binding.node'],
+  };
+  for (const [target, files] of Object.entries(builds)) {
+    fs.mkdirSync(path.join(engine, 'bin/napi-v6', target), { recursive: true });
+    for (const file of files) fs.writeFileSync(path.join(engine, 'bin/napi-v6', target, file), target);
+  }
+  // Three other platforms' folders, and the Mac's second copy of its library.
+  expect(pruneForeignSearchEngines(server, 'darwin', 'arm64')).toBe(4);
+  expect(fs.readdirSync(path.join(engine, 'bin/napi-v6'))).toEqual(['darwin']);
+  expect(fs.readdirSync(path.join(engine, 'bin/napi-v6/darwin/arm64')).sort()).toEqual(['libonnxruntime.1.dylib', 'onnxruntime_binding.node']);
+  // Nothing to keep on an Intel Mac, and nothing to do without the package.
+  expect(pruneForeignSearchEngines(server, 'darwin', 'x64')).toBe(1);
+  expect(fs.readdirSync(path.join(engine, 'bin/napi-v6'))).toEqual([]);
+  expect(pruneForeignSearchEngines(path.join(root, 'elsewhere'))).toBe(0);
 });

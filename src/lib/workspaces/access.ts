@@ -1,3 +1,4 @@
+import { WorktreesFolderError } from './worktrees-folder';
 import { HarnessSelectionError } from '@/lib/harness/model-discovery';
 import type { RequestKey } from '@/lib/auth/request-key';
 import { getHome, getExecution, listChatSessions, getTeamChat, placementOf, TeamError, isTeamError, isTeamChatError } from '@/lib/db/queries';
@@ -57,6 +58,8 @@ export function executionResourcePolicy(input: ExecutionAuthorityInput) {
   }
 }
 export function executionOperationFailure(error: unknown) {
+  // Its message is written for the person: which folder, and what to do.
+  if (error instanceof WorktreesFolderError) return reply({ error: 'unavailable', message: error.message }, { status: 409 });
   if (error instanceof HarnessSelectionError) return reply({ error: error.code, message: error.message }, { status: error.code === 'invalid_params' ? 400 : 409 });
   if (error instanceof LifecycleConflictError) return reply({ error: error.code, message: error.message }, { status: 409 });
   if (isTeamBoundaryError(error)) return reply({ error: error.code, message: error.message }, { status: 403 });

@@ -89,6 +89,26 @@ Changes data.
 ri agent attach_execution_to_task <execution_id> <task_id>
 ```
 
+## backup_now
+
+Start a backup of this Home now, in the background. Returns at once: read backup_status for how it went. Safe to repeat, since a backup already running is left to finish.
+
+Changes data.
+
+```sh
+ri agent backup_now
+```
+
+## backup_status
+
+How this Home's nightly backups are going: every place they go (folders and cloud storage) with each one's last result and the backups kept there, whether any place survives this computer dying, the last run and any error, and when the next one runs. Use it before answering whether backups work. The person adds and removes places in Settings, Backups.
+
+Reads only.
+
+```sh
+ri agent backup_status
+```
+
 ## begin_stream_sweep
 
 Open a triage sweep: returns your full instructions, the pending captures with combine/merge candidates, the user’s recent corrections, and the autonomy config. Call this FIRST when triaging the stream. Conflict means another sweep is already running (stop quietly). Finish with finish_stream_sweep.
@@ -1842,11 +1862,13 @@ Changes data.
 | `title` | string | no |   |
 | `attachments` | list of object | no |   |
 | `links` | list of object | no |   |
-| `try_it` | list of object | no | Where the person can use the work right now, best first: the app running locally (`http://localhost:<port>`), a beamd link, a preview, or the staging or live site. Each is `{"kind":"url","label":"Open locally","url":"http://localhost:3000/tasks"}`. Start what needs starting before you hand off. |
-| `steps` | list of object | no | Two to four things the person does to check the work, each with what they should see: `{"step":"Open a task and set Repeat to Weekly","expect":"Next: Mon Dec 1 appears under the date"}`. |
-| `checked` | list of string | no | What you verified yourself, concretely: "Clicked through it at phone width", "All 214 tests pass". |
-| `not_checked` | list of string | no | What you could not verify, so the person knows where to look. |
-| `next_step` | object | no | The one thing you will do when they say go, as a button. label is short ("Merge PR #80"). message is sent to this chat as the person's reply ("Looks good. Merge PR #80."). |
+| `try_it` | list of object | no | Where the person can open the work right now: `{"kind":"url","label":"Open locally","url":"http://localhost:3000/tasks"}` for the app running on this computer and `{"kind":"url","label":"Open remotely","url":"https://<name>.beamd.run/tasks"}` for a link that opens on any device, plus staging or live when deployed. Ri shows a local address only on the computer running it. Start what needs starting before you hand off. |
+| `calls` | list of object | no | One to three choices you made without asking that the person might want otherwise, in their terms, each with what it means for them: `{"call":"A dropped plan step leaves its subagent unclaimed","why":"Instead of guessing its step. You may see an unclaimed subagent now and then."}`. Leave out choices nobody would question. |
+| `steps` | list of object | no | Checks only the person can make, each with what they should see: `{"step":"Open a task and set Repeat to Weekly","expect":"Next: Mon Dec 1 appears under the date"}`. Usually none or one. Never chores like merging or updating. |
+| `checked` | list of string | no | What you verified yourself, concretely: "Clicked through it at phone width", "All 214 tests pass". Shown folded. |
+| `not_checked` | list of string | no | What you could not verify. Shown folded. When one matters enough to change what they do, make it a decision instead. |
+| `next_step` | object | no | The one thing you will do when they say go, as a button. label is short ("Merge PR #80"). message is sent to this chat as the person's reply ("Looks good. Merge PR #80."). Leave it out when you send a decision. |
+| `decision` | object | no | A choice the person makes before you go on, shown as buttons: a question and two to four options, each like `{"label":"Merge now","detail":"Tests cover every fix.","message":"Merge now.","recommended":true}`. Recommend at most one. Each option's message is sent to this chat as their reply. Ask the question in your final message too: the card adds the buttons. |
 | `details` | string | no | Markdown for the technical record: commits, branches, files, test counts, IDs. Shown folded. |
 | `attention` | string | no |   |
 | `task_ids` | list of string | no |   |
@@ -1968,7 +1990,7 @@ ri agent save_skill <ref> [--param value]
 
 ## search
 
-Keyword + semantic search across tasks, notes, and stream entries. Returns hydrated entities, best match first: records whose title holds the words lead, then the rest by relevance, open work before done or archived. score only orders the results of one search. Use to find context before creating or answering. To work in a connected team, call list_homes then pass target_home_id. Connected writes require idempotency_key and use canonical team IDs. Each record in a connected result has a ref. Copy it to link that record, since a bare [[task:ID]] means this Home's record: a task's or note's works in chat or any body, an Area's only in chat.
+Keyword + semantic search across tasks, notes, and stream entries. Returns hydrated entities, best match first: records whose title holds the words lead, then the rest by relevance, open work before done or archived. score only orders the results of one search. createdAt is when a record was made and changedAt when its content last changed, so check them before trusting an old record over a newer one. Use to find context before creating or answering. To work in a connected team, call list_homes then pass target_home_id. Connected writes require idempotency_key and use canonical team IDs. Each record in a connected result has a ref. Copy it to link that record, since a bare [[task:ID]] means this Home's record: a task's or note's works in chat or any body, an Area's only in chat.
 
 Reads only. Open to other agents.
 
@@ -1977,6 +1999,8 @@ Reads only. Open to other agents.
 | `query` | string | yes |   |
 | `limit` | integer | no |   |
 | `kind` | "note" or "decision" | no | Only notes of this kind, e.g. "decision" to search recorded decisions. |
+| `since` | string | no | Only records made or last changed on or after this date, e.g. "2026-03-01". |
+| `until` | string | no | Only records made or last changed on or before this date, e.g. "2026-03-31". |
 | `target_home_id` | string | no | Stable Home ID from list_homes. Omit for the calling chat’s own Home. Never infer a destination from the current browser view or a record title. |
 
 ```sh

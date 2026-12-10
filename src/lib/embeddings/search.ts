@@ -1,6 +1,7 @@
 import { getRawDb } from '@/lib/db';
-import { isTeamAuthority } from '@/lib/home/authority';
-import { generateEmbedding } from './embed';
+import { assertPersonalCapability, isTeamAuthority } from '@/lib/home/authority';
+import { resolveProvider, SearchByMeaningUnavailable, spaceOf } from './provider';
+import { spaceMatches } from './space';
 import { toFtsMatchQuery, normalizeFtsRank, titleMatch } from './fts-query';
 import type { NoteKind } from '@/db/types';
 import { isTerminal, normalizeTaskStatus } from '@/lib/tasks/lifecycle';
@@ -18,7 +19,14 @@ export interface SearchKindFilter {
   noteKind?: NoteKind;
   /** Outside content clients search tasks and notes, never the private capture stream. */
   includeStream?: boolean;
+  /** Only records made, or whose content last changed, from this instant on. */
+  since?: string;
+  /** Only records made, or whose content last changed, before this instant. */
+  until?: string;
 }
+
+const ENTITY_TABLES = { task: 'tasks', note: 'notes', stream: 'stream' } as const;
+const ENTITY_TYPES = Object.keys(ENTITY_TABLES) as Array<SearchHit['entityType']>;
 
 /** Whether a search narrowed this way reads this kind of record. */
 function searches(type: SearchHit['entityType'], { entityType, noteKind, includeStream = true }: SearchKindFilter): boolean {
@@ -27,8 +35,51 @@ function searches(type: SearchHit['entityType'], { entityType, noteKind, include
   return type !== 'stream' || includeStream;
 }
 
-function noteKindSql(kind: NoteKind, alias = 'n'): string {
+function noteKindSql(kind: NoteKind, alias: string): string {
   return kind === 'decision' ? `${alias}.kind = 'decision'` : `(${alias}.kind = 'note' OR ${alias}.kind IS NULL)`;
+}
+
+/**
+ * When a record's content last changed, as SQL over its row: its newest
+ * version, or when it was made. A team's record saved here gets no version
+ * when the team edits it, so it goes by when the team last changed it too.
+ * Never `updated_at`, which opening a record or moving it in a list bumps
+ * (docs/search.md). One format out, whichever way each was stored.
+ */
+function changedAtSql(type: SearchHit['entityType'], alias: string): string {
+  const instant = (value: string) => `strftime('%Y-%m-%dT%H:%M:%fZ', ${value})`;
+  const made = instant(`${alias}.created_at`);
+  if (type === 'stream') return made;
+  const edited = `(SELECT MAX(v.created_at) FROM entity_versions v WHERE v.entity_type = '${type}' AND v.entity_id = ${alias}.id)`;
+  const changedAtTeam = `json_extract(${alias}.source, '$.updatedAt')`;
+  return `MAX(${made}, COALESCE(${instant(edited)}, ''), COALESCE(${instant(changedAtTeam)}, ''))`;
+}
+
+/** When each hit's content last changed, by its entity ID. */
+export function listChangedAt(hits: Array<Pick<SearchHit, 'entityType' | 'entityId'>>): Map<string, string> {
+  const db = getRawDb();
+  return new Map(ENTITY_TYPES.flatMap((type) => {
+    const ids = hits.filter((hit) => hit.entityType === type).map((hit) => hit.entityId);
+    if (ids.length === 0) return [];
+    return db
+      .prepare(`SELECT r.id, ${changedAtSql(type, 'r')} AS changedAt FROM ${ENTITY_TABLES[type]} r WHERE r.id IN (SELECT value FROM json_each(?))`)
+      .raw()
+      .all(JSON.stringify(ids)) as Array<[string, string]>;
+  }));
+}
+
+/** What a record must pass beyond its type, as SQL over its row. `@since` and `@until` come from `periodParams`. */
+function conditionsSql(type: SearchHit['entityType'], alias: string, { noteKind, since, until }: SearchKindFilter): string[] {
+  const within = (at: string) => `(@since IS NULL OR julianday(${at}) >= julianday(@since)) AND (@until IS NULL OR julianday(${at}) < julianday(@until))`;
+  return [
+    ...(noteKind ? [noteKindSql(noteKind, alias)] : []),
+    ...(since || until ? [`((${within(`${alias}.created_at`)}) OR (${within(changedAtSql(type, alias))}))`] : []),
+  ];
+}
+
+/** The named parameters `conditionsSql` uses, when it uses any. */
+function periodParams({ since, until }: SearchKindFilter): Array<{ since: string | null; until: string | null }> {
+  return since || until ? [{ since: since ?? null, until: until ?? null }] : [];
 }
 
 export interface SearchHit {
@@ -41,34 +92,29 @@ export interface SearchHit {
 /**
  * Vector similarity search using sqlite-vec.
  * Returns results sorted by cosine similarity descending.
+ *
+ * The query's vector comes from the same model as the stored ones, or there's
+ * no vector search: `SearchByMeaningUnavailable` while the model downloads,
+ * on a computer that can't run it, or while the index starts over for a new
+ * model. Keyword search covers those times (docs/search.md).
  */
 export async function vectorSearch(query: string, limit = 20, filter: SearchKindFilter = {}): Promise<SearchHit[]> {
+  assertPersonalCapability('Search by meaning');
+  const resolution = resolveProvider();
+  if (!('provider' in resolution)) throw new SearchByMeaningUnavailable(resolution.unavailable);
   const db = getRawDb();
-  const queryVector = await generateEmbedding(query);
-  const queryEmbedding = new Float32Array(queryVector);
-  const { noteKind, entityType } = filter;
-  const onlyType = noteKind ? 'note' : entityType;
-  if (onlyType) {
-    if (!searches(onlyType, filter)) return [];
-    // Nearest neighbours can't filter inside the vector index: look further,
-    // then keep the records of this type (and notes of this kind).
-    const rows = db
-      .prepare(
-        `WITH nearest AS (
-           SELECT rowid, distance FROM embeddings_vec WHERE embedding MATCH ? AND k = ?
-         )
-         SELECT e.entity_id AS entityId, nearest.distance
-         FROM nearest
-         JOIN embeddings e ON e.id = nearest.rowid
-         ${noteKind ? 'JOIN notes n ON n.id = e.entity_id' : ''}
-         WHERE e.entity_type = ?${noteKind ? ` AND ${noteKindSql(noteKind)}` : ''}
-         ORDER BY nearest.distance
-         LIMIT ?`,
-      )
-      .all(queryEmbedding, limit * 4, onlyType, limit) as Array<{ entityId: string; distance: number }>;
-    return rows.map((r) => ({ entityType: onlyType, entityId: r.entityId, score: 1 - r.distance }));
-  }
-
+  if (!spaceMatches(db, spaceOf(resolution.provider))) throw new SearchByMeaningUnavailable('The search index is getting ready.');
+  const [queryEmbedding] = await resolution.provider.embed([query], 'query');
+  const types = ENTITY_TYPES.filter((type) => searches(type, filter));
+  if (types.length === 0) return [];
+  // Narrowed inside the index, so the nearest records are the nearest of
+  // those that qualify, and the limit fills with them.
+  const eligible = types.map((type) => {
+    const conditions = conditionsSql(type, 'r', filter);
+    const join = conditions.length ? ` JOIN ${ENTITY_TABLES[type]} r ON r.id = x.entity_id` : '';
+    return `SELECT x.id FROM embeddings x${join} WHERE ${[`x.entity_type = '${type}'`, ...conditions].join(' AND ')}`;
+  });
+  const narrowed = types.length < ENTITY_TYPES.length || filter.noteKind || filter.since || filter.until;
   const rows = db
     .prepare(
       `WITH nearest AS (
@@ -76,23 +122,41 @@ export async function vectorSearch(query: string, limit = 20, filter: SearchKind
          FROM embeddings_vec
          WHERE embedding MATCH ?
            AND k = ?
+           ${narrowed ? `AND rowid IN (${eligible.join(' UNION ALL ')})` : ''}
        )
        SELECT e.entity_type AS entityType, e.entity_id AS entityId, nearest.distance
        FROM nearest
        JOIN embeddings e ON e.id = nearest.rowid
        ORDER BY nearest.distance`,
     )
-    .all(queryEmbedding, limit) as Array<{
-    entityType: 'task' | 'note' | 'stream';
+    .all(queryEmbedding, limit, ...periodParams(filter)) as Array<{
+    entityType: SearchHit['entityType'];
     entityId: string;
     distance: number;
   }>;
 
-  return rows.filter((r) => searches(r.entityType, filter)).map((r) => ({
+  return rows.map((r) => ({
     entityType: r.entityType,
     entityId: r.entityId,
     score: 1 - r.distance, // cosine similarity = 1 - cosine distance
   }));
+}
+
+/**
+ * The newest records, latest change first: what a search narrowed to a
+ * period lists before any words are typed.
+ */
+export function latestRecords(limit: number, filter: SearchKindFilter = {}): SearchHit[] {
+  const types = ENTITY_TYPES.filter((type) => searches(type, filter));
+  if (types.length === 0) return [];
+  const each = types.map((type) => {
+    const conditions = conditionsSql(type, 'r', filter);
+    return `SELECT '${type}' AS entityType, r.id AS entityId, ${changedAtSql(type, 'r')} AS changedAt FROM ${ENTITY_TABLES[type]} r${conditions.length ? ` WHERE ${conditions.join(' AND ')}` : ''}`;
+  });
+  return (getRawDb()
+    .prepare(`SELECT entityType, entityId FROM (${each.join(' UNION ALL ')}) ORDER BY julianday(changedAt) DESC, entityId DESC LIMIT ?`)
+    .all(limit, ...periodParams(filter)) as Array<Pick<SearchHit, 'entityType' | 'entityId'>>)
+    .map((row) => ({ ...row, score: 0 }));
 }
 
 /**
@@ -129,28 +193,28 @@ export function ftsSearch(query: string, limit = 20, filter: SearchKindFilter = 
 function keywordHits(query: string, limit: number, filter: SearchKindFilter): KeywordHit[] {
   const searchTerm = toFtsMatchQuery(query);
   if (!searchTerm) return [];
-  const { noteKind } = filter;
   const db = getRawDb();
   const candidates = Math.max(limit, MIN_KEYWORD_CANDIDATES);
+  const also = (type: SearchHit['entityType'], alias: string) => conditionsSql(type, alias, filter).map((sql) => ` AND ${sql}`).join('');
   const tables: Array<{ type: SearchHit['entityType']; sql: string }> = [
     {
       type: 'task',
       sql: `SELECT t.id, t.title, t.status, ${TASK_RELEVANCE} AS relevance
             FROM tasks_fts JOIN tasks t ON t.rowid = tasks_fts.rowid
-            WHERE tasks_fts MATCH ? ORDER BY relevance LIMIT ?`,
+            WHERE tasks_fts MATCH ?${also('task', 't')} ORDER BY relevance LIMIT ?`,
     },
     {
       type: 'note',
       sql: `SELECT n.id, n.title, n.status, ${NOTE_RELEVANCE} AS relevance
             FROM notes_fts JOIN notes n ON n.rowid = notes_fts.rowid
-            WHERE notes_fts MATCH ?${noteKind ? ` AND ${noteKindSql(noteKind)}` : ''} ORDER BY relevance LIMIT ?`,
+            WHERE notes_fts MATCH ?${also('note', 'n')} ORDER BY relevance LIMIT ?`,
     },
     {
       // A capture has no title, only its text.
       type: 'stream',
       sql: `SELECT s.id, NULL AS title, NULL AS status, rank AS relevance
             FROM stream_fts JOIN stream s ON s.rowid = stream_fts.rowid
-            WHERE stream_fts MATCH ? ORDER BY rank LIMIT ?`,
+            WHERE stream_fts MATCH ?${also('stream', 's')} ORDER BY rank LIMIT ?`,
     },
   ];
 
@@ -159,7 +223,7 @@ function keywordHits(query: string, limit: number, filter: SearchKindFilter): Ke
     if (!searches(type, filter)) continue;
     let rows: Array<{ id: string; title: string | null; status: string | null; relevance: number }>;
     try {
-      rows = db.prepare(sql).all(searchTerm, candidates) as typeof rows;
+      rows = db.prepare(sql).all(searchTerm, candidates, ...periodParams(filter)) as typeof rows;
     } catch {
       continue; // FTS query may fail on unusual input
     }
@@ -188,14 +252,13 @@ export async function hybridSearch(
   // A team space searches by keyword only: it runs no AI (docs/homes-spec.md §9.2).
   if (isTeamAuthority()) return ftsSearch(query, limit, filter);
 
-  // Run both searches in parallel. The vector half needs OPENAI_API_KEY to
-  // embed the query — degrade to FTS-only instead of failing the whole
-  // search when it's unavailable (matches upsertEmbedding's silent skip).
+  // Both at once. Meaning isn't available while the model downloads, on a
+  // computer that can't run it, or while the index starts over: keywords
+  // alone then, and only a real failure is logged.
   const [vecResults, ftsResults] = await Promise.all([
     vectorSearch(query, limit * 2, filter).catch((err) => {
-      if (process.env.OPENAI_API_KEY) {
-        // A real failure, not the expected keyless path — keep it visible.
-        console.warn('[search] vector search failed, falling back to FTS:', err);
+      if (!(err instanceof SearchByMeaningUnavailable)) {
+        console.warn('[search] vector search failed, using keywords:', err instanceof Error ? err.message : err);
       }
       return [] as SearchHit[];
     }),
@@ -257,13 +320,13 @@ export async function hybridSearchWithEntities(
       if (hit.entityType === 'task') {
         entity = db
           .prepare(
-            'SELECT id, title, description, status, area_id AS areaId, hard_deadline AS hardDeadline, user_context AS userContext, body FROM tasks WHERE id = ?',
+            `SELECT id, title, description, status, area_id AS areaId, hard_deadline AS hardDeadline, user_context AS userContext, body, created_at AS createdAt, ${changedAtSql('task', 'tasks')} AS changedAt FROM tasks WHERE id = ?`,
           )
           .get(hit.entityId) as Record<string, unknown> | undefined;
         if (entity) entity.body = truncate(entity.body);
       } else if (hit.entityType === 'note') {
         entity = db
-          .prepare("SELECT id, title, body, COALESCE(kind, 'note') AS kind, area_id AS areaId, task_id AS taskId FROM notes WHERE id = ?")
+          .prepare(`SELECT id, title, body, COALESCE(kind, 'note') AS kind, area_id AS areaId, task_id AS taskId, created_at AS createdAt, ${changedAtSql('note', 'notes')} AS changedAt FROM notes WHERE id = ?`)
           .get(hit.entityId) as Record<string, unknown> | undefined;
         if (entity) entity.body = truncate(entity.body);
       } else if (hit.entityType === 'stream') {

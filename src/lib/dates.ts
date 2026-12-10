@@ -77,3 +77,15 @@ export function describeLocalDate(value: string | null | undefined, now: Date = 
   const sameYear = date.getFullYear() === now.getFullYear();
   return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
 }
+
+/** A stored instant as a Date. SQLite's own `YYYY-MM-DD HH:MM:SS` is UTC with no zone on it. */
+export function parseInstant(value: string): Date {
+  return new Date(/^\d{4}-\d{2}-\d{2} /.test(value) ? `${value.replace(' ', 'T')}Z` : value);
+}
+
+/** The local day of a stored instant: "Nov 23", with the year when it isn't this year ("Jan 2, 2025"). */
+export function describeDay(value: string, now: Date = new Date()): string {
+  const date = parseInstant(value);
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+}

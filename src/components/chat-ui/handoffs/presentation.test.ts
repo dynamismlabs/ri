@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkResultRecord, WorkResultAiReviewRecord, WorkResultDecisionRecord } from '@/db/types';
-import { dispositionLabel, refreshResultOperationEvent, resultEventId, resultLinkUrl, resultReviewLabel, reviewReportExcerpt } from './presentation';
+import { callFeedbackText, dispositionLabel, handoffOpenLinks, handoffReviewLabel, prNumberFromUrl, refreshResultOperationEvent, resultEventId, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl } from './presentation';
 
 const result = { codeRevision: null } as WorkResultRecord;
 const review = {
@@ -11,18 +11,18 @@ const review = {
 
 describe('handoff evidence presentation', () => {
   it('keeps reported independence distinct from observed review', () => {
-    expect(resultReviewLabel({ ...review, provenance: { method: 'reported_review', independence: 'reported' } }, result, false)).toBe('Agent reports an AI review');
-    expect(resultReviewLabel(review, result, false)).toBe('AI review recorded');
+    expect(resultReviewLabel({ ...review, provenance: { method: 'reported_review', independence: 'reported' } }, result, false)).toBe('The agent reports another agent reviewed it');
+    expect(resultReviewLabel(review, result, false)).toBe('Another agent reviewed it');
   });
   it('keeps the compact report excerpt readable without mixing later scope into the verdict', () => {
     expect(reviewReportExcerpt('# Review\n\n**Verdict:** No actionable defects found.\n\n## Scope\n\nInspected the saved file.')).toBe('Verdict: No actionable defects found.');
     expect(reviewReportExcerpt('# Review\n\nTarget: `exact-id`.\n\n**Result: one actionable finding.**\n\n## Scope\n\nInspected the saved file.')).toBe('Result: one actionable finding.');
   });
   it('never upgrades missing reports, uncertain working copies or historical scopes', () => {
-    expect(resultReviewLabel({ ...review, status: 'failed', statusReason: 'missing_report' }, result, false)).toBe('AI review ended without a report');
-    expect(resultReviewLabel(review, { ...result, codeRevision: { commitSha: 'abc', workingTreeState: 'dirty', capturedAt: 'now' } }, false)).toContain('identity uncertain');
-    expect(resultReviewLabel(review, result, true)).toContain('earlier work snapshot');
-    expect(resultReviewLabel({ ...review, scope: { requested: review.scope.requested } }, result, false)).toContain('scope unknown');
+    expect(resultReviewLabel({ ...review, status: 'failed', statusReason: 'missing_report' }, result, false)).toBe('The review ended without a report');
+    expect(resultReviewLabel(review, { ...result, codeRevision: { commitSha: 'abc', workingTreeState: 'dirty', capturedAt: 'now' } }, false)).toContain('exact code it saw is uncertain');
+    expect(resultReviewLabel(review, result, true)).toContain('an earlier version');
+    expect(resultReviewLabel({ ...review, scope: { requested: review.scope.requested } }, result, false)).toContain('what it looked at is unknown');
   });
   it('identifies an AI acceptance as agent acceptance', () => {
     expect(dispositionLabel({ disposition: 'accepted', actorSource: 'ai', actorUserId: 'local' } as WorkResultDecisionRecord)).toBe('Accepted by agent');
@@ -62,5 +62,24 @@ describe('handoff card helpers', () => {
   it('starts a reply that names the step', async () => {
     const { stepFeedbackText } = await import('./presentation');
     expect(stepFeedbackText(1, 'Mark it done')).toBe('Step 2 didn\'t work ("Mark it done"). What I saw: ');
+  });
+  it('shows a local address only on the computer running it, and says so when that was the only way in', () => {
+    const local = { kind: 'url' as const, label: 'Open locally', url: 'http://localhost:3000/tasks' };
+    const remote = { kind: 'url' as const, label: 'Open remotely', url: 'https://tasks.beamd.run' };
+    expect(handoffOpenLinks([local, remote], true)).toEqual({ open: [local, remote], localOnly: false });
+    expect(handoffOpenLinks([local, remote], false)).toEqual({ open: [remote], localOnly: true });
+    expect(handoffOpenLinks([local], false)).toEqual({ open: [], localOnly: true });
+    expect(handoffOpenLinks([remote], false)).toEqual({ open: [remote], localOnly: false });
+  });
+  it('names the review by who looks and at what, never a "second" one', () => {
+    expect(handoffReviewLabel({ codeRevision: { commitSha: 'abc', workingTreeState: 'clean', capturedAt: 'now' } })).toBe('Have another agent review the code');
+    expect(handoffReviewLabel({ codeRevision: null })).toBe('Have another agent check this');
+  });
+  it('matches the chat\'s PR to a link whatever its trailing slash, and reads its number', () => {
+    expect(sameUrl('https://github.com/a/b/pull/81/', 'https://github.com/a/b/pull/81')).toBe(true);
+    expect(sameUrl('https://github.com/a/b/pull/81', 'https://github.com/a/b/pull/8')).toBe(false);
+    expect(prNumberFromUrl('https://github.com/a/b/pull/141')).toBe('141');
+    expect(prNumberFromUrl('https://github.com/a/b')).toBeNull();
+    expect(callFeedbackText('Kept the migration')).toBe('About "Kept the migration": ');
   });
 });

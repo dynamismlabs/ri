@@ -1,25 +1,22 @@
 'use client';
 import { Card } from '@/components/system/card';
 import { Callout } from '@/components/system/callout';
-import { IconButton } from '@/components/system/icon-button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/system/menu';
 import { useSavedWorkAuthor } from '@/components/chat-ui/member-attribution';
 import { HomeLink as Link } from '@/components/home/home-link';
-import { ChevronRight, History, Loader2, MoreHorizontal } from 'lucide-react';
+import { History, Loader2 } from 'lucide-react';
 import { MessageFileChip } from '@/components/chat-ui/artifacts/message-file-chip';
 import type { WorkResultRecord, WorkResultDecisionRecord } from '@/db/types';
 import { Button } from '@/components/system/button';
-import { useRequestResultReview, useResult, useResultCapabilities, useRetryResultFeedback } from '@/hooks/use-results';
+import { useResult, useResultCapabilities, useRetryResultFeedback } from '@/hooks/use-results';
 import { apiErrorText } from '@/lib/api/client';
 import type { WorkResultDetailResponse } from '@/lib/api/results';
-import type { HandoffPlacement } from '@/components/chat-ui/activity/transcript-grouping';
+import { handoffSummaryInMessage, type HandoffPlacement } from '@/components/chat-ui/activity/transcript-grouping';
 import { dispositionLabel, orderedNewest } from './presentation';
 import { ResultAiReview } from './result-ai-review';
-import { clearResultRequestKey, resultRequestKey } from './request-key';
 import { ResultBody } from './result-body';
 import { useSessionStream } from '@/hooks/use-session-stream';
 import { ResultGithubChecks } from './result-github-checks';
-import { HandoffChecked, HandoffNextStep, HandoffSteps, HandoffTryIt } from './handoff-card';
+import { DetailBlock, HandoffAgentChecks, HandoffCalls, HandoffDecision, HandoffFiles, HandoffLinks, HandoffNextStep, HandoffReview, HandoffSteps, HandoffVerified } from './handoff-card';
 
 /**
  * A saved handoff. In a chat (`placement` set) it is the turn's answer: it
@@ -53,41 +50,43 @@ function SavedResult({ detail, exact, placement, sessionId }: { detail: WorkResu
 
   if (inChat && (placement?.replaced || detail.successorId)) return <ReplacedHandoff result={result} />;
 
-  // In a chat, the turn's final message already says what the body says.
-  const summarized = inChat && !!placement?.summarized;
-  const hasDetails = summarized || !!walkthrough.details?.trim();
-  const activeReview = aiReviews.some((review) => review.status === 'queued' || review.status === 'running');
+  // In a chat, the final message is the answer. The card drops its own headline and summary only when that
+  // message already says at least as much, so a message that points at the handoff never hides what matters.
+  const summarized = inChat && !!placement && handoffSummaryInMessage(placement, result.body);
+  const showReview = primary && (aiReviews.length > 0 || aiEnabled);
+  const decision = primary ? walkthrough.decision : undefined;
+  const nextStep = primary && actionable && !decision ? walkthrough.nextStep : undefined;
+  const review = showReview ? <HandoffReview result={result} reviews={aiReviews} canRequest={aiEnabled} canAsk={actionable} showStatus={!exact} /> : null;
 
   return (
-    <Card as="article" padding={exact ? 'none' : 'lg'} surface={exact ? 'plain' : 'raised'} className={exact ? 'space-y-5' : 'space-y-4'} aria-label={reportTargetId ? 'AI review' : 'Handoff'}>
-      <div className="flex items-start justify-between gap-2">
+    <Card as="article" padding={exact ? 'none' : 'lg'} surface={exact ? 'plain' : 'raised'} className={exact ? 'space-y-5' : 'space-y-4'} aria-label={reportTargetId ? 'AI review' : 'Handoff'} data-handoff="card">
+      {(!summarized || reportTargetId) && (
         <div className="min-w-0">
-          {(reportTargetId || !result.title) && <p className="text-[11px] font-medium text-muted-foreground">{reportTargetId ? 'AI review' : 'Handoff'}</p>}
+          {(reportTargetId || !result.title) && <p className="text-[11px] font-medium text-muted-foreground">{reportTargetId ? 'Review by another agent' : 'Handoff'}</p>}
           {result.title && <h2 className={exact ? 'text-base font-semibold leading-snug' : 'text-sm font-semibold leading-snug'}>{result.title}</h2>}
         </div>
-        <HandoffMenu result={result} inChat={inChat} canReview={aiEnabled && primary && !activeReview} rerun={aiReviews.some((review) => !!review.report)} />
-      </div>
+      )}
       {reportTargetId && <Link href={`/results/${reportTargetId}`} className="block text-xs text-primary hover:underline">View the reviewed handoff</Link>}
       {exact && detail.successorId && <Callout as={Link} padding="md" density="row" tone="warning" href={`/results/${detail.successorId}`} className="block">Newer result available. Open the newer handoff.</Callout>}
       {!summarized && <ResultBody result={result} />}
-      <HandoffTryIt result={result} />
-      {walkthrough.steps && <HandoffSteps steps={walkthrough.steps} canReport={actionable} />}
-      {primary && <HandoffChecked result={result} aiReviews={aiReviews} compact={!exact} canAsk={actionable} />}
+      <HandoffLinks result={result} />
+      <HandoffFiles result={result} />
+      {walkthrough.calls && <HandoffCalls calls={walkthrough.calls} canReply={actionable} />}
+      {walkthrough.steps && <HandoffSteps steps={walkthrough.steps} canReply={actionable} />}
       {result.attention && <Callout padding="md" tone="warning"><p className="mb-1 text-xs font-medium">Needs your attention</p><ResultBody result={{ body: result.attention, attachments: result.attachments }} /></Callout>}
-      {primary && actionable && walkthrough.nextStep && <HandoffNextStep sessionId={chatId!} nextStep={walkthrough.nextStep} />}
+      <HandoffVerified result={result}>
+        {primary && <HandoffAgentChecks result={result} />}
+        {summarized && <DetailBlock label="Summary"><ResultBody result={result} /></DetailBlock>}
+        {walkthrough.details?.trim() && <DetailBlock label="Technical details"><ResultBody result={{ body: walkthrough.details, attachments: result.attachments }} /></DetailBlock>}
+        {exact && <Provenance result={result} />}
+        {inChat && <Link href={`/results/${result.id}`} className="block text-xs text-primary hover:underline">Open this handoff on its own page</Link>}
+      </HandoffVerified>
       {exact && primary && <ResultGithubChecks result={result} />}
-      {exact && primary && aiReviews.map((review) => <ResultAiReview key={review.id} review={review} result={result} hasSuccessor={!!detail.successorId} canFeedback={false} onFeedback={() => {}} />)}
+      {exact && primary && aiReviews.map((item) => <ResultAiReview key={item.id} review={item} result={result} hasSuccessor={!!detail.successorId} canFeedback={false} onFeedback={() => {}} />)}
       {exact && detail.reviews.length > 0 && <EarlierDecisions detail={detail} />}
-      {(hasDetails || exact) && (
-        <details className="group/details text-xs">
-          <summary className="flex cursor-pointer list-none items-center gap-1 text-muted-foreground hover:text-foreground"><ChevronRight size={12} className="transition-transform group-open/details:rotate-90" />Details</summary>
-          <div className="mt-2 space-y-3">
-            {summarized && <ResultBody result={result} />}
-            {walkthrough.details?.trim() && <ResultBody result={{ body: walkthrough.details, attachments: result.attachments }} />}
-            {exact && <Provenance result={result} />}
-          </div>
-        </details>
-      )}
+      {decision
+        ? <div data-handoff="band"><HandoffDecision sessionId={chatId} decision={decision} actionable={actionable}>{review && <div className="mt-3 border-t pt-3">{review}</div>}</HandoffDecision></div>
+        : (review || nextStep) && <div data-handoff="band" className="flex flex-wrap items-center gap-2">{review}{nextStep && <HandoffNextStep sessionId={chatId!} nextStep={nextStep} />}</div>}
     </Card>
   );
 }
@@ -99,34 +98,6 @@ function ReplacedHandoff({ result }: { result: WorkResultRecord }) {
       <History size={12} className="shrink-0" />
       <span className="min-w-0 truncate">Earlier handoff: <Link href={`/results/${result.id}`} className="hover:text-foreground hover:underline">{result.title ?? 'Open it'}</Link>. A newer one replaced it.</span>
     </p>
-  );
-}
-
-/** What stays out of the way: its own page, the chat it came from, and an independent AI review. */
-function HandoffMenu({ result, inChat, canReview, rerun }: { result: WorkResultRecord; inChat: boolean; canReview: boolean; rerun: boolean }) {
-  const review = useRequestResultReview(result.id);
-  const requestReview = async () => {
-    const intent = { resultId: result.id, rerun };
-    try {
-      await review.mutateAsync({ requestId: resultRequestKey('ai-review', intent), rerun });
-      clearResultRequestKey('ai-review', intent);
-    } catch { /* The hook shows the error and keeps the retry identity. */ }
-  };
-  const chat = !inChat && result.sourceChatSessionId;
-  if (!inChat && !chat && !canReview) return null;
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <IconButton type="button" label="Handoff actions" tooltip={canReview ? 'Open its page or review it with AI' : 'Open its page'} variant="ghost" size="xs">
-          {review.isPending ? <Loader2 size={14} className="animate-spin" /> : <MoreHorizontal size={14} />}
-        </IconButton>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {inChat && <DropdownMenuItem asChild><Link href={`/results/${result.id}`}>Open handoff page</Link></DropdownMenuItem>}
-        {chat && <DropdownMenuItem asChild><Link href={`/?session=${encodeURIComponent(chat)}`}>Open the chat</Link></DropdownMenuItem>}
-        {canReview && <DropdownMenuItem onSelect={() => void requestReview()}>{rerun ? 'Review again with AI' : 'Review with AI'}</DropdownMenuItem>}
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 

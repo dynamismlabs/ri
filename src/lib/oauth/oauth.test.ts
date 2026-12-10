@@ -11,7 +11,7 @@ import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { HOME_MCP_PATH } from '@/lib/external-ai/policy';
 import { AUTHORIZE_FIELDS } from './consent';
 
-vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/embeddings/embed')>()), generateEmbedding: vi.fn(async () => { throw new Error('No model in this test'); }), upsertEmbedding: vi.fn(async () => {}), deleteEmbedding: vi.fn() }));
+vi.mock('@/lib/embeddings/embed', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/embeddings/embed')>()), scheduleEmbedding: vi.fn(), deleteEmbedding: vi.fn() }));
 vi.mock('@/lib/sessions/workstream', () => ({ coordinateLifecycleChange: vi.fn(async () => {}) }));
 vi.mock('@/lib/sessions/workstream-runtime', () => ({ inProcessWorkstreamRuntime: {} }));
 vi.mock('@/lib/executor/status-snapshot', () => ({ listRunningSessions: () => [] }));

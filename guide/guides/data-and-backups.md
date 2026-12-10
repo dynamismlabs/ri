@@ -3,7 +3,7 @@ title: Your data and backups
 description: Everything in your Ri lives in one folder you own, and here's what's in it, how to back it up and how to move it.
 ---
 
-Your tasks, notes, chats and files live in one folder on the computer that runs your Ri: your Home. Nothing is kept on a server of ours. That makes your data yours, and it also makes keeping a copy your job, so this page covers both.
+Your tasks, notes, chats and files live in one folder on the computer that runs your Ri: your Home. Nothing is kept on a server of ours. That makes your data yours, and it also means a copy somewhere else matters, so this page covers both.
 
 ## What's in your Home
 
@@ -17,7 +17,7 @@ Your tasks, notes, chats and files live in one folder on the computer that runs 
 | `USER.md`, `SOUL.md`, `MEMORY.md` | What your assistant knows about you and itself. See [Your main chat](/docs/concepts/main-chat). |
 | `skills`, `skill-drafts` | Your [skills](/docs/concepts/skills). |
 | `.config` | This computer's keys and private settings. Never share it or copy it to another computer. |
-| `.work` | Scratch space and logs. Safe to lose. |
+| `.work` | Scratch space, logs and the search model. Safe to lose. |
 
 Agents' own folders, like your code repos, live wherever you put them, not in your Home. Chats' worktrees go in `.work` unless you choose another folder in **Settings**, under **This computer**. See [Where worktrees live](/docs/concepts/chats#where-worktrees-live).
 
@@ -29,17 +29,24 @@ Your data stays on your computer, with a few exceptions you choose:
 - If you add an **Embeddings API key** in **Runtime setup** so search can match by meaning, the text of your tasks, notes and captures goes to OpenAI to be indexed, and so does each search you type.
 - [Connectors](/docs/concepts/connectors) reach the services you connect. If you connect Gmail or Google Calendar through Composio, Composio handles those requests.
 - Your phone and other devices read your Ri over the address you give it.
+- [Search](/docs/guides/search) runs on your computer. Only if you choose a service for it does the text of your tasks, notes and captures go to that service.
+
+Ri downloads a few things it needs, like the search model and updates, without sending your data anywhere.
 
 ## Back it up
 
+Ri backs up your Home every night by itself. Choose where those backups go, somewhere other than this computer, so losing the computer doesn't lose your Home. See [Back up your Ri](/docs/guides/backups).
+
+Ri has a few more ways to keep history, all on the same computer:
+
 | Way | What it covers |
 | --- | --- |
-| Your computer's own backup, like Time Machine | The whole Home folder, if your backup includes it. The simplest choice. |
-| `ri commit` | Saves your Home folder into a git repository in the same folder, database and attachments included, so you build a history you can go back to. It doesn't push anywhere: add a remote yourself if you want an offsite copy. |
+| Your computer's own backup, like Time Machine | The whole Home folder, if your backup includes it. |
+| `ri commit` | Saves your Home folder into a git repository in the same folder, so you build a history you can go back to. It stays on this computer. Your database soon grows past what git hosts accept, so use backups for a copy elsewhere. |
 | `ri snapshot` | A dated copy of the database and the Markdown copy, in the `snapshots` folder of your Home. It doesn't include attachments. |
 | Updates | Every update takes a snapshot of the database first, kept for up to 7 days. It's for undoing an update, not a backup. |
 
-To restore from a snapshot, stop Ri with `ri stop`, copy the snapshot's `data.db` over the one in your Home, and start Ri again with `ri start`.
+To restore from a snapshot, stop Ri with `ri stop`, copy the snapshot's `data.db` over the one in your Home, and start Ri again with `ri start`. To restore from a backup, see [Back up your Ri](/docs/guides/backups).
 
 ## Move your Home to another computer
 

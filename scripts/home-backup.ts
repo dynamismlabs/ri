@@ -83,9 +83,9 @@ async function main(): Promise<void> {
     return;
   }
   if (cmd === 'restore' && a && b) {
-    const manifest = restoreHomeBackup({ backupDir: expandHome(a), root: expandHome(b) });
+    const { manifest, secretsLeftOut } = await restoreHomeBackup({ backupDir: expandHome(a), root: expandHome(b), recoveryKey: process.env.RI_RECOVERY_KEY });
     console.log(
-      `restored ${manifest.files.length} files into ${expandHome(b)} and verified them (${elapsed()})`,
+      `restored ${manifest.files.length} files into ${expandHome(b)} and verified them (${elapsed()})${secretsLeftOut ? ', secrets left out (set RI_RECOVERY_KEY)' : ''}`,
     );
     return;
   }

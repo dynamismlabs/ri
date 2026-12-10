@@ -321,6 +321,54 @@ describe('bounded Gmail mailbox reads',()=>{
  });
 });
 
+describe('Gmail attachment ids', () => {
+  // Gmail's ids are opaque, and Google promises no length. A 256-character bound on attachment
+  // ids rejected whole messages, so mail with attachments couldn't be read. No length is checked now.
+  const longId = 'ANGjdJ' + 'x'.repeat(20_000);
+  const withAttachment = {
+    id: 'm1',
+    threadId: 't1',
+    payload: {
+      mimeType: 'multipart/mixed',
+      headers: [{ name: 'Subject', value: 'Deck attached' }],
+      parts: [
+        { mimeType: 'text/plain', body: { data: Buffer.from('See attached').toString('base64url') } },
+        { mimeType: 'application/pdf', filename: 'deck.pdf', body: { attachmentId: longId, size: 2048 } },
+      ],
+    },
+  };
+
+  it('reads a message whose attachment id is far longer than a message id', async () => {
+    const h = makeHarness();
+    await h.connect();
+    h.env.action = () => ({ json: withAttachment });
+    const out = await h.runtime.runAction('gmail.read_message', { messageId: 'm1' });
+    expect(out).toMatchObject({ ok: true, result: { payload: { parts: [{}, { body: { attachmentId: longId } }] } } });
+  });
+
+  it('reads the attachment by that id', async () => {
+    const h = makeHarness();
+    await h.connect();
+    const seen: string[] = [];
+    h.env.action = (call) => { seen.push(call.url); return { json: { data: Buffer.from('pdf').toString('base64url'), size: 3 } }; };
+    const out = await h.runtime.runAction('gmail.get_attachment', { messageId: 'm1', attachmentId: longId });
+    expect(out).toMatchObject({ ok: true, result: { size: 3 } });
+    expect(seen[0]).toContain(`/attachments/${longId}`);
+  });
+
+  it('says in a sentence where a message it cannot read went wrong, not as JSON', async () => {
+    const h = makeHarness();
+    await h.connect();
+    const misshapen = { ...withAttachment, payload: { ...withAttachment.payload, parts: [withAttachment.payload.parts[0], { mimeType: 'application/pdf', filename: 'deck.pdf', body: { attachmentId: 42 } }] } };
+    h.env.action = () => ({ json: misshapen });
+    const out = await h.runtime.runAction('gmail.read_message', { messageId: 'm1' });
+    expect(out).toMatchObject({ ok: false, reason: 'error', code: 'provider_error' });
+    const message = (out as { message: string }).message;
+    expect(message).toMatch(/^The service sent a response Ri couldn't read \(payload\.parts\.1\.body\.attachmentId: /);
+    expect(message).not.toContain('"code"');
+  });
+});
+
 describe('Gmail history change types', () => {
   it('keeps the additions-only default and repeats requested history types for deletions and label changes', async () => {
     const h = makeHarness(); await h.connect(); const urls: string[] = [];

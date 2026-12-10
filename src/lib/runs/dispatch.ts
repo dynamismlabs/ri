@@ -17,6 +17,7 @@
 
 import { assertPersonalCapability } from '@/lib/home/authority';
 import { existsSync as fsExistsSync } from 'node:fs';
+import { worktreeOutOfReach } from '@/lib/workspaces/worktrees-folder';
 import { uuidv7 } from 'uuidv7';
 import { getDb } from '@/lib/db';
 import { chatSessions as chatSessionsTable } from '@/lib/db/schema';
@@ -846,6 +847,21 @@ export async function ensureWorktreeReady(
   // isolation invariant.
   if (execution.worktreePath && fsExistsSync(execution.worktreePath)) {
     return { ok: true };
+  }
+
+  // Out of reach isn't gone. On a drive that isn't connected, the worktree still
+  // holds the chat's work, and the reset below would forget where it is and
+  // which branch it's on, so the chat would start over once the drive is back.
+  if (execution.worktreePath) {
+    const outOfReach = await worktreeOutOfReach(execution.worktreePath, ws.worktreeRoot);
+    if (outOfReach) return { ok: false, error: outOfReach };
+    // Looking can take a while on a slow drive. Start again from how things are
+    // now if the worktree came back, or another message made a new one.
+    const current = getExecution(execution.id);
+    if (!current) return { ok: false, error: `Execution ${execution.id} vanished` };
+    if (current.worktreePath !== execution.worktreePath || fsExistsSync(execution.worktreePath)) {
+      return ensureWorktreeReady(chatSessionId, current);
+    }
   }
 
   // The path is null OR points at a dir that no longer exists. Reset

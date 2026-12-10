@@ -1,4 +1,4 @@
-import { backgroundWork, liveTaskIds, planWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
+import { backgroundWork, liveTaskIds, planWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
 import type { ChatEventRecord, EmailDraft, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
@@ -18,6 +18,13 @@ export class GalleryRuntime {
   private listeners = new Set<() => void>();
   private decisions: WorkResultDecisionRecord[] = [];
   private versionRows = VERSIONS;
+  private galleryReview = false;
+
+  /** A review by another agent that has started, so the card shows it running. Nothing runs. */
+  private galleryReviewRow() {
+    return { id: 'gallery-review', createdAt: NOW, updatedAt: NOW, userId: 'local', resultId: RECORD_ID, status: 'running', statusReason: null, reviewerSessionId: null, report: null,
+      provenance: { method: 'fresh_session', independence: 'observed' }, scope: { requested: {}, observed: null }, selection: { harness: 'claude', model: null, variant: null, effort: null } } as never;
+  }
   private formStatus: 'open' | 'accepted' | 'declined' | 'expired' = 'open';
   private formAgain: Record<string, unknown> | null = null;
   private autoMode = false;
@@ -85,7 +92,10 @@ export class GalleryRuntime {
     if (path === 'sessions.eventsGet') return this.events;
     if (path === 'sessions.deliveriesGet') return {};
     if (path === 'connectedApps.forms.forView') return [];
-    if (path === 'sessions.prGet') return { pr: null };
+    if (path === 'sessions.prGet') return this.example === 'handoffs'
+      // The handoff's commit is the PR's head, so the card shows its live checks on the PR button.
+      ? { pr: { number: 81, url: 'https://github.com/example/ri/pull/81', state: 'OPEN', headSha: HANDOFF_COMMIT, mergeable: 'MERGEABLE', checks: { state: 'passing', passed: 4, failed: 0, pending: 0 }, reviewDecision: null, autoMergeEnabled: false, outOfDate: false } } as never
+      : { pr: null };
     if (path === 'filePreviews.read') {
       const file = String(input.path ?? input.fileName ?? '');
       const info = { name: file, size: 4096, mime: 'application/octet-stream' };
@@ -180,8 +190,14 @@ export class GalleryRuntime {
       this.changed('Example note restored to its earlier version');
       return { ok: true };
     }
-    if (path === 'results.capabilities') return { handoffsEnabled: true, aiReviewEnabled: false };
-    if (path === 'results.get') return { result: input.id === HANDOFF_EARLIER_ID ? HANDOFF_EARLIER : this.state === 'findings' ? HANDOFF_FINDINGS : HANDOFF, taskIds: [], tasks: [], reviews: this.decisions, aiReviews: [], successorId: input.id === HANDOFF_EARLIER_ID ? RECORD_ID : null, reviewTargetId: null, associatedWorkspace: null, feedbackDelivery: {}, sourceAvailable: true, completion: null };
+    if (path === 'results.capabilities') return { handoffsEnabled: true, aiReviewEnabled: true };
+    if (path === 'results.requestReview') {
+      this.galleryReview = true;
+      this.changed('Example review requested. No agent was started');
+      return { review: this.galleryReviewRow(), idempotentReplay: false };
+    }
+    if (path === 'results.cancelReview') { this.galleryReview = false; this.changed('Example review cancelled'); return { ok: true }; }
+    if (path === 'results.get') return { result: input.id === HANDOFF_EARLIER_ID ? HANDOFF_EARLIER : this.state === 'findings' ? HANDOFF_FINDINGS : this.state === 'decision' ? HANDOFF_DECISION : HANDOFF, taskIds: [], tasks: [], reviews: this.decisions, aiReviews: this.galleryReview && input.id !== HANDOFF_EARLIER_ID ? [this.galleryReviewRow()] : [], successorId: input.id === HANDOFF_EARLIER_ID ? RECORD_ID : null, reviewTargetId: null, associatedWorkspace: null, feedbackDelivery: {}, sourceAvailable: true, completion: null };
     if (path === 'results.list') return { results: [], total: 0 };
     if (path === 'results.prepare') {
       this.changed('Example handoff update requested. No agent was started');

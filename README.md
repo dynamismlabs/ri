@@ -26,7 +26,7 @@ The fuller product thinking lives in [`docs/prd.md`](docs/prd.md).
 
 - **Framework:** Next.js 16 (App Router), React 19, TypeScript
 - **Database:** SQLite (`better-sqlite3`) + Drizzle ORM, vector search via `sqlite-vec`
-- **AI:** subscription harnesses via `@agentex/agent` (Claude Code, Codex, Cursor, OpenCode, Antigravity) for chat and background AI; OpenAI via the Vercel AI SDK for embeddings only
+- **AI:** subscription harnesses via `@agentex/agent` (Claude Code, Codex, Cursor, OpenCode, Antigravity) for chat and background AI; a local embedding model (EmbeddingGemma, on onnxruntime) for search by meaning
 - **UI:** Tailwind CSS v4, shadcn/ui (Radix), Vercel AI Elements, Tiptap
 - **State:** TanStack Query
 - **CLI:** Commander, packaged via tsup
@@ -54,7 +54,7 @@ pnpm dev                  # Next dev, brain at ~/ri-dev, port 42241
 
 Open [http://localhost:42241](http://localhost:42241).
 
-Agent features run through a coding CLI you already use and are signed in to (Claude Code, Codex, Cursor, OpenCode, or Google's Antigravity CLI `agy`), so no model API key is required. Optional keys in `.env.local`: `OPENAI_API_KEY` enables embeddings / semantic search, `GROQ_API_KEY` enables cloud speech-to-text (Parakeet covers STT locally without it).
+Agent features run through a coding CLI you already use and are signed in to (Claude Code, Codex, Cursor, OpenCode, or Google's Antigravity CLI `agy`), so no model API key is required. Search by meaning runs on the computer too: a personal Home downloads a small model (about 210 MB) on its first start and indexes itself, with no key (docs/search.md). Optional in `.env.local` for development: `GROQ_API_KEY` enables cloud speech-to-text (Parakeet covers STT locally without it).
 
 > **Native modules:** pnpm blocks postinstall scripts by default. `better-sqlite3` and `sqlite-vec` need them to build their `.node` bindings — `pnpm approve-builds` enables them. If you skip it and see "Could not locate the bindings file" later, run `pnpm rebuild better-sqlite3` to recover. macOS needs Xcode Command Line Tools (`xcode-select --install`).
 
@@ -183,7 +183,7 @@ There are two distinct agent surfaces — don't conflate them:
   - The HTTP MCP server at `/api/home/[transport]`
 - **Natural-language MCP** at `/api/[transport]` — two tools (`query` / `update`) that route through `runMcpAgent` for free-form interpretation.
 
-Every handler dispatches through `src/lib/db/queries.ts` — never raw SQL. The query layer enforces embedding upserts, markdown-mirror sync, and attachment derivation, so agent writes hold the same invariants as human writes.
+Every handler dispatches through `src/lib/db/queries.ts` — never raw SQL. The query layer enforces search indexing, markdown-mirror sync, and attachment derivation, so agent writes hold the same invariants as human writes.
 
 ### Skills
 
@@ -232,7 +232,6 @@ pnpm db:push              # push Drizzle schema to SQLite
 pnpm db:generate          # generate migrations
 pnpm db:migrate           # run migrations
 pnpm db:studio            # Drizzle Studio
-pnpm db:embed             # backfill embeddings (needs OPENAI_API_KEY)
 
 # build
 pnpm build                # next build
@@ -264,7 +263,7 @@ src/
     db/                # Drizzle schema, queries (the only write path)
     coordinator/      # typed action registry → CLI + HTTP MCP
     mcp/               # NL MCP agent (query/update tools)
-    embeddings/        # sqlite-vec backfill + helpers
+    embeddings/        # search by meaning: local model, index, hybrid search
     config/paths.ts    # canonical brain-path resolution
 skills/tasks-notes/   # Cross-agent skill template; installed name composed from APP_SHORT_ID, global by default
 modules/parakeet-stt/  # voice submodule (Docker sidecar)
