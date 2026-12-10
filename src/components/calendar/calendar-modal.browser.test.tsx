@@ -1,4 +1,4 @@
-/** Real calendar shell and remembered view, with bounded synthetic range data. */
+/** Real calendar shell and opening defaults, with bounded synthetic range data. */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
 
@@ -11,8 +11,10 @@ beforeAll(async () => {
     import {CalendarModal} from '@/components/calendar/calendar-modal';
     import {openCalendarModal} from '@/lib/client/calendar-modal';
     document.documentElement.classList.toggle('dark',new URLSearchParams(location.search).get('theme')==='dark');
-    openCalendarModal();
-    createRoot(document.getElementById('root')).render(<TipProvider><CalendarModal/></TipProvider>);
+    openCalendarModal(new URLSearchParams(location.search).get('view')==='day'?{view:'day',date:'2026-10-05'}:{});
+    createRoot(document.getElementById('root')).render(<TipProvider>
+      <button onClick={()=>openCalendarModal()}>Open calendar</button><CalendarModal/>
+    </TipProvider>);
   `,
     [
       {
@@ -66,7 +68,7 @@ afterAll(async () => {
 });
 for (const theme of ['light', 'dark'])
   for (const width of [360, 900]) {
-    it(`uses tabs for whole calendar renderings and preserves the saved values (${width}px, ${theme})`, async () => {
+    it(`remembers the tab but opens on Week after a reload (${width}px, ${theme})`, async () => {
       const page = await fixture.browser.newPage({
         viewport: { width, height: 844 },
         hasTouch: width === 360,
@@ -104,7 +106,8 @@ for (const theme of ['light', 'dark'])
         await page.reload();
         await page.getByRole('dialog').waitFor();
         expect(await show.getByRole('tab', { name: 'Report' }).getAttribute('aria-selected')).toBe('true');
-        expect(await day.getAttribute('aria-pressed')).toBe('true');
+        expect(await day.getAttribute('aria-pressed')).toBe('false');
+        expect(await page.getByRole('button', { name: 'Week', exact: true }).getAttribute('aria-pressed')).toBe('true');
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
         const close = await page.getByRole('button', { name: 'Close calendar' }).boundingBox();
         expect(close!.x + close!.width).toBeLessThanOrEqual(width);
@@ -113,3 +116,35 @@ for (const theme of ['light', 'dark'])
       }
     });
   }
+
+it('ignores a previously saved Day view and reopens on Week after switching to Day', async () => {
+  const page = await fixture.browser.newPage();
+  try {
+    await page.addInitScript(() => localStorage.setItem('ri.calendar.view', 'day'));
+    await page.goto(fixture.url);
+    const week = page.getByRole('button', { name: 'Week', exact: true });
+    await expect.poll(() => week.getAttribute('aria-pressed')).toBe('true');
+    await page.getByRole('button', { name: 'Day', exact: true }).click();
+    expect(await page.getByRole('tabpanel').innerText()).toBe('Calendar day');
+    await page.getByRole('button', { name: 'Close calendar' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Open calendar', exact: true }).click();
+    await expect.poll(() => week.getAttribute('aria-pressed')).toBe('true');
+    expect(await page.getByRole('tabpanel').innerText()).toBe('Calendar range');
+  } finally {
+    await page.close();
+  }
+});
+
+it('honors a link that explicitly opens a particular day', async () => {
+  const page = await fixture.browser.newPage();
+  try {
+    await page.goto(`${fixture.url}/?view=day`);
+    const day = page.getByRole('button', { name: 'Day', exact: true });
+    await expect.poll(() => day.getAttribute('aria-pressed')).toBe('true');
+    expect(await page.locator('[data-slot="calendar-date"]').innerText()).toContain('Oct 5');
+    expect(await page.getByRole('tabpanel').innerText()).toBe('Calendar day');
+  } finally {
+    await page.close();
+  }
+});

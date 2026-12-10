@@ -783,11 +783,13 @@ view and Week view, the deck's day strip, the phone panel's Week button and
 `WeekOverlay`, and with it `calendar-store.ts`: a day click in the week now
 switches the modal to that day instead of jumping the panel.
 
-The modal has two views, the last one used remembered (`ri.calendar.view`,
-week to start): **Week** (Grid or List, as the overlay had, with deadline
-markers) and **Day** (the hour-axis `DayView`). Each open can ask for a view
-and a date (`openCalendarModal({ view, date })`); unsaid, it's the last view
-and today.
+The modal has two views: **Week** (Grid or List, as the overlay had, with
+deadline markers) and **Day** (the hour-axis `DayView`). Each open can ask
+for a view and a date (`openCalendarModal({ view, date })`); unsaid, it's
+Week and today. Since 2026-12-09, the previous Day or Week choice is no
+longer remembered, so an ordinary open always starts on the current week.
+Explicit Day links still open the requested day. The Calendar, List and
+Report tab choice remains remembered.
 
 Why the reversal of "day lives in the panel": the panel put the calendar in
 half a column and swapped it into the deck's place, and Trey asked for it to

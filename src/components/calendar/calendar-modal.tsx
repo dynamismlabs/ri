@@ -17,7 +17,7 @@ import { Button } from '@/components/system/button';
  * (`openCalendarModal`). Esc, the X or a click outside leaves you exactly
  * where you were, often an execution you were watching.
  *
- * Two spans of time, the one last used remembered:
+ * Two spans of time, opening on Week unless a link asks for Day:
  *
  *   - **Week** (the default): seven days, with task deadlines. A day's
  *     header opens that day.
@@ -61,8 +61,6 @@ import { viewKey } from '@/lib/client/active-view';
 import {
   closeCalendarModal,
   openCalendarModal,
-  readCalendarView,
-  rememberCalendarView,
   useCalendarModal,
   type CalendarView,
 } from '@/lib/client/calendar-modal';
@@ -173,7 +171,7 @@ export function CalendarModal() {
           {/* Keyed by the open, so each open starts from what it asked for. */}
           <CalendarBody
             key={openId}
-            initialView={view ?? readCalendarView()}
+            initialView={view}
             initialDate={date ?? todayLocalDate()}
           />
         </DialogPrimitive.Content>
@@ -184,7 +182,7 @@ export function CalendarModal() {
 
 function CalendarBody({ initialView, initialDate }: { initialView: CalendarView; initialDate: string }) {
   const today = todayLocalDate();
-  const [view, setViewState] = useState<CalendarView>(initialView);
+  const [view, setView] = useState<CalendarView>(initialView);
   // A date in what's shown: the day itself, or any day of the week.
   const [anchor, setAnchor] = useState(initialDate);
   const [tabChoice, setTabState] = useState<Tab>(readTab);
@@ -231,11 +229,6 @@ function CalendarBody({ initialView, initialDate }: { initialView: CalendarView;
     }
     return map;
   }, [tasks]);
-
-  const setView = useCallback((next: CalendarView) => {
-    rememberCalendarView(next);
-    setViewState(next);
-  }, []);
 
   const setTab = useCallback((next: Tab) => {
     try {

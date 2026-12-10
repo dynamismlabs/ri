@@ -64,7 +64,9 @@ In a team, search has **Chats** in place of **Stream**.
 ## Other ways to see your work
 
 - **Board**, in the rail: your tasks in columns by state, or what your agents are doing. ⌘⇧A opens it on your agents and ⌘⇧B on your tasks.
-- **Calendar**, in the rail: your week or day, with your agents' work beside your events. Each event shows its time in its calendar's color, events on calendars shared with you are fainter, and a red line marks now. ⌘⇧C opens it.
+- **Calendar**, in the rail: opens on the current week, with your agents' work beside your events. Switch to **Day** or click a day's heading for a closer look. Links to a specific day open that day. Each event shows its time in its calendar's color, events on calendars shared with you are fainter, and a red line marks now. ⌘⇧C opens it.
 - **Tasks** and **Notes**, on your Home: the full lists, with filters.
+
+Calendar includes all 24 hours, so you can scroll to early or late events. It usually opens around 7 AM, or just before an earlier event. When today is shown, the opening position keeps now and the next two hours in view. The number of hours you see at once depends on the space available. Scrolling by hand keeps your place while you read.
 
 When you join a Google Meet from Calendar, Ri asks Google to use the email of the connected calendar account. Sign in to that Google account in the browser that opens the link. Google may still ask you to choose an account or sign in.
