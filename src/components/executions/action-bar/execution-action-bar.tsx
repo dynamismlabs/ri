@@ -438,7 +438,8 @@ const THEME_BY_STATE: Record<Exclude<ActionState['kind'], 'prOpenInSync'>, ChipT
   moving: null,
   setupFailed: ROSE_THEME,
   dirty: AMBER_THEME,
-  behindBase: ORANGE_THEME,
+  // Nothing of its own yet, and being behind never blocks: worth knowing, not a warning.
+  behindBase: NEUTRAL_THEME,
   behindRemote: ORANGE_THEME,
   aheadNoPr: BLUE_THEME,
   branchNoPr: BLUE_THEME,

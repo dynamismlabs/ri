@@ -81,20 +81,27 @@ export type ChatStatusTone = 'green' | 'amber' | 'rose' | 'blue' | 'sky' | 'mute
 export interface ChatStatusDescription {
   /** The status in words, e.g. "Working" or "Finished 5m ago". */
   label: string;
-  /** Optional trailing detail, e.g. "background task running". */
+  /** Optional trailing detail, e.g. "your message is saved". */
   detail?: string;
   tone: ChatStatusTone;
   /** Live activity: the dot pulses. */
   pulse: boolean;
   /** Tooltip explaining what the status covers. None where the label says it all. */
   title?: string;
+  /**
+   * Nothing is happening and nothing is wrong: the turn is over, or there
+   * hasn't been one. The chat's bar leaves it out, since the last message
+   * already says when it finished.
+   */
+  quiet?: true;
 }
 
 /**
- * Words for the selected chat's status, shown next to the execution title.
- * Precise on purpose: a finished turn is not finished work, so the label
- * says "Finished 5m ago" rather than a vague "Ready". Background work that
- * outlives the turn stays visible as a detail.
+ * Words for the selected chat's status. The execution's bar shows it while
+ * something is happening or wrong, and leaves out a `quiet` one. Precise on
+ * purpose: a finished turn is not finished work, so the label says
+ * "Finished 5m ago" rather than a vague "Ready". Work that outlives the turn
+ * is named for what's still going.
  *
  * `formatAgo` is injected so tests don't depend on the clock. It returns
  * compact forms like "now", "5m", "2h", "Mar 12".
@@ -167,8 +174,7 @@ export function describeChatStatus(
         };
       }
       return {
-        label: lastOutcomeEventAt ? finished : 'Turn finished',
-        detail: 'background task running',
+        label: 'Background task running',
         // Not working: sky and still, never the green pulse of a live turn.
         tone: 'sky',
         pulse: false,
@@ -176,8 +182,8 @@ export function describeChatStatus(
       };
     case 'respond':
     case 'idle':
-      return { label: finished, tone: 'muted', pulse: false, title: turnNote };
+      return { label: finished, tone: 'muted', pulse: false, title: turnNote, quiet: true };
     case 'ready':
-      return { label: 'Not started', tone: 'muted', pulse: false, title: 'This chat has no turns yet.' };
+      return { label: 'Not started', tone: 'muted', pulse: false, title: 'This chat has no turns yet.', quiet: true };
   }
 }

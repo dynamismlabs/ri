@@ -20,8 +20,6 @@ import {
   Square,
   SquareTerminal,
 } from 'lucide-react';
-import { HomeLink as Link } from '@/components/home/home-link';
-import { useResultCapabilities, useResults } from '@/hooks/use-results';
 import { HOTKEYS } from '@/constants/commands';
 import type { DiffStats } from '@/lib/api/sessions';
 import { cn } from '@/lib/utils';
@@ -42,8 +40,8 @@ export interface ToolsListProps {
   scratchHasContent: boolean;
   /** The chats it started, when it has any (docs/started-chats.md). */
   started?: StartedSummary | null;
-  /** Execution id so the phone Tools sheet can link to Saved results. */
-  executionId?: string | null;
+  /** Handoffs are on, or this chat made some: Results is listed. */
+  hasResults: boolean;
   onShow: (view: PanelView) => void;
   /** Start the app and open Preview, on purpose. */
   onStartAndPreview: () => void;
@@ -69,7 +67,7 @@ export function ToolsList({
   linkedCount,
   scratchHasContent,
   started,
-  executionId,
+  hasResults,
   onShow,
   onStartAndPreview,
   terminal,
@@ -222,6 +220,7 @@ export function ToolsList({
       )}
       {row('files', <FileText size={15} />, 'Files', touch ? null : <Kbd aria-hidden>{HOTKEYS.goToFile.label}</Kbd>)}
       {terminal && <TerminalToolsRow {...terminal} touch={touch} />}
+      {hasResults && row('results', <FileCheck2 size={15} />, 'Results', null, 'What this chat has handed off to you')}
 
       <ToolsDivider />
       {row('notes', <ListTodo size={15} />, 'Notes & tasks', linkedCount > 0 ? <span>{linkedCount} linked</span> : null)}
@@ -242,27 +241,7 @@ export function ToolsList({
         <StartedSummaryText summary={started} />,
         'Chats this chat started, and where each one stands',
       )}
-      {touch && executionId && <ToolsResultsRow executionId={executionId} />}
     </div>
-  );
-}
-
-/** Saved results link inside the phone Tools sheet (keeps the phone header to one clean bar). */
-function ToolsResultsRow({ executionId }: { executionId: string }) {
-  const capabilities = useResultCapabilities();
-  const retained = useResults({ executionId, includeSuperseded: true, limit: 1 });
-  if (!capabilities.data?.handoffsEnabled && !retained.data?.length) return null;
-  return (
-    <Link
-      href={`/results?executionId=${encodeURIComponent(executionId)}`}
-      className="group flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14.5px] font-medium text-foreground/85 transition-colors hover:bg-muted/60 hover:text-foreground"
-    >
-      <span className="flex-shrink-0 text-muted-foreground group-hover:text-foreground">
-        <FileCheck2 size={15} />
-      </span>
-      <span className="truncate">Results</span>
-      <span className="ml-auto flex-shrink-0"><RowChevron /></span>
-    </Link>
   );
 }
 
@@ -446,6 +425,7 @@ export function ToolsBox(props: ToolsListProps) {
           <ToolsMini onClick={() => onShow('changes')} icon={<GitCompareArrows size={16} />} label={diffStats?.files ? `Changes · ${filesLabel(diffStats.files)}` : 'Changes'} badge={diffStats?.files ? 'bg-amber-500' : undefined} />
           <ToolsMini onClick={() => onShow('files')} icon={<FileText size={16} />} label="Files" />
           {terminal && <TerminalToolsMini {...terminal} />}
+          {props.hasResults && <ToolsMini onClick={() => onShow('results')} icon={<FileCheck2 size={16} />} label="Results" />}
           <ToolsStripDivider />
           <ToolsMini onClick={() => onShow('notes')} icon={<ListTodo size={16} />} label="Notes & tasks" />
           <ToolsMini onClick={() => onShow('scratch')} icon={<NotebookPen size={16} />} label="Scratchpad" badge={props.scratchHasContent ? 'bg-muted-foreground/70' : undefined} />

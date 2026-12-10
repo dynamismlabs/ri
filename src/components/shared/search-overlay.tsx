@@ -18,6 +18,7 @@ import { openSchedulesWindow } from '@/lib/client/schedules-window';
 import {
 	HOTKEYS, matchesHotkey,
 	PALETTE_COMMANDS,
+	SAVED_RESULTS_COMMAND,
 	THEME_COMMANDS,
 	SEARCH_FILTERS,
 	type PaletteCommand,
@@ -33,6 +34,7 @@ import { closeTaskBoard, openBoard } from '@/lib/client/task-board';
 import { openScratchpad, showDeckBeside, useScratchpadAvailable } from '@/components/scratchpad/scratchpad-host';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { closeCalendarModal, openCalendarModal } from '@/lib/client/calendar-modal';
+import { openResultsModal } from '@/lib/client/results-modal';
 import { appPlaces } from '@/components/apps/app-places';
 import { connectedAppsQuery } from '@/components/mcp-apps/catalog';
 import type { AnyPanelTab } from '@/types/dashboard';
@@ -123,6 +125,7 @@ export function SearchOverlay() {
   const executeCommand = useCallback((cmd: PaletteCommand) => {
     if (cmd.href) {
       setOpen(false);
+      if (cmd.id === SAVED_RESULTS_COMMAND.id && openResultsModal()) return;
       router.push(cmd.href);
       return;
     }

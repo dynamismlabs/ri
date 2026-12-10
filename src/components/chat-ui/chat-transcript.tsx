@@ -19,6 +19,7 @@ import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
 import { useTranscriptDensity } from '@/lib/client/transcript-density';
 import { coalesceApprovalRequests } from '@/lib/executions/integration-approvals';
 import { NO_RESPONSE_REQUESTED } from '@/lib/executions/conversation';
+import { isNoMessageReply } from '@/lib/heartbeat/prompt';
 import { partitionSubagentEvents } from '@/lib/executions/subagent';
 import { placeBackgroundReports } from '@/lib/executions/main-feed';
 import { deriveBackgroundTasks } from '@/hooks/use-background-tasks';
@@ -182,6 +183,17 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
     return -1;
   }, [renderEvents]);
 
+  // The reply the last turn ended on, which says how long ago that was. While
+  // the agent works, or before it has answered you, there's none.
+  const latestReplyId = useMemo(() => {
+    if (isRunning) return null;
+    for (let i = renderEvents.length - 1; i > lastUserIdx; i--) {
+      const e = renderEvents[i];
+      if (e.source === 'agent' && e.content && !isNoMessageReply(e.content)) return e.id;
+    }
+    return null;
+  }, [renderEvents, lastUserIdx, isRunning]);
+
   // Cursor for scroll-up paging + the layout-effect key that fires the
   // re-anchor: the RAW oldest event (unfiltered — that's what the pager
   // sends as `before` and what changes when an older page lands).
@@ -266,6 +278,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
               resultByCallId={density === 'condensed' ? resultByCallId : undefined}
               subagentEventsByCallId={subagentEventsByCallId}
               isLast={idx === renderEvents.length - 1}
+              isLatestReply={event.id === latestReplyId}
               // For `auth_required`: the trailing `result` event from the
               // same failed turn means `isLast` is false even though no
               // new user message has been sent. Treat the banner as still

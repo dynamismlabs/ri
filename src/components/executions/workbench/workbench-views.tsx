@@ -14,6 +14,8 @@ import { StartedChatsView } from './started-chats-view';
 import type { PanelView } from './workbench-state';
 import { Tip } from '@/components/ui/tip';
 import { BesideFileView } from '@/components/chat-ui/artifacts/artifact-beside';
+import { PREVIEW_HOST_ATTRIBUTE } from '@/components/chat-ui/artifacts/artifact-preview-store';
+import { ResultsBrowser } from '@/components/results/results-browser';
 
 /** Everything the workbench's views need, gathered once by the execution view. */
 export interface WorkbenchViewContext {
@@ -30,6 +32,11 @@ export interface WorkbenchViewContext {
   controller: PreviewController;
   selectedPath: string | null;
   onSelectFile: (path: string | null) => void;
+  /** The handoff open in Results, or null for its list. */
+  resultId: string | null;
+  onSelectResult: (resultId: string | null) => void;
+  /** Results is listed: handoffs are on, or this chat made some. */
+  hasResults: boolean;
   fileHistory: FileHistoryEntry[];
   onReferenceInChat: (relativePath: string) => void;
   onInsertChip: (attrs: EntityChipInsert) => void;
@@ -103,6 +110,20 @@ export function WorkbenchViewBody({ view, ctx, active = true }: { view: PanelVie
           onReferenceInChat={ctx.onReferenceInChat}
         />
       );
+    case 'results':
+      // Every tab of a chat shares its results, as it does its files. A file
+      // in one opens beside the chat, like the chat's own.
+      return ctx.worktreeId !== ctx.sessionId ? (
+        <section aria-label="Results" {...{ [PREVIEW_HOST_ATTRIBUTE]: ctx.besideHost }} className="h-full min-h-0">
+          <ResultsBrowser
+            key={ctx.worktreeId}
+            executionId={ctx.worktreeId}
+            resultId={ctx.resultId}
+            onSelect={ctx.onSelectResult}
+            empty="When this chat finishes work for you to check, it shows here."
+          />
+        </section>
+      ) : null;
     case 'started':
       // An execution's chats started them. A chat without an execution has none to list.
       return ctx.worktreeId !== ctx.sessionId

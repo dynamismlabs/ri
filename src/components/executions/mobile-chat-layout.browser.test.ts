@@ -130,7 +130,7 @@ beforeAll(async () => {
                   workspace={workspace}
                   onClose={() => navigation.goHome()}
                   isRunning={false}
-                  hasBackgroundTasks={false}
+                  hasBackgroundTasks
                   onOpenTools={() => window.__events.push(['openTools'])}
                   onNewChat={() => window.__events.push(['newChat'])}
                 />

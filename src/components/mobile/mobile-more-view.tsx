@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
 import { useResultCapabilities } from '@/hooks/use-results';
 import { SAVED_RESULTS_COMMAND } from '@/constants/commands';
+import { openResultsModal } from '@/lib/client/results-modal';
 import { SegmentedControl } from '@/components/system/segmented-control';
 import { THEME_OPTIONS } from '@/components/settings/sections/theme-settings';
 
@@ -63,7 +64,7 @@ export function MobileMoreView() {
     { id: 'stream' as const, label: 'Stream', icon: Activity, action: () => setSubView('stream') },
     { id: 'calendar' as const, label: 'Calendar', icon: Calendar, action: () => setSubView('calendar') },
     { id: 'areas' as const, label: 'Areas', icon: Layers, action: () => openAreasList() },
-    ...(capabilities.data?.handoffsEnabled ? [{ id: 'results' as const, label: SAVED_RESULTS_COMMAND.label, icon: FileCheck2, action: () => router.push(SAVED_RESULTS_COMMAND.href) }] : []),
+    ...(capabilities.data?.handoffsEnabled ? [{ id: 'results' as const, label: SAVED_RESULTS_COMMAND.label, icon: FileCheck2, action: () => { if (!openResultsModal()) router.push(SAVED_RESULTS_COMMAND.href); } }] : []),
     { id: 'apps' as const, label: 'Apps', icon: LayoutGrid, action: () => setActiveView({ kind: 'apps', route: '' }) },
   ];
 
