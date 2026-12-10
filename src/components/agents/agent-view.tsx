@@ -10,13 +10,13 @@ import { WorkContext, useWorkActivity, useWorkNavigation, type WorkNavigation } 
 import { useWorkspace } from '@/hooks/use-workspaces';
 import { useElementWidth } from '@/hooks/use-element-width';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
-import { DEFAULT_AGENT_TAB, readLastAgentTab, writeLastAgentTab } from '@/lib/client/agent-view-tab';
+import { AGENT_PANE_LABEL, DEFAULT_AGENT_TAB, readLastAgentTab, writeLastAgentTab } from '@/lib/client/agent-view-tab';
 import { workspaceFolder } from '@/lib/folders/source';
 import type { AgentTab } from '@/types/dashboard';
 
 import { AgentHeader } from './agent-header';
 import { AgentChatPanel } from './agent-chat-panel';
-import { AGENT_TOOL_TABS, AgentTools, type BesideChatTab } from './agent-tools';
+import { AGENT_TOOL_TABS, AgentToolPanels, AgentTools, type BesideChatTab } from './agent-tools';
 import { AgentToolsBox } from './agent-tools-box';
 import { DEFAULT_TOOLS_PCT, useAgentLayout } from './use-agent-layout';
 import { PanelSplit, TerminalSplit, type TerminalSlot } from '@/components/executions/workbench/workbench-layout';
@@ -44,9 +44,10 @@ import { useBesidePreview, useBesideRegion } from '@/components/chat-ui/artifact
  * checkout, and only where an execution has one: the desktop layout.
  *
  * Measured, not viewport-based: below `NARROW_WIDTH` of its own width (a
- * phone, a tablet, a squeezed window) it shows one pane at a time, chat
- * first, with a Chat / Tools switch in the header. Both panes stay mounted,
- * so switching keeps the chat's draft and a terminal's scrollback.
+ * phone, a tablet, a squeezed window) it shows one pane at a time, the main
+ * chat first, with one row of tabs in the header: Agent (the main chat),
+ * Chats, Files, Preview, Setup. The chat stays mounted, and a tool once visited, so
+ * switching keeps the chat's draft and a file tree's open folders.
  *
  * A chat opened from inside the view (a link in the main chat, a row in
  * Overview, a chat chip) opens in the tools as one more tab, beside the main
@@ -64,7 +65,8 @@ const noopSubscribe = () => () => {};
 /** Below this container width the view shows one pane at a time. */
 const NARROW_WIDTH = 820;
 
-export type AgentPane = 'chat' | 'tools';
+/** What one-pane mode shows: the main chat, or one of the tools. */
+export type AgentPane = 'chat' | AgentTab;
 
 export function AgentView({
   workspaceId,
@@ -103,8 +105,9 @@ export function AgentView({
   // The terminal goes where an execution has one: the desktop layout. The
   // phone and tablet are thin clients (docs/execution-view-spec.md, "Phone").
   const terminalHere = useViewportTier() === 'desktop';
-  // A tab in the URL means the user asked for a tool, so narrow mode opens on it.
-  const [pane, setPane] = useState<AgentPane>(() => (tab ? 'tools' : 'chat'));
+  // One pane at a time: whether the main chat is on screen, or the tool the
+  // tabs say. A tab in the URL means the user asked for a tool, so it opens on it.
+  const [onChat, setOnChat] = useState(!tab);
   const { data: workspace, error, fetchStatus, refetch } = useWorkspace(workspaceId);
   const navigation = useWorkNavigation();
   const activity = useWorkActivity();
@@ -181,6 +184,20 @@ export function AgentView({
       else openAgent(workspaceId, next, chatSessionId);
     },
     [openAgent, onNavigate, besideChat, workspaceId, storageId, chatSessionId, dispatch],
+  );
+
+  // One pane at a time, a tab is the main chat or a tool. The URL says which,
+  // so Back from a chat returns to the list it was opened from.
+  const selectPane = useCallback(
+    (next: AgentPane) => {
+      setOnChat(next === 'chat');
+      if (next !== 'chat') selectTab(next);
+      else if (tab) {
+        if (onNavigate) onNavigate(undefined, besideChat ? { id: besideChat.id } : null);
+        else openAgent(workspaceId, undefined, chatSessionId);
+      }
+    },
+    [selectTab, tab, onNavigate, besideChat, openAgent, workspaceId, chatSessionId],
   );
 
   const toggleTools = useCallback(() => dispatch({ type: 'toggleTools' }), [dispatch]);
@@ -283,12 +300,12 @@ export function AgentView({
     enabled: onScreen && !!workspace,
     toggleTerminal: terminalHere ? toggleTerminal : undefined,
     toggleTools: () => {
-      if (narrow) setPane((p) => (p === 'tools' ? 'chat' : 'tools'));
+      if (narrow) selectPane(onChat ? activeTab : 'chat');
       else toggleTools();
     },
     goToFile: () => {
-      if (narrow) setPane('tools');
-      else openTools();
+      if (narrow) return selectPane('files');
+      openTools();
       selectTab('files');
     },
     treeSearchRoot: () => rootRef.current?.querySelector('[data-agent-tab="files"]') ?? null,
@@ -330,8 +347,8 @@ export function AgentView({
   }
 
   // The tools box floats over the main chat while the panel is closed, as
-  // the execution view's does. One pane at a time has the Chat / Tools
-  // switch instead.
+  // the execution view's does. One pane at a time has the header's tabs
+  // instead.
   const archived = workspace.status === 'archived';
   const terminalToggle = terminalHere ? { open: shape.terminalOpen, onToggle: toggleTerminal } : undefined;
   const toolsBox = onScreen && !narrow && !shape.toolsOpen ? (
@@ -343,7 +360,7 @@ export function AgentView({
       chat={besideId ? { id: besideId, onShow: showChatFromBox } : null}
     />
   ) : null;
-  const chat = <AgentChatPanel key={workspace.id} workspace={workspace} sessionId={chatSessionId} overlay={toolsBox} />;
+  const chat = <AgentChatPanel key={workspace.id} workspace={workspace} sessionId={chatSessionId} overlay={toolsBox} titled={!narrow} />;
   const chatTab: BesideChatTab | null = besideId
     ? { id: besideId, active: chatActive, onShow: showChat, onClose: closeBeside, onOpenChat: openBeside, onOpenFull: openFull }
     : null;
@@ -353,9 +370,9 @@ export function AgentView({
       workspace={workspace}
       tab={activeTab}
       onSelectTab={selectTab}
-      file={narrow ? null : { host: besideHost, active: fileActive, onShow: showFile }}
+      file={{ host: besideHost, active: fileActive, onShow: showFile }}
       chat={chatTab}
-      panel={narrow ? null : {
+      panel={{
         maximized: shape.maximized,
         onToggleMaximize: () => dispatch({ type: 'toggleMaximize' }),
         onClose: () => dispatch({ type: 'closeTools' }),
@@ -381,27 +398,27 @@ export function AgentView({
   } : null;
 
   return frame(
-    <SegmentedRoot mode="tabs" value={pane} onChange={setPane}>
+    <SegmentedRoot<AgentPane> mode="tabs" value={onChat ? 'chat' : activeTab === 'started' ? 'overview' : activeTab} onChange={selectPane}>
       <AgentHeader
         workspace={workspace}
         terminal={terminalToggle}
         tools={narrow ? undefined : { open: shape.toolsOpen, onToggle: toggleTools, showLabel }}
         onBack={onBack}
-        pane={narrow ? { value: pane, onChange: setPane } : undefined}
+        tabs={narrow}
       />
       <TerminalSplit terminal={terminal}>
         {narrow ? (
           <div className="relative flex-1 min-h-0">
-            {(['chat', 'tools'] as const).map((p) => (
-              <SegmentedPanel
-                key={p}
-                value={p}
-                preserveLayout
-                className="absolute inset-0 flex flex-col min-h-0"
-              >
-                {p === 'chat' ? chat : tools}
-              </SegmentedPanel>
-            ))}
+            <SegmentedPanel value="chat" preserveLayout className="absolute inset-0 flex flex-col min-h-0">
+              {chat}
+            </SegmentedPanel>
+            <AgentToolPanels
+              key={workspace.id}
+              workspace={workspace}
+              tab={onChat ? null : activeTab}
+              onSelectTab={selectTab}
+              startedInChats
+            />
           </div>
         ) : (
           <PanelSplit
@@ -410,7 +427,7 @@ export function AgentView({
             chat={chat}
             chatHost={besideHost}
             chatStrip={{
-              label: chatSessionId ? 'Chat' : 'Main chat',
+              label: AGENT_PANE_LABEL,
               status:
                 mainChatId && activity.pendingInputSessionIds.has(mainChatId)
                   ? 'needsInput'

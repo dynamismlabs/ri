@@ -1,5 +1,7 @@
 'use client';
 import { StartedMark } from '@/components/workspaces/started-mark';
+import { StartedChatsView } from '@/components/executions/workbench/started-chats-view';
+import { useStartedSummary } from '@/hooks/use-started-chats';
 import { InlineAction } from '@/components/system/inline-action';
 
 import { StatusBadge } from '@/components/system/status-badge';
@@ -35,18 +37,34 @@ type RowState = 'approve' | 'unread' | 'working' | 'idle';
  * with a dot for its state; Unread, what wants you; Working, what's running.
  * Each tab carries its count, so the row of tabs says what needs you and
  * what's running before you pick one. The tab is remembered across agents.
- * All also holds the tasks its chats are working and its previews.
+ * All also holds the tasks its chats are working and its previews. On a phone
+ * a fourth tab, Started, holds the chats its main chat started.
  */
 export function AgentOverview({
   workspace,
   onSelectTab,
+  startedShown,
 }: {
   workspace: WorkspaceRecord;
   onSelectTab: (tab: AgentTab) => void;
+  /**
+   * Whether Started chats is picked, where it's a filter here: one pane at a
+   * time (a phone), whose tabs have no room for one of its own. Left out
+   * beside the main chat, where it has its tab.
+   */
+  startedShown?: boolean;
 }) {
   const { needsYou, needsYouInactive, working, pinned, pinnedInactive, unpinned, unpinnedInactive, all, isLoading } =
     useAgentExecutions(workspace.id);
-  const [lens, setLens] = useAgentChatLens();
+  const [savedLens, setLens] = useAgentChatLens();
+  const started = useStartedSummary({ workspaceId: workspace.id });
+  const hasStarted = startedShown !== undefined && (started.count > 0 || startedShown);
+  const lens = startedShown ? 'started' : savedLens;
+  const pickLens = (next: AgentChatLens | 'started') => {
+    if (next === 'started') return onSelectTab('started');
+    setLens(next);
+    if (startedShown) onSelectTab('overview');
+  };
   const archived = workspace.status === 'archived';
 
   if (isLoading) {
@@ -57,7 +75,7 @@ export function AgentOverview({
     );
   }
 
-  if (all.length === 0) {
+  if (all.length === 0 && !hasStarted) {
     return (
       <div className="flex-1 flex items-center justify-center text-center px-8">
         <div>
@@ -65,7 +83,7 @@ export function AgentOverview({
           <p className="text-[11px] text-muted-foreground/80 mt-1 max-w-xs">
             {archived
               ? 'This agent is archived.'
-              : `Start a chat in ${workspace.name}, or ask its main chat to start one for you.`}
+              : `Start a chat in ${workspace.name}, or ask the agent to start one for you.`}
           </p>
           {!archived && (
             <Button
@@ -92,9 +110,9 @@ export function AgentOverview({
   const state = (s: RailSession): RowState => states.get(s.id) ?? 'idle';
 
   return (
-    <ChatLenses value={lens} onChange={setLens} className="flex-1 min-h-0 flex flex-col">
+    <ChatLenses<AgentChatLens | 'started'> value={lens} onChange={pickLens} className="flex-1 min-h-0 flex flex-col">
       <div className="flex-shrink-0 px-3 pt-3 pb-2">
-        <ChatLensBar<AgentChatLens>
+        <ChatLensBar<AgentChatLens | 'started'>
           label={`Show chats in ${workspace.name}`}
           options={[
             { value: 'all', label: 'All' },
@@ -106,10 +124,14 @@ export function AgentOverview({
               pulse: needsYou.some((n) => n.bucket === 'needsApproval'),
             },
             { value: 'working', label: 'Working', count: working.length, tone: 'working' },
+            ...(hasStarted
+              ? [{ value: 'started' as const, label: 'Started', count: started.needs, tone: 'attention' as const, ariaLabel: 'Started chats' }]
+              : []),
           ]}
         />
       </div>
       <ChatLensPanel value="all" className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-5">
+        {all.length === 0 && <LensEmpty text="No chats yet." />}
         {pinned.length + pinnedInactive.length > 0 && (
           <Section title="Pinned" icon={<Pin size={10} className="-rotate-45" />} count={pinned.length} showBody>
             {pinned.map((s) => (
@@ -163,6 +185,9 @@ export function AgentOverview({
             <ExecutionRow key={s.id} session={s} state="working" />
           ))}
         </div>
+      </ChatLensPanel>
+      <ChatLensPanel value="started" className="flex flex-1 min-h-0 flex-col">
+        <StartedChatsView scope={{ workspaceId: workspace.id }} starter="The agent" />
       </ChatLensPanel>
     </ChatLenses>
   );
@@ -266,7 +291,8 @@ function ExecutionRow({ session, state, inactive = false }: { session: RailSessi
         </div>
       </div>
       <div className="relative flex items-center flex-shrink-0 text-[10px] min-h-5">
-        <span className="transition-opacity group-hover:opacity-0 group-has-data-[state=open]:opacity-0">
+        {/* The menu takes the age's place on hover. A touch screen shows both, side by side. */}
+        <span className="transition-opacity pointer-coarse:mr-6 pointer-fine:group-hover:opacity-0 pointer-fine:group-has-data-[state=open]:opacity-0">
           {state === 'approve' ? (
             <span className="font-medium text-amber-500/90">approve</span>
           ) : state === 'working' ? (

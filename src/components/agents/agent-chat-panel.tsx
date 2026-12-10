@@ -15,6 +15,7 @@ import { ReadStateButton } from '@/components/chat-ui/read-state-button';
 import { Tip } from '@/components/ui/tip';
 import { useSession } from '@/hooks/use-execution';
 import { useWorkNavigation } from '@/contexts/work-context';
+import { AGENT_PANE_LABEL } from '@/lib/client/agent-view-tab';
 import { TOOLS_BOX_CLEARANCE } from '@/components/executions/workbench/tools-box';
 
 /**
@@ -27,11 +28,14 @@ export function AgentChatPanel({
   workspace,
   sessionId,
   overlay,
+  titled = true,
 }: {
   workspace: WorkspaceRecord;
   sessionId?: string;
   /** Floats over the chat's right side, which pads clear of it: the tools box while the tools are closed. */
   overlay?: ReactNode;
+  /** Say "Agent" over it. Not under a tab that already does (a phone). */
+  titled?: boolean;
 }) {
   const newChat = useNewMainChat(workspace.id);
   const archived = workspace.status === 'archived';
@@ -49,7 +53,7 @@ export function AgentChatPanel({
     <div className="flex flex-col h-full min-h-0">
       <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-1 border-b border-border/50">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="text-[9.5px] font-bold text-muted-foreground">{sessionId ? saved?.label ?? 'Chat' : 'Main chat'}</span>
+          {(titled || sessionId) && <span className="text-[9.5px] font-bold text-muted-foreground">{sessionId ? saved?.label ?? 'Chat' : AGENT_PANE_LABEL}</span>}
           {elsewhere && (
             <Tip
               label={

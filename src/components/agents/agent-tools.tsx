@@ -56,12 +56,11 @@ export interface BesideChatTab {
 }
 
 /**
- * The agent view's tools panel, with the execution view's strip
- * (`WorkbenchPanel`): underlined tabs whose labels fold to icons in a narrow
- * panel, then expand and close at the right. A tab stays mounted once
- * visited, so the file tree keeps its expanded folders and a preview its
- * page when the user flips between tabs. Keyed by agent in `AgentView`, so
- * moving to another agent starts fresh.
+ * The agent view's tools panel beside the main chat, with the execution
+ * view's strip (`WorkbenchPanel`): underlined tabs whose labels fold to icons
+ * in a narrow panel, then expand and close at the right. Keyed by agent in
+ * `AgentView`, so moving to another agent starts fresh. One pane at a time
+ * has no panel: its tabs are in the header, over `AgentToolPanels`.
  *
  * A file or a chat opened from the main chat joins the strip after the
  * tools, in front until another tab is picked, with × to put it away.
@@ -81,36 +80,16 @@ export function AgentTools({
   file?: { host: string; active: boolean; onShow: () => void } | null;
   /** The chat beside the main chat. */
   chat?: BesideChatTab | null;
-  /** Expand and close, beside the main chat. One pane at a time has the Chat / Tools switch instead. */
-  panel?: { maximized: boolean; onToggleMaximize: () => void; onClose: () => void } | null;
+  /** Expand and close. */
+  panel: { maximized: boolean; onToggleMaximize: () => void; onClose: () => void };
 }) {
   const [measure, width] = useElementWidth<HTMLDivElement>();
   const tier = useViewportTier();
   const chatActive = !!chat?.active;
   const fileActive = !!file?.active && !chatActive;
   const toolActive = !fileActive && !chatActive;
-  // Every tab the user has opened in this agent, the current one included.
-  // Derived during render, so a tab that arrives through the URL mounts
-  // straight away.
   const started = useStartedSummary({ workspaceId: workspace.id });
   const tabs = agentToolTabs(started.count > 0, tab);
-  const [visited, setVisited] = useState<ReadonlySet<AgentTab>>(() => new Set([tab]));
-  if (!visited.has(tab)) setVisited(new Set(visited).add(tab));
-
-  const body = (id: AgentTab): ReactNode => {
-    switch (id) {
-      case 'overview':
-        return <AgentOverview workspace={workspace} onSelectTab={onSelectTab} />;
-      case 'started':
-        return <StartedChatsView scope={{ workspaceId: workspace.id }} starter="The main chat" />;
-      case 'files':
-        return <AgentFiles workspace={workspace} />;
-      case 'preview':
-        return <AgentPreview workspace={workspace} active={tab === 'preview'} onOpenSetup={() => onSelectTab('setup')} />;
-      case 'setup':
-        return <AgentSetup workspace={workspace} />;
-    }
-  };
 
   return (
     <SegmentedRoot asChild mode="tabs" value={toolActive ? tab : null} onChange={onSelectTab}>
@@ -129,7 +108,7 @@ export function AgentTools({
               value: t.id,
               label: t.label,
               icon: <t.Icon />,
-              onDoubleClick: panel?.onToggleMaximize,
+              onDoubleClick: panel.onToggleMaximize,
             }))}
           />
           {/* Outside the tab list, which may hold only tabs: these two carry their ×. */}
@@ -168,29 +147,14 @@ export function AgentTools({
             </div>
           )}
           <span className="flex-1" />
-          {panel && (
-            <PanelWindowControls
-              maximized={panel.maximized}
-              onToggleMaximize={panel.onToggleMaximize}
-              onClose={panel.onClose}
-            />
-          )}
+          <PanelWindowControls
+            maximized={panel.maximized}
+            onToggleMaximize={panel.onToggleMaximize}
+            onClose={panel.onClose}
+          />
         </div>
         <div className="flex-1 min-h-0 relative">
-          {tabs.filter((t) => visited.has(t.id)).map((t) => (
-            // Inactive tabs stay laid out (so a preview or a file keeps its
-            // size) but are transparent and inert. Not `visibility: hidden`,
-            // which a descendant that sets `visibility: visible` would override
-            // and paint through the tab on screen.
-            <SegmentedPanel
-              key={t.id}
-              value={t.id}
-              preserveLayout
-              className="absolute inset-0 flex flex-col min-h-0"
-            >
-              {body(t.id)}
-            </SegmentedPanel>
-          ))}
+          <AgentToolPanels workspace={workspace} tab={tab} onSelectTab={onSelectTab} />
           {/* Mounted while there's a file, like a visited tab, so a PDF keeps its page behind another tab. */}
           {file && (
             <div
@@ -226,4 +190,67 @@ export function AgentTools({
       </div>
     </SegmentedRoot>
   );
+}
+
+/**
+ * What the tabs show, inside whichever tabs pick them: the panel's strip, or
+ * the header's tabs in one-pane mode. A tab stays mounted once visited, so
+ * the file tree keeps its expanded folders and a preview its page when the
+ * user flips between tabs.
+ */
+export function AgentToolPanels({
+  workspace,
+  tab,
+  onSelectTab,
+  startedInChats = false,
+}: {
+  workspace: WorkspaceRecord;
+  /** The tab in front, or null while the main chat is. */
+  tab: AgentTab | null;
+  onSelectTab: (tab: AgentTab) => void;
+  /** Started chats is a filter in Chats rather than a tab (one-pane mode). */
+  startedInChats?: boolean;
+}) {
+  const shown = startedInChats && tab === 'started' ? 'overview' : tab;
+  // Every tab the user has opened in this agent, the current one included.
+  // Derived during render, so a tab that arrives through the URL mounts
+  // straight away.
+  const [visited, setVisited] = useState<ReadonlySet<AgentTab>>(() => new Set(shown ? [shown] : []));
+  if (shown && !visited.has(shown)) setVisited(new Set(visited).add(shown));
+
+  const body = (id: AgentTab): ReactNode => {
+    switch (id) {
+      case 'overview':
+        return (
+          <AgentOverview
+            workspace={workspace}
+            onSelectTab={onSelectTab}
+            startedShown={startedInChats ? tab === 'started' : undefined}
+          />
+        );
+      case 'started':
+        return <StartedChatsView scope={{ workspaceId: workspace.id }} starter="The agent" />;
+      case 'files':
+        return <AgentFiles workspace={workspace} />;
+      case 'preview':
+        return <AgentPreview workspace={workspace} active={tab === 'preview'} onOpenSetup={() => onSelectTab('setup')} />;
+      case 'setup':
+        return <AgentSetup workspace={workspace} />;
+    }
+  };
+
+  return AGENT_TOOL_TABS.filter((t) => visited.has(t.id)).map((t) => (
+    // Inactive tabs stay laid out (so a preview or a file keeps its size) but
+    // are transparent and inert. Not `visibility: hidden`, which a descendant
+    // that sets `visibility: visible` would override and paint through the
+    // tab on screen.
+    <SegmentedPanel
+      key={t.id}
+      value={t.id}
+      preserveLayout
+      className="@container/panel absolute inset-0 flex flex-col min-h-0"
+    >
+      {body(t.id)}
+    </SegmentedPanel>
+  ));
 }

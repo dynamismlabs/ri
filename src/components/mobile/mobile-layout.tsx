@@ -27,8 +27,8 @@ export function MobileLayout() {
   // aren't affected.
   const isExecutionActive = activeSessionId !== null;
   // An agent's view takes the agents tab over the same way: its main chat
-  // full screen, its tools behind a Chat / Tools switch. Back returns to
-  // the list of agents.
+  // full screen, with its chats and tools as tabs. Back returns to the list
+  // of agents.
   const appRoute = activeView.kind === 'apps' ? activeView.route : null;
   const agentId = activeView.kind === 'agent' ? activeView.id : null;
   const agentTab = activeView.kind === 'agent' ? activeView.tab : undefined;

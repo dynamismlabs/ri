@@ -27,15 +27,17 @@ A folder is optional. An agent for planning a trip doesn't need one, and Ri make
 
 ## The agent page
 
-Open an agent from the rail. Its main chat is on the left, and beside it are tabs:
+Open an agent from the rail. On the left, **Agent** is where you talk to it. Beside it are tabs:
 
 - **Chats:** every chat in this agent, with **All**, **Unread** and **Working** filters.
-- **Started chats:** the chats its main chat handed work to, once it has any. See [Chats started by other chats](/docs/concepts/chats#chats-started-by-other-chats).
+- **Started chats:** the chats the agent started, once it has any. See [Chats started by other chats](/docs/concepts/chats#chats-started-by-other-chats).
 - **Files:** the agent's folder.
 - **Preview:** the project running, for an agent with a preview set up.
 - **Setup:** everything in the table above.
 
-A terminal opens at the bottom with Ctrl and the backtick key.
+On your phone, **Agent** is the first tab and the others sit beside it. Started chats are the **Started** filter in **Chats** there.
+
+On a computer, a terminal opens at the bottom with Ctrl and the backtick key.
 
 ## The agent's main chat
 
