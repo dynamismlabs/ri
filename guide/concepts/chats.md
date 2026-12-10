@@ -88,12 +88,20 @@ Open an unread chat and a **New** line marks where you left off, so in a long ch
 
 ## Work still going
 
-You should be able to tell at a glance whether a chat needs you or is still working. So the chat itself shows what its agent says and does, and a box at the end of the chat shows where the work stands:
+You should be able to tell at a glance whether a chat needs you or is still working. So the chat itself shows what its agent says and does, and a box at the end of the chat shows where the work stands.
 
-- **The plan.** For work with several steps, the agent keeps a to-do list, and the box shows it: what's done, what's under way, and what's still to come. Steps still to come tell you the agent isn't finished.
-- **Subagents** show under the step they're working for, with what each is doing now and how long it has run. Click one to read its steps beside the chat. Without a plan, they're listed under **Waiting on 2 subagents**, or **2 subagents working** while the agent is still busy.
-- **No reply needed.** When the agent has replied, said it needs nothing from you, and its subagents are still working, the box says so. It never says it while a question or approval is waiting. The agent continues when they finish, and you get a ping if it needs you. So you can leave and come back. The chat's status says **Waiting on 2 subagents** too.
-- **Commands it left running**, like a dev server for a preview, sit at the bottom of the box with **Stop**. A command can run for hours, so the chat doesn't wait on it.
+Once the agent stops, the first line of the box says what that means for you:
+
+- **No reply needed.** The agent said it needs nothing from you. If it will carry on by itself, the line says when, such as after its subagents finish. You can leave, and you get a ping if it needs you.
+- **Waiting on you.** A question or an approval is waiting, or the agent said it needs you.
+
+Under that, the box has up to three parts. **Blue means running now**, so if nothing is blue, nothing is running.
+
+- **Plan** is the agent's own to-do list, for work with several steps: what's done, what it's on and what's still to come.
+- **Subagents** are other agents it started to help, with what each is doing and how long it has run. Click one to read its steps beside the chat.
+- **Background commands** are things it left running, like a dev server for a preview, each with **Stop**. A command can run for hours, so the chat doesn't wait on it.
+
+In the top bar, the blue cubes count the subagents and background commands running in all your chats. Click them to see which chats. When nothing is running, they aren't there.
 
 When there's no box, nothing the chat started is still going. Each subagent's own steps also stay under the row that started it, and a command the agent left running says how it ended on that row: **in background**, **finished**, **failed** or **stopped**. In Claude Code chats you can stop a task from its details.
 

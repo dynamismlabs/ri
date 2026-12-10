@@ -7,6 +7,7 @@ import { unwrapOperation } from '@/lib/server/operation';
 let home: TestHome | undefined;
 afterEach(async () => {
   runnerState.backgroundTasks.clear();
+  runnerState.backgroundTaskFacts.clear();
   runnerState.runningSessions.clear();
   clearDeviceMirror('background-test-device');
   vi.restoreAllMocks();
@@ -56,6 +57,19 @@ it('uses live state after completion or a restart, even when historical starts r
   const rail = await read();
   expect(rail.backgroundSessionIds).toEqual([]);
   expect(rail.backgroundChats).toEqual([]);
+});
+
+it('says what each chat has running, and leaves out one only on a step of its turn', async () => {
+  const { session, sibling, read } = await setup();
+  const facts = (taskType: string, backgrounded: boolean) => ({ taskType, parentTaskId: null, backgrounded });
+  runnerState.backgroundTasks.set(session.id, new Set(['review', 'server']));
+  runnerState.backgroundTaskFacts.set(session.id, new Map([['review', facts('subagent', true)], ['server', facts('process', true)]]));
+  runnerState.backgroundTasks.set(sibling.id, new Set(['tests']));
+  runnerState.backgroundTaskFacts.set(sibling.id, new Map([['tests', facts('process', false)]]));
+  const rail = await read();
+  expect(rail.backgroundChats).toEqual([expect.objectContaining({ id: session.id, subagents: 1, commands: 1, taskCount: 2 })]);
+  // A restart would still cut it off, so the live list keeps it.
+  expect(rail.backgroundSessionIds).toContain(sibling.id);
 });
 
 it('includes background work reported by a connected device', async () => {

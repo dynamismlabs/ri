@@ -63,15 +63,15 @@ export function isPlanRow(row: { source: string; content: string | null }): bool
   return row.source === 'system' && row.content === PLAN_EVENT_CONTENT;
 }
 
-/** Plan rows → snapshots, oldest first. Rows that hold no plan are skipped. */
-export function planSnapshots(rows: readonly { source: string; content: string | null; createdAt: string; raw?: unknown }[]): PlanSnapshot[] {
-  const out: PlanSnapshot[] = [];
+/** The newest plan among these rows, or null when none holds one. */
+export function latestPlan(rows: readonly { source: string; content: string | null; createdAt: string; raw?: unknown }[]): PlanSnapshot | null {
+  let latest: PlanSnapshot | null = null;
   for (const row of rows) {
-    if (!isPlanRow(row)) continue;
+    if (!isPlanRow(row) || (latest && row.createdAt < latest.at)) continue;
     const plan = decodePlan(row.raw);
-    if (plan) out.push({ at: row.createdAt, ...plan });
+    if (plan) latest = { at: row.createdAt, ...plan };
   }
-  return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  return latest;
 }
 
 /** Whether any step is still to do or under way. A plan with none left is finished. */
@@ -79,43 +79,8 @@ export function planIsOpen(plan: Pick<PlanSnapshot, 'steps'> | null): boolean {
   return !!plan && plan.steps.some((step) => step.status === 'pending' || step.status === 'in_progress');
 }
 
-/** "3 of 5 steps done": the row's readable content, for search and logs. */
-export function planSummary(steps: readonly PlanStep[]): string {
-  const done = steps.filter((step) => step.status === 'completed').length;
-  return `${done} of ${steps.length} ${steps.length === 1 ? 'step' : 'steps'} done`;
-}
-
-/**
- * The step a piece of work belongs to: the one in progress when it started,
- * in the latest plan written by then. A reviewer started during "Review the
- * fix" stays under that step after the agent moves on, and goes unclaimed
- * (null, listed after the steps) once the agent drops that step. Work started
- * before any step was under way falls back to the step in progress now.
- */
-export function stepForWork(history: readonly PlanSnapshot[], startedAt: string | undefined, current: PlanSnapshot | null): string | null {
-  if (startedAt && current) {
-    let atStart: PlanSnapshot | null = null;
-    for (const snapshot of history) {
-      if (snapshot.at <= startedAt) atStart = snapshot;
-      else break;
-    }
-    const then = atStart?.steps.find((step) => step.status === 'in_progress');
-    if (then) return sameStep(then, atStart!, current)?.id ?? null;
-  }
-  return current?.steps.find((step) => step.status === 'in_progress')?.id ?? null;
-}
-
-/**
- * `step` from an earlier plan, found in `current`. Codex and OpenCode number
- * steps by position, so a step added or removed above shifts every id after
- * it: match the title first (with the same id, then alone). An id alone
- * counts only for a rename, a title the earlier plan didn't have. One it did
- * have is a different step that moved into that position.
- */
-function sameStep(step: PlanStep, earlier: PlanSnapshot, current: PlanSnapshot): PlanStep | null {
-  const byTitle = current.steps.find((s) => s.id === step.id && s.title === step.title)
-    ?? current.steps.find((s) => s.title === step.title);
-  if (byTitle) return byTitle;
-  const byId = current.steps.find((s) => s.id === step.id);
-  return byId && !earlier.steps.some((s) => s.title === byId.title) ? byId : null;
+/** "3 of 5 done". A dropped step is no longer part of the count. */
+export function planProgress(steps: readonly PlanStep[]): string {
+  const kept = steps.filter((step) => step.status !== 'cancelled');
+  return `${kept.filter((step) => step.status === 'completed').length} of ${kept.length} done`;
 }

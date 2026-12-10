@@ -50,7 +50,7 @@ import {
 import { renderEnvironment, resolveAgentFolders, resolveEnvironment, type EnvironmentReference } from './environment';
 import { buildReferenceFolderSessionConfig, referenceFolderProviderWiring } from '@/lib/reference-folders/session-config';
 import { resolveSkillDirsForSession } from '@/lib/executor/skills';
-import { decodeBackgroundTaskEvent, isActiveBackgroundTaskEvent } from '@/lib/executor/background-task-event';
+import { decodeBackgroundTaskEvent, isActiveBackgroundTaskEvent, mergeTaskFacts } from '@/lib/executor/background-task-event';
 import { removeOwnedProjectSkillLinks } from '@/lib/agent-skills/shipped';
 import { getHarnessRuntime, runtimeContextForHarness } from '@/lib/harness/runtime';
 import { redactHarnessRuntimeValue } from '@/lib/harness/redaction';
@@ -258,9 +258,16 @@ export function _recordBackgroundTaskEvent(chatSessionId: string, event: unknown
       ids.add(task.taskId);
       membershipChanged = true;
     }
+    const facts = state.backgroundTaskFacts.get(chatSessionId) ?? new Map();
+    facts.set(task.taskId, mergeTaskFacts(facts.get(task.taskId), task));
+    state.backgroundTaskFacts.set(chatSessionId, facts);
   } else if (ids) {
     membershipChanged = ids.delete(task.taskId);
-    if (ids.size === 0) state.backgroundTasks.delete(chatSessionId);
+    state.backgroundTaskFacts.get(chatSessionId)?.delete(task.taskId);
+    if (ids.size === 0) {
+      state.backgroundTasks.delete(chatSessionId);
+      state.backgroundTaskFacts.delete(chatSessionId);
+    }
   }
 
   if (!membershipChanged) return false;
@@ -274,6 +281,7 @@ export function _recordBackgroundTaskEvent(chatSessionId: string, event: unknown
 }
 
 function clearBackgroundTasks(chatSessionId: string): void {
+  state.backgroundTaskFacts.delete(chatSessionId);
   if (!state.backgroundTasks.delete(chatSessionId)) return;
   report(chatSessionId, { type: 'background_tasks', active: false, taskIds: [] });
 }
@@ -332,6 +340,7 @@ export function _resetExecutorState(): void {
   state.dispatchGenerations.clear();
   state.interruptGenerations.clear();
   state.backgroundTasks.clear();
+  state.backgroundTaskFacts.clear();
   state.openStreamTurns.clear();
   state.sessionInventories.clear();
   state.pendingRecycles.clear();
