@@ -1,7 +1,7 @@
 import type { ChatEventRecord } from '@/lib/api/dto/records';
 import { describe, expect, it } from 'vitest';
 
-import { buildTranscriptNodes, formatSpan, handoffPlacements, handoffSummaryInMessage, placeHandoffsLast, summarizeCounts, type TranscriptNode } from './transcript-grouping';
+import { buildTranscriptNodes, formatSpan, handoffPlacements, handoffSummaryInMessage, placeHandoffsLast, summarizeCounts, type TranscriptNode, turnEndIds } from './transcript-grouping';
 
 let seq = 0;
 function ev(source: string, extra: Partial<ChatEventRecord> = {}): ChatEventRecord {
@@ -279,6 +279,39 @@ describe('handoffs in the transcript', () => {
     const events = [ev('user'), first, ev('agent', { content: 'a' }), reply, ev('agent', { content: 'b' })];
     const order = placeHandoffsLast(events).map((event) => event.id);
     expect(order.indexOf(first.id)).toBeLessThan(order.indexOf(reply.id));
+  });
+
+  it('keeps a handoff under its own message when the agent carries on by itself', () => {
+    // A subagent reports back after the handoff, so the agent starts a turn nobody sent.
+    const user = ev('user');
+    const card = handoff('r1');
+    const answer = ev('agent', { content: 'TotalFinance is ready. OK to publish?' });
+    const report = ev('background_task', { raw: { type: 'background_task' } });
+    const later = [ev('tool_call'), ev('agent', { content: 'The review found two issues, so I\'m fixing them.', phase: 'commentary' }), ev('tool_call')];
+    const shown = [user, ev('tool_call'), card, answer, report, ...later];
+    const ends = turnEndIds([user, shown[1], card, answer, ev('result'), report, ...later], shown);
+    expect([...ends]).toEqual([answer.id]);
+    for (const density of ['full', 'condensed'] as const) {
+      const order = buildTranscriptNodes(shown, { isRunning: true, density, turnEnds: ends }).flatMap((node) => node.kind === 'event' ? [node.event.id] : []);
+      expect(order.slice(order.indexOf(answer.id), order.indexOf(answer.id) + 3)).toEqual([answer.id, card.id, report.id]);
+    }
+    // Its turn is done and nobody has answered it, so its next step still stands while the agent works on.
+    expect(handoffPlacements(shown, true, ends).get(card.id)).toEqual({ replaced: false, actionable: true, summarized: true, answerLength: 'TotalFinance is ready. OK to publish?'.length });
+    // Once answered, it doesn't, whichever turn the answer follows.
+    expect(handoffPlacements([...shown, ev('user')], true, ends).get(card.id)?.actionable).toBe(false);
+  });
+
+  it('keeps a handoff saved after its message, and one whose turn is still going, at the end of that turn', () => {
+    const user = ev('user');
+    const answer = ev('agent', { content: 'Done.' });
+    const card = handoff('r1');
+    const report = ev('background_task', { raw: { type: 'background_task' } });
+    const shown = [user, answer, card, report];
+    const ends = turnEndIds([user, answer, card, ev('result'), report], shown);
+    expect(placeHandoffsLast(shown, ends).map((event) => event.id)).toEqual([user.id, answer.id, card.id, report.id]);
+    const live = [user, card, ev('tool_call')];
+    expect(placeHandoffsLast(live, turnEndIds(live, live)).at(-1)?.id).toBe(card.id);
+    expect(handoffPlacements(live, true, new Set()).get(card.id)?.actionable).toBe(false);
   });
 
   it('folds a replaced handoff, offers the next step only while nothing came after, and leaves the summary to a final message', () => {
