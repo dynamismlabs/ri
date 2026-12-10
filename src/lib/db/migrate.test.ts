@@ -5,7 +5,8 @@ import { migrate as drizzleMigrate } from 'drizzle-orm/better-sqlite3/migrator';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { MigrationCompatibilityError, MigrationForeignKeyError, MigrationHistoryError, runMigrations } from './migrate';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
+import { keepsRows, MigrationCompatibilityError, MigrationForeignKeyError, MigrationHistoryError, runMigrations } from './migrate';
 
 /**
  * runMigrations exists because Drizzle's migrator applies migrations inside a
@@ -163,20 +164,63 @@ describe('runMigrations', () => {
     sqlite.prepare(`INSERT INTO child (id, parent_id) VALUES ('c4', 'gone')`).run();
     sqlite.pragma('foreign_keys = ON');
 
-    addMigration('0001_add_column', [`ALTER TABLE child ADD note text`]);
+    addMigration('0001_clear', [`UPDATE parent SET obsolete = NULL`]);
     expect(runMigrations(sqlite, dir)).toEqual({ applied: 1 });
   });
 
-  it('scans for broken links only when it applies something', () => {
+  it('scans for broken links only when a migration can touch existing rows', () => {
     runMigrations(sqlite, dir);
     const pragma = vi.spyOn(sqlite, 'pragma');
+    const scans = () => pragma.mock.calls.filter(([sql]) => sql === 'foreign_key_check').length;
     expect(runMigrations(sqlite, dir)).toEqual({ applied: 0 });
-    expect(pragma.mock.calls.map(([sql]) => sql)).not.toContain('foreign_key_check');
+    expect(scans()).toBe(0);
 
-    addMigration('0001_add_column', [`ALTER TABLE child ADD note text`]);
+    addMigration('0001_add', [
+      `ALTER TABLE child ADD note text`,
+      `CREATE TABLE extra (id text PRIMARY KEY NOT NULL, child_id text REFERENCES child(id))`,
+      `CREATE INDEX idx_extra_child ON extra (child_id)`,
+    ]);
     expect(runMigrations(sqlite, dir)).toEqual({ applied: 1 });
-    expect(pragma.mock.calls.filter(([sql]) => sql === 'foreign_key_check')).toHaveLength(2);
+    expect(scans()).toBe(0);
+
+    // One statement that touches rows is enough, wherever it comes in the batch.
+    addMigration('0002_add', [`ALTER TABLE extra ADD note text`]);
+    addMigration('0003_clear', [`CREATE INDEX idx_extra_note ON extra (note)`, `UPDATE parent SET obsolete = NULL`]);
+    expect(runMigrations(sqlite, dir)).toEqual({ applied: 2 });
+    expect(scans()).toBe(2);
     pragma.mockRestore();
+  });
+
+  it('knows which statements leave existing rows as they were', () => {
+    for (const sql of [
+      'CREATE TABLE `t` (`id` text PRIMARY KEY NOT NULL, FOREIGN KEY (`id`) REFERENCES `p`(`id`));',
+      'CREATE INDEX `i` ON `t` (`a`) WHERE ("t"."b" = \'x\');',
+      'CREATE UNIQUE INDEX `i` ON `t` (`a`);',
+      'DROP INDEX `i`;',
+      'ALTER TABLE `t` ADD `a` text;',
+      'ALTER TABLE `t` ADD COLUMN `a` integer DEFAULT 0 NOT NULL;',
+      'ALTER TABLE `t` ADD `a` text REFERENCES p(id);',
+      'ALTER TABLE `t` RENAME COLUMN "a" TO "b";',
+    ]) expect(keepsRows(sql), sql).toBe(true);
+    for (const sql of [
+      ...REBUILD_PARENT.filter((statement) => !statement.startsWith('CREATE')),
+      'UPDATE `t` SET `a` = 1;',
+      'DELETE FROM `t`;',
+      'ALTER TABLE `t` DROP COLUMN `a`;',
+      "ALTER TABLE `t` ADD `a` text DEFAULT 'gone' REFERENCES p(id);",
+      'CREATE TRIGGER `x` AFTER INSERT ON `t` BEGIN SELECT 1; END;',
+      // Two statements in one, and one this can't read.
+      'CREATE INDEX `i` ON `t` (`a`);\nDELETE FROM `t`;',
+      '-- a note\nCREATE INDEX `i` ON `t` (`a`);',
+    ]) expect(keepsRows(sql), sql).toBe(false);
+  });
+
+  it('reads the migrations Ri has shipped', () => {
+    const tags = (JSON.parse(fs.readFileSync('drizzle/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }).entries.map((entry) => entry.tag);
+    const touching = readMigrationFiles({ migrationsFolder: 'drizzle' })
+      .flatMap((migration, index) => (migration.sql.every(keepsRows) ? [] : [tags[index].slice(0, 4)]))
+      .filter((tag) => tag <= '0050');
+    expect(touching).toEqual(['0001', '0002', '0006', '0022', '0023', '0032', '0041']);
   });
 
   it('leaves foreign keys on whether or not anything was pending', () => {
