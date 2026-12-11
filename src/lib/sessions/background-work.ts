@@ -1,0 +1,45 @@
+/**
+ * What a chat has running in the background, counted the way the plan box
+ * shows it (docs/chat-sessions.md, "The plan box"): the subagents its agent
+ * started, and the commands it left running. A subagent's own helpers report
+ * to it rather than to the agent, and a foreground command is the step the
+ * agent is on, so neither counts.
+ *
+ * The rail asks this on every refresh, so it reads what the runner remembers.
+ * Only a task this process was never told about (one on a connected device)
+ * is looked up in the chat's events.
+ */
+import { listBackgroundTaskEvents } from '@/lib/db/queries';
+import { decodeBackgroundTaskEvent, isLeftRunning, isSubagentTaskType, mergeTaskFacts, type BackgroundTaskFacts } from '@/lib/executor/background-task-event';
+import { backgroundTaskFacts, listBackgroundTaskIds } from '@/lib/executor/live-state';
+
+export interface BackgroundWork {
+  subagents: number;
+  /** Includes a task nothing describes: it's running, so it's never hidden. */
+  commands: number;
+}
+
+export function backgroundWork(chatSessionId: string): BackgroundWork {
+  const ids = listBackgroundTaskIds(chatSessionId);
+  if (ids.length === 0) return { subagents: 0, commands: 0 };
+  const known = backgroundTaskFacts(chatSessionId);
+  const read = factsFromEvents(chatSessionId, ids.filter((id) => !known.has(id)));
+  const work: BackgroundWork = { subagents: 0, commands: 0 };
+  for (const id of ids) {
+    const facts = known.get(id) ?? read.get(id);
+    if (facts?.parentTaskId) continue;
+    if (isSubagentTaskType(facts?.taskType)) work.subagents += 1;
+    else if (isLeftRunning(facts ?? {})) work.commands += 1;
+  }
+  return work;
+}
+
+function factsFromEvents(chatSessionId: string, taskIds: readonly string[]): Map<string, BackgroundTaskFacts> {
+  const facts = new Map<string, BackgroundTaskFacts>();
+  if (taskIds.length === 0) return facts;
+  for (const event of listBackgroundTaskEvents(chatSessionId, taskIds)) {
+    const task = decodeBackgroundTaskEvent(event.raw);
+    if (task) facts.set(task.taskId, mergeTaskFacts(facts.get(task.taskId), task));
+  }
+  return facts;
+}

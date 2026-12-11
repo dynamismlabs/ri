@@ -1,7 +1,7 @@
 /**
- * `listPlanEvents`: a chat's stored plans for the plan box. The latest plan
- * can sit far behind the loaded transcript page once subagents stream their
- * steps, so it is read through its own partial index, never a session walk.
+ * `getLatestPlanEvent`: a chat's latest plan for the plan box. It can sit far
+ * behind the loaded transcript page once subagents stream their steps, so it
+ * is read through its own partial index, never a session walk.
  * Rows go through `parseStreamEvent`, as in the app.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -10,7 +10,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { APP_SHORT_ID } from '@/constants/app';
 
-describe('listPlanEvents', () => {
+describe('getLatestPlanEvent', () => {
   let tmpDir: string;
   const appRootEnv = `${APP_SHORT_ID.toUpperCase()}_ROOT`;
   const dbPathEnv = `${APP_SHORT_ID.toUpperCase()}_DB_PATH`;
@@ -58,28 +58,25 @@ describe('listPlanEvents', () => {
     return { q, sessionId: session.id };
   }
 
-  it('stores a plan as a system row the transcript skips', async () => {
+  it('is this chat\'s newest plan, stored as a system row the transcript skips', async () => {
     const { q, sessionId } = await seed();
-    const rows = q.listPlanEvents(sessionId);
-    expect(rows.map((r) => [r.source, r.content])).toEqual([['system', 'plan'], ['system', 'plan']]);
+    const row = q.getLatestPlanEvent(sessionId)!;
+    expect([row.source, row.content]).toEqual(['system', 'plan']);
+    const { latestPlan } = await import('@/lib/executions/plan');
+    expect(latestPlan([row])).toMatchObject({ explanation: 'Found the cause', steps: [{ title: 'Find it', status: 'completed' }, { title: 'Fix it', status: 'in_progress' }] });
   });
 
-  it('returns this chat\'s plans only, oldest first, with their steps', async () => {
-    const { q, sessionId } = await seed();
-    const { planSnapshots } = await import('@/lib/executions/plan');
-    const snapshots = planSnapshots(q.listPlanEvents(sessionId));
-    expect(snapshots.map((s) => s.steps.map((x) => `${x.title}:${x.status}`))).toEqual([
-      ['Find it:in_progress', 'Fix it:pending'],
-      ['Find it:completed', 'Fix it:in_progress'],
-    ]);
-    expect(snapshots[1]!.explanation).toBe('Found the cause');
+  it('is null for a chat that never wrote one', async () => {
+    const { q } = await seed();
+    const quiet = q.createChatSession({ harness: 'claude', type: 'execution', userId: 'local' });
+    expect(q.getLatestPlanEvent(quiet.id)).toBeNull();
   });
 
   it('ships only the plan to the browser', async () => {
     const { q, sessionId } = await seed();
     const { toChatEventDTOs } = await import('@/lib/api/dto/chat-event');
-    const [first] = toChatEventDTOs(q.listPlanEvents(sessionId));
-    expect(first!.raw).toEqual({ steps: [step('Find it', 'in_progress'), step('Fix it', 'pending')], explanation: null });
+    const [only] = toChatEventDTOs([q.getLatestPlanEvent(sessionId)!]);
+    expect(only!.raw).toEqual({ steps: [step('Find it', 'completed'), step('Fix it', 'in_progress')], explanation: 'Found the cause' });
   });
 
   it('reads through the plan index only, never a walk of the session', async () => {
@@ -87,7 +84,7 @@ describe('listPlanEvents', () => {
     const { getRawDb } = await import('@/lib/db');
     const db = getRawDb();
     const prepare = vi.spyOn(db, 'prepare');
-    q.listPlanEvents(sessionId);
+    q.getLatestPlanEvent(sessionId);
     const sql = prepare.mock.calls.map(([s]) => s).find((s) => s.includes('"chat_events"') && s.includes('INDEXED BY'));
     prepare.mockRestore();
     expect(sql).toBeDefined();
@@ -96,24 +93,5 @@ describe('listPlanEvents', () => {
     expect(plan.some((line) => /^SEARCH chat_events USING (COVERING )?INDEX idx_chat_events_plan \(session_id=\?\)$/.test(line))).toBe(true);
     expect(plan).toContain('SEARCH chat_events USING INTEGER PRIMARY KEY (rowid=?)');
     expect(plan.some((line) => /SCAN chat_events|idx_chat_events_session/.test(line))).toBe(false);
-  });
-
-  it('keeps the newest plans when a chat has written more than it reads', async () => {
-    const { q, sessionId } = await seed();
-    const { parseStreamEvent } = await import('@/lib/runner/parse');
-    for (let i = 0; i < 505; i++) {
-      const input = parseStreamEvent(sessionId, {
-        type: 'plan', steps: [step(`Step ${i}`, 'pending')], explanation: null,
-        providerType: 'claude', sessionId: 'native', messageId: null, eventId: null, turnId: null, parentToolCallId: null, raw: {},
-        timestamp: `2026-12-08T11:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.000Z`,
-      } as never);
-      q.insertChatEvent(input!);
-    }
-    const rows = q.listPlanEvents(sessionId);
-    expect(rows).toHaveLength(500);
-    const { planSnapshots } = await import('@/lib/executions/plan');
-    const titles = planSnapshots(rows).map((s) => s.steps[0]!.title);
-    expect(titles.at(-1)).toBe('Step 504');
-    expect(titles[0]).toBe('Step 5');
   });
 });

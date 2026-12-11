@@ -10,7 +10,8 @@ import { z as rpcZ } from 'zod/v4';
 // cold compile. The snapshot reads the same live state with no heavy imports.
 import { toRailSessionDTOs } from '@/lib/api/dto/rail-session';
 import { withStartedChats } from '@/lib/sessions/started-chats';
-import { listBackgroundTaskIds, listForSession } from '@/lib/executor/live-state';
+import { listForSession } from '@/lib/executor/live-state';
+import { backgroundWork } from '@/lib/sessions/background-work';
 import {
   listBackgroundTaskSessions,
   listRunningSessions,
@@ -64,10 +65,11 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, request: Opera
     // Working with no turn running: a subagent is still going and the agent
     // didn't say it needs you, so it reports back by itself (sessions/continuing.ts).
     const continuingSessionIds = listContinuingSessions(new Set(runningSessionIds), backgroundSessionIds);
-    const backgroundChats = listBackgroundTaskChats(backgroundSessionIds).map(chat => ({
-      ...chat,
-      taskCount: listBackgroundTaskIds(chat.id).length,
-    }));
+    // Counted as the chat's own box counts it, so the two always agree.
+    const backgroundChats = listBackgroundTaskChats(backgroundSessionIds).map(chat => {
+      const work = backgroundWork(chat.id);
+      return { ...chat, ...work, taskCount: work.subagents + work.commands };
+    }).filter(chat => chat.taskCount > 0);
     const pending = new Set(pendingSessionIds);
     // Board context uses live requests after the owning Home's visibility checks.
     const sessions = rows.map(session => {

@@ -11626,46 +11626,35 @@ export function chatEventsPosition(sessionId: string): { after: string | null; s
 }
 
 /**
- * Everything the background-task strip needs for specific tasks, however far
+ * A chat's latest stored plan (the agent's to-do list, lib/executions/plan.ts).
+ * Through `idx_chat_events_plan` alone: with no ANALYZE stats SQLite would
+ * otherwise walk the whole session through `idx_chat_events_session_created`,
+ * which `INDEXED BY` rules out. Only the one row's payload is read.
+ */
+export function getLatestPlanEvent(sessionId: string): ChatEventRecord | null {
+  const db = getDb();
+  const newest = db.select({ rowid: sql<number>`rowid` })
+    .from(sql`${chatEvents} INDEXED BY idx_chat_events_plan`)
+    .where(and(eq(chatEvents.sessionId, sessionId), isPlanEvent(chatEvents)))
+    .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
+    .limit(1);
+  const row = db.select().from(chatEvents).where(inArray(sql`${chatEvents}.rowid`, newest)).get();
+  return row ? hydrateRow(row) : null;
+}
+
+/**
+ * Everything the plan box and its details need for specific tasks, however far
  * back they started: each task's lifecycle events plus the tool call that
  * launched it and that call's result (the command and its output).
  *
  * The transcript loads the newest page of events only, so a long-lived task
  * (a dev server an agent left running) can start more than a page ago while
- * the runtime still reports it live. This lets the strip show it anyway.
+ * the runtime still reports it live. This lets the box show it anyway.
  *
  * The SQL filter is a cheap prefilter on both envelope shapes (Agentex's
  * `taskId`, and the legacy Claude `raw.task_id`). `decodeBackgroundTaskEvent`
  * is the authority, applied after, so this matches the decoder's own rules.
  */
-/** Plans per read: far more than one chat writes in practice, and the newest ones are kept. */
-const PLAN_EVENT_LIMIT = 500;
-
-/**
- * A chat's stored plans (the agent's to-do list, lib/executions/plan.ts),
- * oldest first, the newest `PLAN_EVENT_LIMIT`. Through `idx_chat_events_plan`
- * alone: with no ANALYZE stats SQLite would otherwise walk the whole session
- * through `idx_chat_events_session_created`, so the few rows are sorted here.
- */
-export function listPlanEvents(sessionId: string): ChatEventRecord[] {
-  const db = getDb();
-  // The newest few, chosen through the plan index (SQLite sorts the matching
-  // rows' early columns only), so a chat with thousands of plan updates never
-  // reads every payload. `INDEXED BY` keeps the ORDER BY from pulling in the
-  // session-wide created_at index.
-  const newest = db.select({ rowid: sql<number>`rowid` })
-    .from(sql`${chatEvents} INDEXED BY idx_chat_events_plan`)
-    .where(and(eq(chatEvents.sessionId, sessionId), isPlanEvent(chatEvents)))
-    .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
-    .limit(PLAN_EVENT_LIMIT);
-  const rows = db.select().from(chatEvents)
-    .where(inArray(sql`${chatEvents}.rowid`, newest))
-    .all()
-    .map((r) => hydrateRow(r));
-  rows.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return rows;
-}
-
 export function listBackgroundTaskEvents(sessionId: string, taskIds: readonly string[]): ChatEventRecord[] {
   if (taskIds.length === 0) return [];
   const db = getDb();
