@@ -99,7 +99,7 @@ You should be able to tell at a glance whether a chat needs you or is still work
 
 When there's no box, nothing the chat started is still going. Each subagent's own steps also stay under the row that started it, and a command the agent left running says how it ended on that row: **in background**, **finished**, **failed** or **stopped**. In Claude Code chats you can stop a task from its details.
 
-A handoff stays the last thing in the chat, so a finished command never sits between you and it.
+A handoff stays right under the message it goes with. If the agent then carries on by itself, such as when a subagent reports back, that work shows below it, and you can still answer the handoff.
 
 ## When a chat finishes work
 
