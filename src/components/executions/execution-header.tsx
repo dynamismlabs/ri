@@ -260,6 +260,8 @@ export function ExecutionHeader({
           className="z-50 max-h-[min(80vh,640px)] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto pointer-events-auto outline-none"
         >
           <div className="p-1">
+            {readStateMenuItem}
+            {pinMenuItem}
             <MenuAction density="compact"
               type="button"
               onClick={rename.begin}
@@ -268,8 +270,6 @@ export function ExecutionHeader({
               <Pencil12 />
               Rename
             </MenuAction>
-            {pinMenuItem}
-            {readStateMenuItem}
             <DensityMenuItem />
             {/* Up with the actions, not below the details block, where the
                 menu's height cap used to push it out of sight. */}
