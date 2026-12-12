@@ -25,6 +25,10 @@ You'll find all of this in the agent's **Setup** tab.
 
 A folder is optional. An agent for planning a trip doesn't need one, and Ri makes a folder for its files and tells you where.
 
+## On your phone
+
+The **Agents** tab opens with your agents. Its filters are **Agents**, **Unread**, then **Working**. Pick **Unread** for new replies and chats waiting on you, or **Working** to see what is running. Your phone remembers the filter you pick.
+
 ## The agent page
 
 Open an agent from the rail. On the left, **Agent** is where you talk to it. Beside it are tabs:
