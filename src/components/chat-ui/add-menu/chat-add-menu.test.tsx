@@ -39,7 +39,7 @@ vi.mock('@/hooks/use-workspaces', () => ({
   useMentionAgents: (enabled: boolean) => enabled ? h.agents : [],
 }));
 
-const render = (coordination = true, onSendLater?: (choice: SendLaterChoice) => void) => renderToStaticMarkup(createElement(
+const render = (coordination = true, onSendLater?: (choice: SendLaterChoice) => void, history?: { sessionId: string; onShow: (eventId: string) => void }) => renderToStaticMarkup(createElement(
   ChatCapabilities.Provider,
   { value: { deliveryReceipts: true, coordination } },
   createElement(ChatAddMenu, {
@@ -47,6 +47,7 @@ const render = (coordination = true, onSendLater?: (choice: SendLaterChoice) => 
     editor: { current: { openMentionMenu: (prefix?: string) => { h.opened.push(prefix); } } as never },
     onPick: () => {},
     onSendLater,
+    history,
   }),
 ));
 
@@ -118,4 +119,13 @@ it('offers Send later, once or on repeat, where the composer can send later, and
   expect(html).toContain('Send later');
   // Repeat lives inside Send later's picker now (docs/send-later.md).
   expect(html).not.toContain('Schedule this chat');
+});
+
+it('offers History as its own row, independently of Send later', () => {
+  expect(render()).not.toContain('>History<');
+  const history = { sessionId: 'chat', onShow: () => {} };
+  expect(render(true, undefined, history)).toContain('>History<');
+  const html = render(true, () => {}, history);
+  expect(html).toContain('>Send later<');
+  expect(html).toContain('>History<');
 });
