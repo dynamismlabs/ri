@@ -56,11 +56,11 @@ import { MobileReviewRow } from '@/components/results/mobile-review-attention';
  * The phone's Agents tab (docs/chat-lenses.md). The same chats answer three
  * questions, so three tabs sit at the top, each with its count:
  *
+ *   - Agents: every agent, each with its own state and what it last said,
+ *     its chats under it. Where you go to reach a chat or start one.
  *   - Unread: everything that wants you, blocked first, each chat with what
  *     its agent said it did or needs, so most can be read from the list.
  *   - Working: what's running now.
- *   - Agents: every agent, each with its own state and what it last said,
- *     its chats under it. Where you go to reach a chat or start one.
  *
  * The tab you pick is remembered, so coming back from a chat lands where you
  * were. Search in the top bar finds any chat by name or message.
@@ -91,9 +91,9 @@ export function MobileAgentsView() {
           size="touch"
           label="Show chats"
           options={[
+            { value: 'agents', label: 'Agents' },
             { value: 'unread', label: 'Unread', count: work.counts.unread, tone: 'attention', pulse: work.counts.blocked > 0 },
             { value: 'working', label: 'Working', count: work.counts.working, tone: 'working' },
-            { value: 'agents', label: 'Agents' },
           ]}
         />
       </div>

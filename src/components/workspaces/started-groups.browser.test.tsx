@@ -175,6 +175,7 @@ it('keeps Board parent navigation available before and after expanding', async (
 it('uses separate touch targets for mobile activity groups and groups the expanded agent list', async () => {
   const page = await pageFor('mobile');
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /^Unread/ }).click();
   const group = page.locator('[data-started-stack="coordinator"]');
   const disclosure = group.getByRole('button', { name: 'Expand chats started by Rye', exact: true });
   const box = await disclosure.boundingBox();
