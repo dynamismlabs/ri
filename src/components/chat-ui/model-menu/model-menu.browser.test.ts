@@ -208,7 +208,7 @@ async function openMenu(page: Page) {
     .getByRole('button', { name: 'Model and settings: 6.1 Sol, High effort' })
     .click();
   await page.getByRole('combobox', { name: 'Search models' }).waitFor();
-  await page.locator('[data-slot="popover-content"]').evaluate(element =>
+  await page.locator('[data-slot="popover-content"], .ri-launch-picker').evaluate(element =>
     Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => {}))));
 }
 
@@ -906,7 +906,7 @@ it.skipIf(!enabled).each([
   const page = await openPage('?launcher&all-providers&speed', width, height, touch);
   try {
     await openMenu(page);
-    const panel = page.locator('[data-slot="popover-content"]');
+    const panel = page.locator('[data-slot="popover-content"], .ri-launch-picker');
     const list = page.getByRole('listbox');
     const search = page.getByRole('combobox', { name: 'Search models' });
     const effort = page.getByRole('button', { name: 'Effort: High' });

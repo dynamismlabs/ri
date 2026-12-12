@@ -14,6 +14,7 @@ import { useExecutionRuntimeScope } from '@/components/home/execution-runtime-co
 import { LaunchAudience } from './launch-audience';
 import { useDefaultSelection } from '@/hooks/use-default-selection';
 import { useTouchFirst } from '@/hooks/use-touch-first';
+import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { useVisualViewportBottom } from '@/hooks/use-visual-viewport-bottom';
 
 import { ComposerMentionRows } from '@/components/chat-ui/add-menu/composer-mention-rows';
@@ -83,10 +84,11 @@ import {
 	X,
 } from 'lucide-react';
 import { VisuallyHidden } from 'radix-ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { toast } from 'sonner';
 import { uuidv7 } from 'uuidv7';
 import { LaunchBrowse } from './launch-browse';
+import { LauncherPicker } from './launcher-picker';
 import {
 	BaseControl,
 	LiveFreshnessControl,
@@ -167,11 +169,10 @@ function LaunchModalInner({
   const storageScope = useHomeStorageScope();
   const defaultSelection = useDefaultSelection();
 
-  // On a phone or tablet (by the input device, not the width) the launcher
-  // takes touch rules, the same ones every chat composer follows there: Enter
-  // adds a line and Start sends, no keys are hinted at, and the panel stays
-  // above the on-screen keyboard so Start is always in reach.
+  // Width chooses the layout. Input capabilities choose Enter behavior,
+  // keyboard hints and whether opening a picker focuses its search field.
   const touch = useTouchFirst();
+  const drawer = useViewportTier() === 'phone';
   const visibleBottom = useVisualViewportBottom();
 
   // Where it runs (P3.1): the agent's default, unless picked for this one
@@ -479,7 +480,7 @@ function LaunchModalInner({
    * makes `draftStorageAction` return 'remove', and removes are immediate
    * rather than debounced, so it lands before `closeLauncher` unmounts us.
    *
-   * Deliberately conditional. An "Open only" launch never sends the text, and
+   * Deliberately conditional. An "Open" launch never sends the text, and
    * silently deleting words the user typed but didn't send would be the worse
    * bug of the two. That draft is still theirs, still keyed to this workspace,
    * and still waiting the next time they open the launcher here.
@@ -560,7 +561,7 @@ function LaunchModalInner({
         const live = mode === 'live';
         const launchBase = resolveBase(chips, mode);
         // Normally the server names an execution from its first message. An
-        // "Open only" launch never sends one, so without help it lands in the
+        // "Open" launch never sends one, so without help it lands in the
         // rail as "Untitled" forever — and the branch inherits the same
         // namelessness (`<slug>/session-019fab0b`). Fall back to whatever
         // context was attached, which is the thing the user actually picked.
@@ -651,18 +652,12 @@ function LaunchModalInner({
     <DialogPrimitive.Root open onOpenChange={(o) => !o && closeLauncher()}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay data-slot="dialog-overlay" className="fixed inset-0 z-50 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-        {/* Anchored near the top rather than vertically centered. The panel
-            grows downward as browse opens and chips accumulate, so centering
-            made it drift upward as it filled — and pushed the footer's popovers
-            (which open upward) off the top of the screen.
-
-            Centered with `inset-x-0 mx-auto`, NOT `left-1/2 -translate-x-1/2`,
-            and deliberately carrying no animation of its own. A transform here
-            (including an animated one) would become the containing block for
-            the launcher's `position: fixed` popovers, which re-clips them
-            inside the panel's `overflow-hidden`. See `launcher-popover.tsx`. */}
+        {/* Desktop grows down from the top. Narrow windows use nearly the whole screen
+            and meets the keyboard. Neither uses a transform, so the in-tree
+            fixed popovers can escape overflow clipping. */}
         <DialogPrimitive.Content placement="custom" padding="none" data-slot="dialog-content"
-          className="fixed inset-x-0 top-[8vh] z-50 mx-auto w-full max-w-2xl overflow-hidden"
+          className="ri-launch-dialog fixed inset-x-0 top-[8vh] z-50 mx-auto w-full max-w-2xl overflow-hidden max-md:max-w-none"
+          style={{ '--launcher-viewport-bottom': visibleBottom ? `${visibleBottom}px` : undefined } as CSSProperties}
           onOpenAutoFocus={(e) => {
             // Land in the prompt, not on the first focusable (the workspace
             // chip). This is the whole express lane: open, type, Enter.
@@ -698,16 +693,14 @@ function LaunchModalInner({
           </VisuallyHidden.Root>
 
           <ChatDropZone
-            className="ri-launch-frame flex max-h-[84vh] animate-in flex-col overflow-hidden fade-in-0 duration-150"
-            // The panel sits 8vh down. Its bottom stops 0.75rem above the
-            // keyboard's top edge, so the footer never slides under it.
-            style={touch && visibleBottom ? { maxHeight: `min(84vh, calc(${visibleBottom}px - 8vh - 0.75rem))` } : undefined}
+            className="ri-launch-frame flex flex-col overflow-hidden max-md:h-full max-md:min-h-0"
             disabled={launching}
             onFiles={(files) => {
               for (const file of files) attachFile(file);
               editorRef.current?.focus({ end: true });
             }}
           >
+            <div aria-hidden="true" className="mx-auto mb-1 mt-2 h-1 w-8 shrink-0 rounded-full bg-muted-foreground/30 md:hidden" />
             <LaunchAudience />
             {/* Header — WHERE the work happens. Workspace, isolation mode and
                 fork point are one thought ("this repo, isolated, off main"),
@@ -723,7 +716,7 @@ function LaunchModalInner({
                   onChange={(id) => {
                     setWorkspaceId(id);
                     setError(null);
-                    editorRef.current?.focus({ end: true });
+                    if (!touch) editorRef.current?.focus({ end: true });
                   }}
                 />
                 {!continuation && severalDevices && runOn && workspaceId && (
@@ -778,10 +771,11 @@ function LaunchModalInner({
                   picked before a chat exists. */}
               <div
                 onKeyDownCapture={handleEditorKeyDownCapture}
-                className="rounded-lg border border-border bg-background px-3 py-2.5 focus-within:border-primary/40 focus-within:ring-1 focus-within:ring-primary/30"
+                className="rounded-lg border border-border bg-background px-3 py-2.5 focus-within:border-primary/40 focus-within:ring-1 focus-within:ring-primary/30 max-md:flex max-md:min-h-24 max-md:flex-1 max-md:flex-col"
               >
                 <ChatInputEditor
                   ref={editorRef}
+                  className="max-md:flex max-md:min-h-0 max-md:flex-col max-md:[&_.tiptap]:flex-1 max-md:[&_.tiptap]:max-h-none"
                   placeholder="What are we working on?"
                   disabled={launching}
                   slashCommands={runsHere && personalControls ? slashCommands.data?.commands : undefined}
@@ -802,6 +796,39 @@ function LaunchModalInner({
                   onBackspaceOnEmpty={() => setChips((prev) => prev.slice(0, -1))}
                   onUploadError={(err: Error) => setError(apiErrorText(err))}
                 />
+                {drawer && (
+                  <div className="mt-2 flex shrink-0 items-center justify-between gap-2" data-launcher-context-controls="">
+                    <ComposerAddMenu
+                      editor={editorRef}
+                      mentions={<ComposerMentionRows editor={editorRef} agents={mentionAgents.length > 0} />}
+                      skills={runsHere && personalControls && (slashCommands.data?.commands.length ?? 0) > 0}
+                      onPick={attachFile}
+                      disabled={launching}
+                      variant="secondary"
+                    />
+                    <LauncherPicker
+                      open={browseOpen}
+                      onOpenChange={(next) => next ? openBrowse() : setBrowseOpen(false)}
+                      title="Browse"
+                      trigger={
+                        <Button type="button" variant="secondary" size="touch" disabled={launching}>
+                          <Search size={14} />
+                          Browse
+                        </Button>
+                      }
+                    >
+                      <LaunchBrowse
+                        workspaceId={workspaceId}
+                        workspaceCwd={workspace?.cwd ?? null}
+                        isGit={isGit}
+                        touch={touch}
+                        inDrawer
+                        onPick={handlePick}
+                        onClose={() => setBrowseOpen(false)}
+                      />
+                    </LauncherPicker>
+                  </div>
+                )}
               </div>
 
               {visibleChips.length > 0 && (
@@ -816,7 +843,7 @@ function LaunchModalInner({
                 </div>
               )}
 
-              {browseOpen ? (
+              {!drawer && (browseOpen ? (
                 <LaunchBrowse
                   workspaceId={workspaceId}
                   workspaceCwd={workspace?.cwd ?? null}
@@ -865,7 +892,7 @@ function LaunchModalInner({
                     );
                   })}
                 </div>
-              )}
+              ))}
 
               {isGit && mode === 'live' && !continuation && <LiveModeNotice />}
 
@@ -884,15 +911,15 @@ function LaunchModalInner({
             </div>
 
             {/* Footer — controls + Start */}
-            <div className="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-t border-border bg-muted/25 px-3 py-2">
-              <ComposerAddMenu
+            <div data-launcher-footer="" className="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-t border-border bg-muted/25 px-3 py-2 max-md:flex-nowrap max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+              {!drawer && <ComposerAddMenu
                 editor={editorRef}
                 mentions={<ComposerMentionRows editor={editorRef} agents={mentionAgents.length > 0} />}
                 skills={runsHere && personalControls && (slashCommands.data?.commands.length ?? 0) > 0}
                 onPick={attachFile}
                 disabled={launching}
                 className="-ml-1"
-              />
+              />}
               {continuation ? (
                 <StatusBadge tone="info" className="inline-flex items-center gap-1.5">
                   <MessageSquare size={11} className="text-primary/70" />
@@ -902,6 +929,7 @@ function LaunchModalInner({
                 <>
                   <ModelControl
                     size={touch ? "touch" : "compact"}
+                    className="max-md:min-w-0 max-md:shrink max-md:gap-1.5 max-md:px-3"
                     selection={selection}
                     label={modelLabel}
                     variant={harnessPick?.variant ?? null}
@@ -915,7 +943,7 @@ function LaunchModalInner({
                 </>
               )}
 
-              <div className="ml-auto flex items-center gap-1.5">
+              <div className="ml-auto flex shrink-0 items-center gap-1.5">
                 {/* Create the session and go there WITHOUT sending anything —
                     for when you want the checkout, file tree and terminal in
                     front of you before you've decided what to ask. Enabled
@@ -928,7 +956,7 @@ function LaunchModalInner({
                     variant="secondary"
                     size={touch ? 'touch' : 'md'}
                   >
-                    Open only
+                    Open
                   </Button>
                 </Tip>
                 <Button
