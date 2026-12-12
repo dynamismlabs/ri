@@ -158,11 +158,12 @@ export function ModelControl({
           </ChipButton>
         </Tip>
       </PopoverTrigger>
-      {/* Scrolling + height capping live in LauncherPopoverContent, which also
-          renders in-tree so the dialog's scroll lock doesn't eat wheel events. */}
+      {/* ModelMenuContent owns height and scrolling. Keep the popover in-tree
+          so the dialog's scroll lock lets wheel events reach the model list. */}
       <LauncherPopoverContent
         align="end"
-        className="w-80 max-w-[calc(100vw-1rem)] p-0"
+        className="w-80 max-w-[calc(100vw-1rem)] overflow-hidden p-0"
+        style={{ maxHeight: 'none' }}
         onOpenAutoFocus={focusModelMenuOnOpen}
       >
         <ModelMenuContent
