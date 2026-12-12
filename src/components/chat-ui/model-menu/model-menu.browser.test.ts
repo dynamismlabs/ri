@@ -906,7 +906,7 @@ it.skipIf(!enabled).each([
   const page = await openPage('?launcher&all-providers&speed', width, height, touch);
   try {
     await openMenu(page);
-    const panel = page.locator('[data-slot="popover-content"]');
+    const panel = page.locator('[data-slot="popover-content"], .ri-launch-picker');
     const list = page.getByRole('listbox');
     const search = page.getByRole('combobox', { name: 'Search models' });
     const effort = page.getByRole('button', { name: 'Effort: High' });
