@@ -208,7 +208,7 @@ async function openMenu(page: Page) {
     .getByRole('button', { name: 'Model and settings: 6.1 Sol, High effort' })
     .click();
   await page.getByRole('combobox', { name: 'Search models' }).waitFor();
-  await page.locator('[data-slot="popover-content"]').evaluate(element =>
+  await page.locator('[data-slot="popover-content"], .ri-launch-picker').evaluate(element =>
     Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => {}))));
 }
 
