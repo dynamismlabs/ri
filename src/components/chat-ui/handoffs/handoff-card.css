@@ -1,6 +1,9 @@
 /* The handoff card's controls read as buttons before you touch them: a fill
    and an edge, never a hover-only ghost. Unlayered, so it wins over the layered
    .ri-button drawing (spans inside buttons inherit, see button.css). */
+/* Labels come from the handoff, so they can be longer than a phone or a
+   narrow chat panel. Keep the whole label inside a button that grows with it. */
+html:root :is([data-handoff="action"], [data-handoff="next-step"]) { max-width: 100%; height: auto; min-height: var(--control-size); padding-block: 4px; white-space: normal; line-height: 1.35; }
 html:root [data-handoff="action"] { background-color: color-mix(in oklab, var(--t1) 8%, var(--card)); color: var(--t1); box-shadow: inset 0 0 0 1px var(--line-2); }
 html:root [data-handoff="action"]:where(:hover, [aria-expanded='true']):not(:disabled, [aria-disabled='true']) { background-color: color-mix(in oklab, var(--t1) 14%, var(--card)); color: var(--t1); }
 html:root [data-handoff="action"] [data-handoff="external"] { color: var(--t3); }

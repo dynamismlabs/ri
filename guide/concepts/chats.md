@@ -114,6 +114,8 @@ A chat that finishes something you'll check, use or decide on hands it off to yo
 - **Show details.** What the agent checked, what it couldn't test, and the technical record, like the branch, commits and test results.
 - **What happens next.** One button for what the agent does once you say go, like **Merge PR #81**. When the agent needs you to choose, it asks under **Your decision**, with each option as a button and the one it recommends marked. Pressing one sends that reply for you. To say something else, write in the message box.
 
+On a phone or in a narrow chat panel, review text and buttons wrap to fit. Long button labels stay readable.
+
 Findings and research come the same way: the verdict first, then the calls behind it and how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
 
 **Have another agent review the code** asks a separate agent, one that didn't do the work, to read it against your request and report what it finds. It only looks. It never changes, merges or ships anything. For work that isn't code, the button says **Have another agent check this**. To have every handoff from an agent reviewed this way, turn on **Review before handoff** in that agent's settings. It's off by default, since each review takes time and uses your plan.
