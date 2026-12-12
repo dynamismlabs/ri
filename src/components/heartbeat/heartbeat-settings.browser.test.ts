@@ -142,11 +142,11 @@ async function openModelMenu(page: Page) {
   // The dialog's zoom animation has to finish before its box stops moving.
   await page.waitForTimeout(250);
   await page.getByRole('button', { name: /^Model and settings/ }).click();
-  const menu = page.locator('[data-slot="popover-content"]');
+  const menu = page.locator('[data-slot="popover-content"], .ri-launch-picker');
   await menu.getByTestId('model-list').waitFor();
-  await page.waitForTimeout(100);
+  await menu.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => {}))));
   return page.evaluate(() => {
-    const el = document.querySelector('[data-slot="popover-content"]') as HTMLElement;
+    const el = document.querySelector('[data-slot="popover-content"], .ri-launch-picker') as HTMLElement;
     const box = el.getBoundingClientRect();
     const button = document.querySelector('button[aria-label^="Model and settings"]')!.getBoundingClientRect();
     let hits = 0;
@@ -159,6 +159,7 @@ async function openModelMenu(page: Page) {
     }
     return {
       reachable: hits / (samples * samples),
+      drawer: el.classList.contains('ri-launch-picker'),
       insideViewport: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
       height: box.height,
       gap: Math.min(Math.abs(box.top - button.bottom), Math.abs(button.top - box.bottom)),
@@ -179,7 +180,8 @@ describe('the model menu shows whole', () => {
       const menu = await openModelMenu(page);
       expect(menu.reachable).toBe(1);
       expect(menu.insideViewport).toBe(true);
-      expect(menu.gap).toBeLessThan(12);
+      if (menu.drawer) expect(menu.height).toBeGreaterThan(viewport.height * 0.9);
+      else expect(menu.gap).toBeLessThan(12);
       expect(menu.height).toBeGreaterThan(100);
     } finally { await page.close(); }
   });
