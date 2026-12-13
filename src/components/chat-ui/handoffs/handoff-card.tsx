@@ -94,7 +94,7 @@ function HandoffLink({ resultId, link, open, checks }: { resultId: string; link:
     <Button asChild data-handoff="action" size={open ? 'md' : 'sm'}>
       <a href={url} target="_blank" rel="noopener noreferrer">
         {icon}
-        <span>{link.label}</span>
+        <span className="min-w-0 wrap-anywhere">{link.label}</span>
         {checks && <span data-handoff="checks" data-state={checks}>· {CHECK_WORDS[checks]}</span>}
         {!open && <ExternalLink data-handoff="external" />}
       </a>
@@ -235,7 +235,8 @@ export function DetailBlock({ label, children }: { label: string; children: Reac
   );
 }
 
-/** Ask another agent to look at the work, and show how that review is going or what it found. */
+/** Ask another agent to look at the work, and show how that review is going or what it found.
+ * Keep a nonzero flex basis so the next step wraps before it squeezes the review into a column. */
 export function HandoffReview({ result, reviews, canRequest, canAsk, showStatus = true }: { result: WorkResultRecord; reviews: AiReviewDetail[]; canRequest: boolean; canAsk: boolean; showStatus?: boolean }) {
   const request = useRequestResultReview(result.id);
   const cancel = useCancelResultReview(result.id);
@@ -254,11 +255,11 @@ export function HandoffReview({ result, reviews, canRequest, canAsk, showStatus 
   };
   const excerpt = latest?.report ? reviewReportExcerpt(latest.report.body) : '';
   return (
-    <div ref={row} className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+    <div ref={row} className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
       {latest && (
-        <span className="flex min-w-0 items-center gap-1.5">
-          {active ? <Loader2 size={13} className="shrink-0 animate-spin" /> : latest.report ? <Check size={13} className="shrink-0 text-emerald-600 dark:text-emerald-400" /> : null}
-          <span className="min-w-0">{resultReviewLabel(latest, result, false)}{excerpt ? `: ${excerpt}` : ''}</span>
+        <span className="flex min-w-0 max-w-full items-start gap-1.5">
+          {active ? <Loader2 size={13} className="mt-0.5 shrink-0 animate-spin" /> : latest.report ? <Check size={13} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" /> : null}
+          <span className="min-w-0 wrap-anywhere">{resultReviewLabel(latest, result, false)}{excerpt ? `: ${excerpt}` : ''}</span>
         </span>
       )}
       {latest?.report && <Button asChild data-handoff="action" size="xs"><HomeLink href={`/results/${latest.report.id}`}>Open its review</HomeLink></Button>}
@@ -282,8 +283,8 @@ export function HandoffNextStep({ sessionId, nextStep }: { sessionId: string; ne
   const send = useSendMessage(sessionId);
   return (
     <Tip label={`Sends "${nextStep.message}"`}>
-      <Button onClick={() => send.mutate(nextStep.message)} disabled={send.isPending} variant="primary" size="md" className="ml-auto">
-        {send.isPending ? <Loader2 className="animate-spin" /> : <ArrowRight />}{nextStep.label}
+      <Button data-handoff="next-step" onClick={() => send.mutate(nextStep.message)} disabled={send.isPending} variant="primary" size="md" className="ml-auto">
+        {send.isPending ? <Loader2 className="animate-spin" /> : <ArrowRight />}<span className="min-w-0 wrap-anywhere">{nextStep.label}</span>
       </Button>
     </Tip>
   );
