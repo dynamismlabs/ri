@@ -36,7 +36,8 @@ interface MobileChatSwitcherProps {
   agentName?: string | null;
   /** Status, Live and location, after the lead on the second line, when there's any to say. */
   meta?: ReactNode;
-  emoji?: string | null;
+  /** The agent's icon, before the title (`AgentIcon`: its image, emoji or initials). */
+  agentIcon?: ReactNode;
   onNewChat?: () => void;
   newChatPending?: boolean;
   /** The rename field, in the title's place while the title is renamed. */
@@ -58,7 +59,7 @@ export function MobileChatSwitcher({
   title: chatTitle,
   agentName,
   meta,
-  emoji,
+  agentIcon,
   onNewChat,
   newChatPending,
   renameInput,
@@ -114,7 +115,7 @@ export function MobileChatSwitcher({
     <>
       {renameInput ? (
         <div className="flex items-center gap-1.5 min-w-0">
-          {emoji && <span className="text-base flex-shrink-0">{emoji}</span>}
+          {agentIcon}
           {renameInput}
         </div>
       ) : (
@@ -127,7 +128,7 @@ export function MobileChatSwitcher({
           aria-expanded={open}
           className="flex max-w-full min-w-0 items-center gap-1 text-left"
         >
-          {emoji && <span className="text-base flex-shrink-0">{emoji}</span>}
+          {agentIcon}
           <span className={cn('truncate text-[14.5px] font-semibold leading-tight text-foreground', !chatTitle && 'italic')}>
             {title}
           </span>
