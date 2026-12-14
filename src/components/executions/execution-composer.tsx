@@ -33,6 +33,7 @@ import { MobileStatusShelf } from '@/components/chat-ui/mobile-status-shelf';
 import { useUserState, useUpdateUserState } from '@/hooks/use-user-state';
 import {
   useUpdateSession,
+  useSession,
   useSessionMeta,
   useSessionTree,
   usePicker,
@@ -463,6 +464,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // Agents → `@`-picker items, from the rail's own list. Offered only where
     // chats can reach each other: a team chat has no coordination.
     const mentionAgents = useMentionAgents(chatCapabilities.coordination !== false);
+    // `@scratchpad` names the workstream's pad, so only a chat in one offers it.
+    const inWorkstream = !!useSession(sessionId || null).data?.executionId;
 
     // GitHub PRs and issues → items in the `@`-picker's `#` filter (`@#193`).
     // Empty when gh is missing / unauthenticated or the workspace is non-git;
@@ -1159,6 +1162,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   loadReferenceTree={loadReferenceTree}
                   searchMentionEntities={searchMentionEntities}
                   mentionAgents={mentionAgents}
+                  mentionScratchpad={inWorkstream}
                   prs={prMentions}
                   issues={issueMentions}
                   draftKey={draftKey ?? (sessionId ? `exec:${sessionId}` : undefined)}

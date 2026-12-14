@@ -447,8 +447,10 @@ export function buildItems(args: {
   issues: IssueMentionItem[]
   drillDown: ReferenceDrillDown | null
   query: string
+  /** The chat belongs to a workstream, whose scratchpad `@scratchpad` names. Default true. */
+  scratchpad?: boolean
 }): MentionItem[] {
-  const { files, agents = [], entities, references, referenceFiles, prs, issues, drillDown, query } = args
+  const { files, agents = [], entities, references, referenceFiles, prs, issues, drillDown, query, scratchpad = true } = args
   const parsed = parseMentionQuery(query)
 
   // Checked before everything else so a filter wins even if the remainder
@@ -473,9 +475,10 @@ export function buildItems(args: {
 
   // Scratchpad: surface when the query is empty OR matches "scratch" /
   // "pad" / "scratchpad". Filtering instead of always-present so the
-  // option doesn't clutter every search.
+  // option doesn't clutter every search. Only a chat in a workstream has
+  // one (docs/scratchpad.md).
   const q = query.toLowerCase()
-  if (!q || 'scratchpad'.includes(q) || 'pad'.includes(q)) {
+  if (scratchpad && (!q || 'scratchpad'.includes(q) || 'pad'.includes(q))) {
     out.push({ kind: 'scratchpad' })
   }
 

@@ -22,7 +22,7 @@
  * file markers, so the agent / user can see something went sideways
  * rather than the reference silently disappearing.
  */
-import { getTask, getNote, getChatSession, getWorkspace, getTaskProjection, getNoteProjection, getTeamConnection } from '@/lib/db/queries';
+import { getTask, getNote, getChatSession, getSessionScratchPad, getWorkspace, getTaskProjection, getNoteProjection, getTeamConnection } from '@/lib/db/queries';
 
 const MARKER_RE = /\[\[(?:(task|note|area):([A-Za-z0-9_-]+)\/([A-Za-z0-9_.-]+)|(task|note|agent|scratchpad)(?::([A-Za-z0-9_.-]+))?)\]\]/g;
 
@@ -82,10 +82,10 @@ function renderRemoteMarker(kind: string, homeId: string, id: string): string | 
   return `<${kind} id="${id}" target_home_id="${homeId}" team="${escapeXmlAttr(connection.name)}" read_with="get_${kind}" />`;
 }
 
+/** The pad of the workstream the chat belongs to, shared by all its tabs (docs/scratchpad.md). */
 function renderScratchpadMarker(sessionId: string): string | null {
-  const s = getChatSession(sessionId);
-  if (!s) return null;
-  const body = trim(s.scratchPad);
+  if (!getChatSession(sessionId)) return null;
+  const body = trim(getSessionScratchPad(sessionId));
   return body
     ? `<scratchpad>\n${body}\n</scratchpad>`
     : `<scratchpad status="empty" />`;
@@ -94,7 +94,7 @@ function renderScratchpadMarker(sessionId: string): string | null {
 /**
  * Resolve every task/note/agent/scratchpad marker in `content` into its
  * inlined body form. `sessionId` is required because `[[scratchpad]]`
- * resolves against the owning session's pad. File markers are handled
+ * resolves against the pad of the session's workstream. File markers are handled
  * by the sibling module — this one passes them through untouched.
  */
 export function expandEntityMarkers(content: string, sessionId: string): string {

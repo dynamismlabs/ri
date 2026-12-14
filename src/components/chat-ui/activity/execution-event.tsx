@@ -34,7 +34,7 @@ import { EntityEditChip, parseEntityEditTool } from '@/components/chat-ui/edits/
 import type { Attachment } from '@/db/types';
 import { useClaudeAuthStatus, useClaudeLogin } from '@/hooks/use-claude-login';
 import type { ClientEventStatus } from '@/hooks/use-execution';
-import { useCancelDelivery, useDeliveries, useRetrySend, useScratchpad, useSendMessage, useSessionEntities, useSessionEvents } from '@/hooks/use-execution';
+import { useCancelDelivery, useDeliveries, useRetrySend, useScratchpad, useSendMessage, useSession, useSessionEntities, useSessionEvents } from '@/hooks/use-execution';
 import { useHarnessConnection, useRecheckHarnessConnection } from '@/hooks/use-harness-connection';
 import { useWorkspaces } from '@/hooks/use-workspaces';
 import { displaySkillReferences } from '@/lib/agent-skills/parse-invocation';
@@ -1444,7 +1444,7 @@ function extractQuestions(input: unknown): MinimalQuestion[] {
  * task/note/scratchpad markers for `MessageEntityChip`. Pictures and PDFs
  * show as a row of thumbnails below the words (`layoutMessageFiles`).
  * Tasks/notes look up against `useSessionEntities`; the scratchpad text
- * comes from `useScratchpad`.
+ * comes from `useScratchpad`, the pad of the chat's workstream.
  */
 function RenderMessageSegments({
   segments,
@@ -1459,7 +1459,9 @@ function RenderMessageSegments({
 }) {
   hot('render RenderMessageSegments');
   const entitiesQuery = useSessionEntities(sessionId ?? null);
-  const scratchpadQuery = useScratchpad(sessionId ?? null);
+  // The pad is the workstream's, shared by its tabs. The session record is
+  // already cached wherever a transcript shows.
+  const scratchpadQuery = useScratchpad(useSession(sessionId ?? null).data?.executionId ?? null);
   // Agent chips draw from the rail's own list, already in the cache.
   const agentsQuery = useWorkspaces({ status: 'active' });
   const attachmentMap = new Map(attachments.map((a) => [a.fileName, a]));

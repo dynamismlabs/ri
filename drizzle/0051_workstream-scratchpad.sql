@@ -1,0 +1,1 @@
+ALTER TABLE `executions` ADD `scratch_pad` text;

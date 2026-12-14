@@ -90,11 +90,12 @@ it('keeps read markers and execution pins independent for each member across det
 });
 
 it('shares the scratchpad and journal-backed health check without running a Home harness or replaying member sends', async () => {
-  await member.sessions.scratchpadPut.mutate({ params: params(), body: { scratchPad: 'Shared execution context' } });
-  expect(await owner.sessions.scratchpadGet.query({ params: params() })).toEqual({ scratchPad: 'Shared execution context' });
+  const workstream = { id: session.executionId! };
+  await member.executions.scratchpadPut.mutate({ params: workstream, body: { scratchPad: 'Shared execution context' } });
+  expect(await owner.executions.scratchpadGet.query({ params: workstream })).toEqual({ scratchPad: 'Shared execution context' });
   expect(await member.sessions.reconcilePost.mutate({ params: params(), body: {} })).toMatchObject({ drift: false, replayed: 0, redispatched: false });
 
   q.removeMember(fixture.member.member.id);
   await expect(member.sessions.readPost.mutate({ params: params(), body: {} })).rejects.toThrow(/401/);
-  expect((await serveTeam(`http://team.test/api/sessions/${session.id}/scratchpad`, { headers: headers() })).status).toBe(401);
+  expect((await serveTeam(`http://team.test/api/executions/${session.executionId}/scratchpad`, { headers: headers() })).status).toBe(401);
 });

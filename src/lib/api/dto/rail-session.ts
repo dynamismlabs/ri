@@ -13,8 +13,9 @@
  * still kept off the wire.
  *
  * The rest is weight: `externalTranscriptPath` is a filesystem path nothing
- * renders and was 22.8% of rail bytes, and `scratchPad` is per-session prose
- * the list never shows.
+ * renders and was 22.8% of rail bytes, and `scratchPad` is the workstream's
+ * prose the list never shows (it is also the person's own working memory,
+ * which agents read only when a message mentions it).
  *
  * This is a denylist rather than an allowlist on purpose. The rail reads a
  * wide spread of fields across several views, so enumerating what to keep
@@ -26,8 +27,11 @@ const REDACTED_EXECUTION_FIELDS = [
   'takeoverToken',
   'takeoverTokenExpiresAt',
   'externalTranscriptPath',
+  'scratchPad',
 ] as const;
 
+// `scratchPad` on a chat is retired (the pad moved to its execution) but the
+// column stays until the next baseline squash, so it stays off the wire too.
 const REDACTED_SESSION_FIELDS = ['scratchPad', 'externalTranscriptPath'] as const;
 
 type Redacted<T> = Omit<

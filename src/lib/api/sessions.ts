@@ -285,12 +285,13 @@ export const sessionsApi = {
     return trpcClient.sessions.referencesDelete.mutate({params: {id: id}, query: rpcQuery({ entityType: body.entityType, entityId: body.entityId })});
   },
 
-  scratchpad(id: string) {
-    return trpcClient.sessions.scratchpadGet.query({params: {id: id}});
+  /** The scratchpad of a workstream (an execution), shared by every chat tab in it. */
+  scratchpad(executionId: string) {
+    return trpcClient.executions.scratchpadGet.query({params: {id: executionId}});
   },
 
-  setScratchpad(id: string, scratchPad: string | null) {
-    return trpcClient.sessions.scratchpadPut.mutate({params: {id: id}, body: { scratchPad }});
+  setScratchpad(executionId: string, scratchPad: string | null) {
+    return trpcClient.executions.scratchpadPut.mutate({params: {id: executionId}, body: { scratchPad }});
   },
 
   file(id: string, path: string, opts?: { base?: boolean }) {

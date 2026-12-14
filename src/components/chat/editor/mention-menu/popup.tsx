@@ -542,7 +542,7 @@ function RowBody({ item }: { item: MentionItem }) {
       <>
         <span className="text-[11px] text-foreground font-medium shrink-0">Scratchpad</span>
         <span className="text-[10.5px] text-muted-foreground/70 truncate min-w-0">
-          for this session
+          for this chat
         </span>
       </>
     )

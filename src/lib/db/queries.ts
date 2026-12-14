@@ -12282,16 +12282,24 @@ export function listSessionReferences(opts: {
 }
 
 /**
- * Update the session's scratch pad. Null clears it. Returns the updated
- * session row. The chat_refs side is unchanged — refs survive the
- * scratchpad text changing (the agent reads the latest body at
- * hydration time regardless).
+ * Set a workstream's scratch pad, the one every chat tab in it shows
+ * (docs/scratchpad.md, "A workstream's pad"). Null clears it. Returns the
+ * stored text. The chat_refs side is unchanged: a `[[scratchpad]]` mention
+ * reads the latest text when the message goes to the agent.
  */
-export function setSessionScratchPad(
-  sessionId: string,
-  scratchPad: string | null,
-): ChatSessionRecord | null {
-  return updateChatSession(sessionId, { scratchPad: scratchPad });
+export function setExecutionScratchPad(executionId: string, scratchPad: string | null): string | null {
+  return updateExecution(executionId, { scratchPad })?.scratchPad ?? null;
+}
+
+/** The scratch pad of the workstream a chat belongs to. Null when the chat has no workstream or the pad is empty. */
+export function getSessionScratchPad(sessionId: string): string | null {
+  const db = getDb();
+  return db
+    .select({ scratchPad: executions.scratchPad })
+    .from(chatSessions)
+    .innerJoin(executions, eq(executions.id, chatSessions.executionId))
+    .where(eq(chatSessions.id, sessionId))
+    .get()?.scratchPad ?? null;
 }
 
 // ─── Triggers ────────────────────────────────────────────────

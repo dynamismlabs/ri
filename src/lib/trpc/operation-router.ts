@@ -181,7 +181,7 @@ import * as operation158 from "@/lib/server/operations/sessions/[id]/retry-setup
 import * as operation159 from "@/lib/server/operations/sessions/[id]/review";
 import * as operation160 from "@/lib/server/operations/sessions/[id]/review/open";
 import * as operation161 from "@/lib/server/operations/sessions/[id]/runtime-status";
-import * as operation162 from "@/lib/server/operations/sessions/[id]/scratchpad";
+import * as operation162 from "@/lib/server/operations/executions/[id]/scratchpad";
 import * as operation163 from "@/lib/server/operations/sessions/[id]/slash-commands";
 import * as operation164 from "@/lib/server/operations/sessions/[id]/status";
 import * as operation165 from "@/lib/server/operations/sessions/[id]/take-over-import";
@@ -378,6 +378,8 @@ export const internalRouters = {
     previewStatusGet: sp.input(operation50.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation50.GET(input, operationContext(ctx.request, input, "/executions/[id]/preview/status")))),
     previewStopPost: sp.input(operation51.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation51.POST(input, operationContext(ctx.request, input, "/executions/[id]/preview/stop")))),
     previewUrlsPut: sp.input(operation52.PUTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation52.PUT(input, operationContext(ctx.request, input, "/executions/[id]/preview-urls")))),
+    scratchpadGet: sp.input(operation162.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation162.GET(input, operationContext(ctx.request, input, "/executions/[id]/scratchpad")))),
+    scratchpadPut: sp.input(operation162.PUTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation162.PUT(input, operationContext(ctx.request, input, "/executions/[id]/scratchpad")))),
     retrySetupScriptPost: sp.input(operation53.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation53.POST(input, operationContext(ctx.request, input, "/executions/[id]/retry-setup-script")))),
     reviewPost: sharedActionProcedure('editContent').input(operation54.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation54.POST(input, operationContext(ctx.request, input, "/executions/[id]/review")))),
     reviewContextGet: sharedActionProcedure('read').input(operation55.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation55.GET(input, operationContext(ctx.request, input, "/executions/[id]/review-context")))),
@@ -554,8 +556,6 @@ export const internalRouters = {
     reviewPost: p.input(operation159.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation159.POST(input, operationContext(ctx.request, input, "/sessions/[id]/review")))),
     reviewOpenPost: p.input(operation160.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation160.POST(input, operationContext(ctx.request, input, "/sessions/[id]/review/open")))),
     runtimeStatusGet: sp.input(operation161.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation161.GET(input, operationContext(ctx.request, input, "/sessions/[id]/runtime-status")))),
-    scratchpadGet: sp.input(operation162.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation162.GET(input, operationContext(ctx.request, input, "/sessions/[id]/scratchpad")))),
-    scratchpadPut: sp.input(operation162.PUTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation162.PUT(input, operationContext(ctx.request, input, "/sessions/[id]/scratchpad")))),
     slashCommandsGet: sp.input(operation163.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation163.GET(input, operationContext(ctx.request, input, "/sessions/[id]/slash-commands")))),
     statusGet: sp.input(operation164.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation164.GET(input, operationContext(ctx.request, input, "/sessions/[id]/status")))),
     takeOverImportPost: p.input(operation165.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation165.POST(input, operationContext(ctx.request, input, "/sessions/[id]/take-over-import")))),

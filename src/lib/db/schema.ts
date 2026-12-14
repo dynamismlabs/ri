@@ -1958,6 +1958,14 @@ export const executions = sqliteTable(
     // the active work it points at and the group can't rot into a graveyard.
     pinnedAt: text(),
     createdByMemberId: text().references((): AnySQLiteColumn => members.id),
+
+    // The workstream's scratchpad: Markdown the person jots while the work
+    // runs (the next ask, what's left, a question for later). One per
+    // execution, shared by every chat tab in it, so switching or closing a tab
+    // never hides it (docs/scratchpad.md, "A workstream's pad"). Agents see it
+    // only when a message `@scratchpad`-mentions it, as a `[[scratchpad]]`
+    // marker. Null when empty. Lists and agent actions leave it out.
+    scratchPad: text(),
   },
   (table) => [
     index('idx_executions_workspace_status').on(table.workspaceId, table.status),
@@ -2330,11 +2338,13 @@ export const chatSessions = sqliteTable(
     labelSource: text({ enum: ['manual', 'native', 'fallback', 'truncated'] }),
     labelRevision: integer().notNull().default(0),
 
-    // Free-form scratch space scoped to this session. Markdown text the
-    // user jots into during work — observations, error logs, half-formed
-    // todos — without polluting global tasks/notes. Hydrated into the
-    // agent's turn context when the user `@scratchpad`-mentions it in a
-    // message (renders as a `[[scratchpad]]` marker in `chat_events.content`).
+    // Retired 2026-12-14: the pad belongs to the workstream now
+    // (`executions.scratch_pad`), shared by every chat tab in it. Nothing
+    // reads or writes this column except `moveChatPadsToWorkstreams` at
+    // boot, which moves what an older version left here and clears it.
+    // Dropping it now would make the update check every link in the
+    // database (minutes offline on a large Home) for a column that's empty,
+    // so it goes at the next baseline squash, with that boot step.
     scratchPad: text(),
 
     // Execution-specific fields.

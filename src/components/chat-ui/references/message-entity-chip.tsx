@@ -223,7 +223,7 @@ function ScratchpadChip({
   const [hover, setHover] = useState(false);
   const preview = lookup.scratchpad?.slice(0, 200) ?? '';
   return (
-    <Tip label={hover && preview ? preview : 'Session scratchpad'}>
+    <Tip label={hover && preview ? preview : 'The pad every tab here shares'}>
       <InlineAction appearance="chip" bubble={look.bubble}
         type="button"
         onClick={() => onOpen?.({ kind: 'scratchpad' })}

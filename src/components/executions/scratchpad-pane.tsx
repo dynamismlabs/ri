@@ -18,6 +18,9 @@ import { Tip } from '@/components/ui/tip';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 
 interface ScratchpadPaneProps {
+  /** The workstream whose pad this is. Every chat tab in it shows the same one. */
+  executionId: string;
+  /** The chat tab on screen, whose references a promoted task or note joins. */
   sessionId: string;
   workspaceId: string | null;
   /** Insert raw text into the composer (used by "Send to chat"). */
@@ -36,8 +39,10 @@ const SAVE_DEBOUNCE_MS = 500;
 
 /**
  * The Scratchpad view in the execution workbench panel. A private draft
- * space for one chat (it's stored per chat), so the panel names the chat
- * it belongs to. Single Tiptap editor, auto-saves on debounce. The body is Markdown text in the DB,
+ * space for the workstream, shared by every chat tab in it like the rest of
+ * the panel (docs/scratchpad.md, "A workstream's pad"), so switching tabs
+ * keeps the same editor, caret and undo. Single Tiptap editor, auto-saves on
+ * debounce. The body is Markdown text in the DB,
  * round-tripped through the @tiptap/markdown extension (getMarkdown on
  * save, markdown.parse on load) so multi-line notes survive a remount —
  * reloading the stored string as HTML collapsed every newline into one
@@ -48,6 +53,7 @@ const SAVE_DEBOUNCE_MS = 500;
  * container.
  */
 export function ScratchpadPane({
+  executionId,
   sessionId,
   workspaceId,
   onInsertText,
@@ -60,9 +66,11 @@ export function ScratchpadPane({
     <div className="flex flex-col h-full w-full bg-background" aria-label="Scratchpad">
       {shared && <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">This scratchpad is shared with everyone in this team.</p>}
       <ScratchpadEditor
-        // A different chat is a different scratchpad: remount so the editor
-        // loads that chat's text instead of carrying the last one's.
-        key={sessionId}
+        // A different workstream is a different scratchpad: remount so the
+        // editor loads its text instead of carrying the last one's. Another
+        // tab of the same workstream keeps this editor.
+        key={executionId}
+        executionId={executionId}
         sessionId={sessionId}
         workspaceId={workspaceId}
         onInsertText={onInsertText}
@@ -74,27 +82,29 @@ export function ScratchpadPane({
 }
 
 function ScratchpadEditor({
+  executionId,
   sessionId,
   workspaceId,
   onInsertText,
   onInsertChip,
   autoFocus,
 }: {
+  executionId: string;
   sessionId: string;
   workspaceId: string | null;
   onInsertText: (text: string) => void;
   onInsertChip: (attrs: { kind: 'task' | 'note'; id: string; title: string }) => void;
   autoFocus: boolean;
 }) {
-  const { data } = useScratchpad(sessionId);
-  const setMutation = useSetScratchpad(sessionId);
+  const { data } = useScratchpad(executionId);
+  const setMutation = useSetScratchpad(executionId);
   const setMutationRef = useRef(setMutation);
   useEffect(() => {
     setMutationRef.current = setMutation;
   });
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The text waiting on the debounce, so an unmount (a tab switch, closing
-  // the panel) can still save it instead of dropping the last keystrokes.
+  // The text waiting on the debounce, so an unmount (another workstream,
+  // closing the panel) can still save it instead of dropping the last keystrokes.
   const pendingTextRef = useRef<string | null>(null);
   const lastSavedRef = useRef<string | null>(data?.scratchPad ?? null);
   const [selectionText, setSelectionText] = useState('');
@@ -112,7 +122,7 @@ function ScratchpadEditor({
       // on load so paragraph breaks round-trip instead of collapsing.
       Markdown,
       Placeholder.configure({
-        placeholder: 'Jot thoughts for this chat. Nothing is sent until you choose to.',
+        placeholder: 'Jot notes for this work. Every tab here shares them, and nothing is sent until you choose to.',
       }),
     ],
     content: data?.scratchPad ?? '',
@@ -188,9 +198,9 @@ function ScratchpadEditor({
     if (editor && !editor.isFocused) editor.commands.focus('end');
   };
 
-  // Flush on unmount in case the debounce hadn't fired. Switching tabs or
-  // closing the panel unmounts the editor, so without this the last half
-  // second of typing would be lost.
+  // Flush on unmount in case the debounce hadn't fired. Opening another
+  // workstream or closing the panel unmounts the editor, so without this the
+  // last half second of typing would be lost.
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);

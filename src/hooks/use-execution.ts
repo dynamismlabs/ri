@@ -1378,11 +1378,18 @@ export function useUnpinSessionRef(id: string) {
   });
 }
 
-export function useScratchpad(id: string | null) {
+/**
+ * A workstream's scratchpad, the one every chat tab in it shares
+ * (docs/scratchpad.md, "A workstream's pad"). Keyed by execution, so switching
+ * tabs reads the same cache entry instead of loading another pad.
+ */
+export const scratchpadKey = (executionId: string | null) => ['execution', executionId, 'scratchpad'] as const;
+
+export function useScratchpad(executionId: string | null) {
   return useQuery({
-    queryKey: ['session', id, 'scratchpad'] as const,
-    queryFn: () => sessionsApi.scratchpad(id!),
-    enabled: !!id,
+    queryKey: scratchpadKey(executionId),
+    queryFn: () => sessionsApi.scratchpad(executionId!),
+    enabled: !!executionId,
     // Don't refetch on focus — the user is actively editing locally;
     // a remote refetch would clobber unsaved changes.
     refetchOnWindowFocus: false,
@@ -1390,24 +1397,23 @@ export function useScratchpad(id: string | null) {
   });
 }
 
-export function useSetScratchpad(id: string) {
+export function useSetScratchpad(executionId: string) {
   const qc = useQueryClient();
+  const key = scratchpadKey(executionId);
   return useMutation({
     meta: { carriesInput: true },
-    mutationFn: (scratchPad: string | null) => sessionsApi.setScratchpad(id, scratchPad),
+    mutationFn: (scratchPad: string | null) => sessionsApi.setScratchpad(executionId, scratchPad),
     // Optimistic so the editor doesn't flash. The cache holds the same
     // shape the GET returns.
     onMutate: async (scratchPad) => {
-      await qc.cancelQueries({ queryKey: ['session', id, 'scratchpad'] });
-      const prior = qc.getQueryData<{ scratchPad: string | null }>([
-        'session', id, 'scratchpad',
-      ]);
-      qc.setQueryData(['session', id, 'scratchpad'], { scratchPad });
+      await qc.cancelQueries({ queryKey: key });
+      const prior = qc.getQueryData<{ scratchPad: string | null }>(key);
+      qc.setQueryData(key, { scratchPad });
       return { prior };
     },
     onError: (_err, _input, ctx) => {
       if (ctx?.prior) {
-        qc.setQueryData(['session', id, 'scratchpad'], ctx.prior);
+        qc.setQueryData(key, ctx.prior);
       }
     },
   });

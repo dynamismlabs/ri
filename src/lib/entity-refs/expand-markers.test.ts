@@ -4,7 +4,8 @@ const workspaces = new Map<string, { id: string; name: string; status: string; p
 vi.mock('@/lib/db/queries', () => ({
   getTask: (id: string) => (id === 't1' ? { id, title: 'Fix deploy', status: 'todo', description: null, body: null } : undefined),
   getNote: () => undefined,
-  getChatSession: () => undefined,
+  getChatSession: (id: string) => (id.startsWith('chat-') ? { id } : undefined),
+  getSessionScratchPad: (id: string) => (id === 'chat-pad' ? 'Ask about the fence quote' : null),
   getWorkspace: (id: string) => workspaces.get(id),
   getTeamConnection: (id: string) => (id === 'team-1' ? { id, name: 'Ball "Coach"' } : undefined),
   getTaskProjection: (teamId: string, id: string) => (teamId === 'team-1' && id === 'copied' ? { id: 't1' } : null),
@@ -67,5 +68,14 @@ describe('expandEntityMarkers for a record in a connected team', () => {
 
   it('leaves a link to an unknown Home as written', () => {
     expect(expandEntityMarkers('[[task:team-9/abc]]', 'chat-1')).toBe('[[task:team-9/abc]]');
+  });
+});
+
+/** `@scratchpad` is the pad of the chat's workstream, the same one every tab of it shows (docs/scratchpad.md). */
+describe('expandEntityMarkers for the scratchpad', () => {
+  it("inlines the workstream's pad, says when it is empty, and leaves the marker for a chat it can't find", () => {
+    expect(expandEntityMarkers('See [[scratchpad]]', 'chat-pad')).toBe('See <scratchpad>\nAsk about the fence quote\n</scratchpad>');
+    expect(expandEntityMarkers('[[scratchpad]]', 'chat-1')).toBe('<scratchpad status="empty" />');
+    expect(expandEntityMarkers('[[scratchpad]]', 'gone')).toBe('[[scratchpad]]');
   });
 });
