@@ -10,7 +10,7 @@ The Deck answers four questions (orient, monitor, decide, focus), and a command 
 
 ## Principles
 
-1. **Hard deadlines never fold.** Missing one is irreversible, so the always-on `DeadlineBand` stays pinned above today's work, in every phase, even when generation fails.
+1. **Due and overdue deadlines never fold.** The always-on `DeadlineBand` shows every overdue and due-today task above today's work, in every phase, even when generation fails, with no row cap. Future deadlines in its seven-day window start collapsed under Upcoming and can be expanded or collapsed, even when there are no urgent tasks. `DeadlinesPill` keeps overdue and due-today counts visible outside the deck in the desktop HUD and above every personal phone view, including chats. Its list opens tasks directly without opening or generating a deck. The desktop Deck tab also carries their combined count while another tab is selected, using the same live query. Team and phone panel tab lists do not fetch it.
 2. **No hero, nothing collapsed.** Work is parallel in the agent world, so the stack is flat and whole. No task gets special UI for being first. (A single "hero" task was tried and dropped.)
 3. **Fold status, not tasks.** In progress, triage, done today, and the heartbeat are chips one tap away, never full sections competing with the stack.
 4. **One section grammar.** Every block uses the DEADLINES pattern: an uppercase label, quiet inline meta, a rule. Nothing floats loose between sections.

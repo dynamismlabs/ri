@@ -6,8 +6,8 @@ import { InlineAction } from '@/components/system/inline-action';
 import { StatusBadge } from '@/components/system/status-badge';
 
 import { TeamLabel } from '@/components/spaces/team-label';
-import { useState } from 'react';
-import { CalendarClock, Ban, Loader2, ListTree } from 'lucide-react';
+import { useId, useState } from 'react';
+import { CalendarClock, Ban, ChevronRight, Loader2, ListTree } from 'lucide-react';
 import { useDeadlines } from '@/hooks/use-tasks';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { formatLocalDate } from '@/lib/dates';
@@ -21,38 +21,25 @@ import { ChoiceRow } from '@/components/system/choice-row';
  * deterministically from `/api/tasks/deadlines` (no model call). It survives a
  * failed/absent Deck generation, an offline model, and a fresh day with no new
  * deck, so a genuine deadline is always findable on the normal attention
- * surface. It stays deliberately slim (urgent rows shown, "due soon" collapsed)
- * so it never crowds out the deck's judgment — the AI is still free to sequence
- * and triage below. Self-hides when there is nothing with a real deadline.
+ * surface. Every overdue and due-today row is shown, with upcoming deadlines
+ * collapsed until opened. The AI is still free to sequence and triage below.
+ * Self-hides when there is nothing with a real deadline.
  */
 
-/** How many urgent (overdue + due today) rows to show before collapsing the
- * rest behind a "+N more" toggle, so a large pile stays a strip, not a wall. */
-const MAX_URGENT_VISIBLE = 6;
-
 export function DeadlineBand() {
-  const { data: deadlines, isLoading } = useDeadlines();
+  const { data: deadlines } = useDeadlines();
   const { openTask } = useDashboard();
-  const [soonExpanded, setSoonExpanded] = useState(false);
-  const [urgentExpanded, setUrgentExpanded] = useState(false);
+  const [upcomingExpanded, setUpcomingExpanded] = useState(false);
+  const upcomingId = useId();
 
   // Nothing to show (and nothing loading on first paint): render nothing.
-  if (!deadlines || deadlines.length === 0) {
-    if (isLoading) return null; // avoid a flash of an empty band while fetching
-    return null;
-  }
+  if (!deadlines || deadlines.length === 0) return null;
 
   // Already sorted earliest-deadline-first by the query, so overdue precedes
   // due-today precedes due-soon.
   const urgent = deadlines.filter((d) => d.daysUntil <= 0);
-  const soon = deadlines.filter((d) => d.daysUntil > 0);
+  const upcoming = deadlines.filter((d) => d.daysUntil > 0);
   const overdueCount = deadlines.filter((d) => d.overdue).length;
-
-  const visibleUrgent = urgentExpanded ? urgent : urgent.slice(0, MAX_URGENT_VISIBLE);
-  const hiddenUrgent = urgent.length - visibleUrgent.length;
-  // When there is nothing urgent, the soon items are the only content — show
-  // them outright rather than hiding the whole band behind a toggle.
-  const showSoon = soonExpanded || urgent.length === 0;
 
   return (
     <section className="px-4 pt-3">
@@ -71,35 +58,32 @@ export function DeadlineBand() {
         <div className="ml-1 h-px flex-1 bg-border" />
       </div>
 
-      <ul className="space-y-1">
-        {visibleUrgent.map((d) => (
-          <DeadlineRow key={d.id} d={d} onOpen={openTask} />
-        ))}
-
-        {hiddenUrgent > 0 && (
-          <li>
-            <InlineAction purpose="caption"
-              onClick={() => setUrgentExpanded(true)}
-              className="w-full text-left"
-            >
-              +{hiddenUrgent} more overdue or due today
-            </InlineAction>
-          </li>
-        )}
-
-        {showSoon
-          ? soon.map((d) => <DeadlineRow key={d.id} d={d} onOpen={openTask} />)
-          : soon.length > 0 && (
-              <li>
-                <InlineAction purpose="caption"
-                  onClick={() => setSoonExpanded(true)}
-                  className="w-full text-left"
-                >
-                  {soon.length} more due soon
-                </InlineAction>
-              </li>
-            )}
-      </ul>
+      {urgent.length > 0 && (
+        <ul className="space-y-1">
+          {urgent.map((d) => (
+            <DeadlineRow key={d.id} d={d} onOpen={openTask} />
+          ))}
+        </ul>
+      )}
+      {upcoming.length > 0 && (
+        <div className="mt-1">
+          <InlineAction
+            purpose="caption"
+            aria-expanded={upcomingExpanded}
+            aria-controls={upcomingId}
+            onClick={() => setUpcomingExpanded((expanded) => !expanded)}
+            className="flex w-full items-center gap-1 text-left"
+          >
+            <ChevronRight size={12} aria-hidden className={upcomingExpanded ? 'rotate-90' : undefined} />
+            Upcoming ({upcoming.length})
+          </InlineAction>
+          <ul id={upcomingId} hidden={!upcomingExpanded} className="mt-1 space-y-1">
+            {upcoming.map((d) => (
+              <DeadlineRow key={d.id} d={d} onOpen={openTask} />
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
@@ -111,7 +95,7 @@ function deadlineUrgency(d: DeadlineTask): 'late' | 'today' | 'soon' {
   return d.overdue ? 'late' : d.dueToday ? 'today' : 'soon';
 }
 
-function DeadlineRow({ d, onOpen }: { d: DeadlineTask; onOpen: (id: string) => void }) {
+export function DeadlineRow({ d, onOpen }: { d: DeadlineTask; onOpen: (id: string) => void }) {
   return (
     <ChoiceRow asChild surface="plain" density="compact">
     <li className="group flex items-center gap-2">

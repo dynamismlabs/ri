@@ -32,6 +32,7 @@ beforeAll(async () => {
         export const useActivityBuckets=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>buckets);
       `,
       'hooks/use-areas': `export const useAreas=()=>({data:[]});`,
+      'hooks/use-tasks': `export const useDeadlines=()=>({data:[{id:'overdue',daysUntil:-1,overdue:true},{id:'today',daysUntil:0,overdue:false}]});`,
       'hooks/use-workspaces': `
         import {useSyncExternalStore} from 'react';
         const row=(id,label,taskCount,workspaceName='Build Ri',location=null)=>({id,label,taskCount,workspaceName,workspaceEmoji:null,workspaceAttachments:[],workspaceAreaId:null,executionId:id,executionLabel:null,location});

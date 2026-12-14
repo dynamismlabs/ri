@@ -13,6 +13,7 @@ import { MobileTopBar } from './mobile-top-bar';
 import { MobileCreateSheet } from './mobile-create-sheet';
 import { useOptionalTeam, useTeamNav } from '@/components/team/team-context';
 import { openChatSearch } from '@/components/workspaces/chat-search-store';
+import { DeadlinesPill } from '@/components/dashboard/deadlines-pill';
 
 export function MobileLayout() {
   const { mobileTab, activeSessionId, activeView, goHome } = useDashboard();
@@ -77,6 +78,7 @@ export function MobileLayout() {
         onOpenAccount={team ? () => nav.openSettings('access') : undefined}
         {...(mobileTab === 'agents' ? { onSearch: openChatSearch, searchLabel: 'Search chats…' } : {})}
       />}
+      {!team && <DeadlinesPill variant="phone" />}
       {/* flex-col so children (each content view + ExecutionView) get
           full width via cross-axis stretch and grow vertically through
           flex-1. Without this, ExecutionView's outer `flex flex-1`
