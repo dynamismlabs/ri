@@ -12,6 +12,7 @@ import { CreateMenu } from './create-menu';
 import { RailStatusPills } from './rail-status-pills';
 import { BudgetWarningPill } from './budget-warning-pill';
 import { RateLimitsPill } from './rate-limits-pill';
+import { DeadlinesPill } from './deadlines-pill';
 import { HudDayButton } from '@/components/calendar/hud-day-button';
 import { WorkHudPill } from '@/components/calendar/work/work-hud-pill';
 import { DesktopNavButtons } from '@/components/desktop/desktop-nav-buttons';
@@ -100,7 +101,7 @@ export function TopHud() {
 
           <div className="min-w-4 flex-1" aria-hidden />
 
-          {!team && <div className="shrink-0"><WorkHudPill /></div>}
+          {!team && <><DeadlinesPill /><div className="shrink-0"><WorkHudPill /></div></>}
 
           {!team && <><div className="hud-calendar min-w-0"><HudDayButton /></div><BudgetWarningPill /></>}
 

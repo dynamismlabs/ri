@@ -9,7 +9,7 @@ The deck is on your Home, beside your main chat. On a phone it's the **Deck** ta
 
 ## What's on it
 
-- **Deadlines** sit at the top whenever something is due soon or overdue, so a real date never hides in the stack.
+- **Deadlines** sit at the top. Every overdue task and task due today is shown. Later deadlines in the next seven days start collapsed under **Upcoming**. Select it to show or hide them.
 - **Today** is the stack itself: a handful of tasks in the order to do them. Open a card's reasoning to see why it's there and why now. Drag cards to reorder them.
 - **More options** has alternatives, for when the top of the stack doesn't fit the moment.
 
@@ -26,6 +26,10 @@ To make a fresh deck now, use **Generate New Deck** at the top. Earlier versions
 You can also ask your [main chat](/docs/concepts/main-chat): "move the tax return to the top", "what should I do next?", "plan my afternoon around the dentist".
 
 ## Keep it in view
+
+Due-today and overdue counts stay visible in the top bar, even with the deck closed. On a phone, they appear above the page, including while you're in a chat. Select the counts to see every due or overdue task, then select a task to open it. The counts update as tasks change and dates pass. They disappear when nothing is due or overdue.
+
+On desktop, the **Deck** tab also shows the number of tasks due today or overdue, including while another tab is selected. Open the tab to see the tasks. The count disappears when none are due or overdue.
 
 On a wide screen, the **Deck** button in the top bar shows the deck beside whatever you're doing, a chat or an agent. Search (⌘K or Ctrl+K) has **Show deck beside** too.
 

@@ -78,9 +78,10 @@ export function useTaskAttention(ids: string[]) {
  * unavailable. Polls lightly so a task that crosses into "due" surfaces without
  * a reload.
  */
-export function useDeadlines(withinDays?: number) {
+export function useDeadlines(withinDays?: number, opts: { enabled?: boolean } = {}) {
   return useQuery({
     ...trpc.tasks.deadlines.queryOptions({ withinDays }),
+    enabled: opts.enabled,
     staleTime: 30_000,
     refetchInterval: 60_000,
   });
