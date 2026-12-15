@@ -217,7 +217,7 @@ Arch and Omarchy get Ri from the AUR as `ri-bin`, which repackages the stable re
 
 `.github/workflows/aur.yml` keeps it current. After every run of **Publish a release** it reads the stable channel from its signed feed entry, checked against the release root key (`RI_RELEASE_PUBLIC_KEY`) and the newer of the two keys files, as installations do. When the AUR is behind, it:
 
-1. downloads both debs and checks each one's attestation against its signing certificate, which must name this version's tag and `release.yml` (`--signer-workflow`, `--source-ref`). The attestation's own description is written by the workflow, so it isn't trusted. Each deb's checksum must also match the release's `downloads.json`.
+1. downloads both debs and checks each one's attestation against its signing certificate, which must name this version's tag and `release.yml` in Ri's repository (`--signer-workflow`, `--source-ref`). A certificate names the repository as it was when the build ran, so a release from before Ri's move from `dynamismlabs/ri` to `treyhuffine/ri` is checked against the old name. The attestation's own description is written by the workflow, so it isn't trusted. Each deb's checksum must also match the release's `downloads.json`.
 2. writes `PKGBUILD` and `ri-bin.install`, and builds the package in an Arch container
 3. installs it, checks every library the app, its helpers and its native modules link is there, and lints it with namcap
 4. opens the app's window as an ordinary user through `ri-desktop`, with Chromium's sandbox on, under a virtual X display, and saves a picture of it in the run's `ri-bin` artifact (`desktop/aur/window-smoke.mjs`)
