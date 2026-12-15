@@ -117,6 +117,11 @@ interface MentionMenuOptions {
   getPrs?: () => PrMentionItem[]
   /** GitHub issues, listed with the pull requests under `@#`. Same contract as `getPrs`. */
   getIssues?: () => IssueMentionItem[]
+  /**
+   * Whether this chat belongs to a workstream, whose scratchpad `@scratchpad`
+   * names (docs/scratchpad.md). Omitted: no scratchpad row.
+   */
+  hasScratchpad?: () => boolean
 }
 
 interface MentionMenuStorage {
@@ -253,6 +258,7 @@ export const MentionMenuExtension = Extension.create<MentionMenuOptions, Mention
           issues: getIssues(),
           drillDown,
           query,
+          scratchpad: this.options.hasScratchpad?.() ?? false,
         }),
       ]
       return {

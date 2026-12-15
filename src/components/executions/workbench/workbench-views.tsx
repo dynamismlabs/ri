@@ -12,7 +12,7 @@ import { FilesView } from './files-view';
 import { ArtifactsView } from './artifacts-view';
 import { StartedChatsView } from './started-chats-view';
 import type { PanelView } from './workbench-state';
-import { Tip } from '@/components/ui/tip';
+import { HOTKEYS } from '@/constants/commands';
 import { BesideFileView } from '@/components/chat-ui/artifacts/artifact-beside';
 import { PREVIEW_HOST_ATTRIBUTE } from '@/components/chat-ui/artifacts/artifact-preview-store';
 import { ResultsBrowser } from '@/components/results/results-browser';
@@ -25,8 +25,6 @@ export interface WorkbenchViewContext {
   worktreeId: string;
   worktreePath: string | null;
   baseBranch: string | null;
-  /** The selected chat's label, for the scratchpad (it's stored per chat). */
-  chatLabel: string;
   /** The worktree is still being created (or failed to be). */
   settingUp: { failed: boolean } | null;
   controller: PreviewController;
@@ -139,27 +137,20 @@ export function WorkbenchViewBody({ view, ctx, active = true }: { view: PanelVie
         />
       );
     case 'scratch':
-      return (
-        <div className="flex h-full flex-col">
-          <Tip label="The scratchpad is stored per chat, so it follows the chat tab you're on">
-            <div
-              className="flex h-8 flex-shrink-0 items-center gap-1 border-b border-border px-3 text-[11.5px] text-muted-foreground/80"
-            >
-              <span className="flex-shrink-0">For</span>
-              <span className="min-w-0 truncate text-foreground/80">{ctx.chatLabel}</span>
-              <span className="flex-shrink-0">· private until you send it</span>
-            </div>
-          </Tip>
-          <div className="min-h-0 flex-1">
-            <ScratchpadPane
-              sessionId={ctx.sessionId}
-              workspaceId={ctx.workspaceId}
-              onInsertText={ctx.onInsertText}
-              onInsertChip={ctx.onInsertChip}
-              autoFocus={ctx.autoFocus('scratch')}
-            />
-          </div>
-        </div>
+      // The pad belongs to the workstream, so a chat without one has none.
+      return ctx.worktreeId !== ctx.sessionId ? (
+        <ScratchpadPane
+          executionId={ctx.worktreeId}
+          sessionId={ctx.sessionId}
+          workspaceId={ctx.workspaceId}
+          onInsertText={ctx.onInsertText}
+          onInsertChip={ctx.onInsertChip}
+          autoFocus={ctx.autoFocus('scratch')}
+        />
+      ) : (
+        <p className="p-4 text-[12.5px] text-muted-foreground">
+          This chat has no scratchpad of its own. Yours is a press of {HOTKEYS.scratchpad.label} away.
+        </p>
       );
     case 'file':
       return <BesideFileView host={ctx.besideHost} />;

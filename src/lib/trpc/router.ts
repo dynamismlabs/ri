@@ -47,7 +47,7 @@ import { messageRecallRouter } from '@/lib/sessions/message-recall-router';
 import { startedChatsRouter } from '@/lib/sessions/started-chats-router';
 import { resolveHomeExecutionChoices } from '@/lib/home/execution-choices';
 import { isTeamAuthority } from '@/lib/home/authority';
-import { SCRATCHPAD_MAX_LENGTH } from '@/lib/scratchpad/merge';
+import { SCRATCHPAD_BASE_MAX_LENGTH, SCRATCHPAD_MAX_LENGTH, ScratchpadTooLongError } from '@/lib/scratchpad/merge';
 import { feedbackRouter } from '@/lib/feedback/router';
 import { searchIndexRouter } from '@/lib/embeddings/router';
 
@@ -254,8 +254,17 @@ export const appRouter = router({
   // only a personal Home has one, and only its viewer reads or writes it.
   scratchpad: router({
     get: p.query(() => { personalOnly(); return q.getScratchpad(); }),
-    save: p.input(z.object({ body: z.string().max(SCRATCHPAD_MAX_LENGTH), base: z.string().max(SCRATCHPAD_MAX_LENGTH) }).strict())
-      .mutation(({ input }) => { personalOnly(); return q.saveScratchpad(input.body, input.base); }),
+    save: p.input(z.object({ body: z.string().max(SCRATCHPAD_MAX_LENGTH), base: z.string().max(SCRATCHPAD_BASE_MAX_LENGTH) }).strict())
+      .mutation(({ input }) => {
+        personalOnly();
+        try {
+          return q.saveScratchpad(input.body, input.base);
+        } catch (error) {
+          // Refused, not failed: the editor keeps its typing and says why, without retrying.
+          if (error instanceof ScratchpadTooLongError) throw new TRPCError({ code: 'CONFLICT', message: error.message });
+          throw error;
+        }
+      }),
   }),
   work: router({
     range: p.input(workRangeInput).query(({ input }) => getWorkRange(input)),

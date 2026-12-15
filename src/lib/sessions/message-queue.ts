@@ -93,6 +93,12 @@ export interface QueueMessageInput {
   sendingNow?: boolean;
   /** Send it at this time (Send later). Otherwise it goes after the current turn. */
   sendAt?: string | null;
+  /**
+   * The workstream's pad as the person saw it when they queued this, for an
+   * `@scratchpad` mention. What's shared is fixed now, so the message doesn't
+   * pick up what they write while it waits (docs/scratchpad.md).
+   */
+  sharedScratchpad?: string | null;
 }
 
 /**
@@ -125,6 +131,7 @@ export function queueMessage(input: QueueMessageInput): QueuedMessageView {
     limitEventId: scheduled?.limitEventId ?? null,
     automatic: false,
   });
+  if (created) q.shareScratchpadWithMessage({ messageId: message.id, chatSessionId: chat.id, content, visible: input.sharedScratchpad });
   if (created) publishQueue(chat.id);
   if (!input.sendingNow) void drainMessageQueue(chat.id);
   return queuedMessageView(message);
@@ -163,6 +170,8 @@ export async function continueAfterLimit(chatSessionId: string): Promise<QueueSn
 export function removeFromQueue(chatSessionId: string, id: string): QueuedMessageView | null {
   queueChat(chatSessionId);
   const removed = q.removeQueuedMessage(chatSessionId, id);
+  // Queued again after an edit, it shares the pad as it is then.
+  if (removed) q.forgetSharedScratchpad(id);
   if (removed) publishQueue(chatSessionId);
   return removed ? queuedMessageView(removed) : null;
 }
@@ -302,6 +311,7 @@ async function sendQueued(
         ? { sendAt: message.sendAt, ...(message.automatic && message.limitEventId ? { afterLimit: true } : {}) }
         : null,
       limitContinue: !!(message.automatic && message.limitEventId),
+      fromQueue: true,
       isExistingRetry: false,
       onSaved: () => {
         q.removeQueuedMessage(chat.id, message.id);

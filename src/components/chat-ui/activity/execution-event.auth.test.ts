@@ -124,7 +124,7 @@ describe('provider-aware auth_required transcript recovery', () => {
     expect(container.textContent).toContain('Authentication restored');
     expect(button('Check again')).toBeUndefined();
     await click('Resend');
-    expect(fixtures.sendMessage).toHaveBeenCalledExactlyOnceWith('chat-1', 'Continue the review', { attachments: [] });
+    expect(fixtures.sendMessage).toHaveBeenCalledExactlyOnceWith('chat-1', 'Continue the review', { attachments: [], resendOf: 'message-1' });
   });
 
   it('does not restore auth when a fresh check still reports disconnected or is loading', async () => {

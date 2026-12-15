@@ -61,7 +61,7 @@ Next to the conversation, a panel shows what the chat is working with:
 | **Changes** | What it changed, file by file. |
 | **Files** | The folder it works in. |
 
-**Results**, **Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. Results lists the work this chat has [handed off to you](/docs/concepts/chats#when-a-chat-finishes-work), so you can read it without leaving the chat. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
+**Results**, **Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. The [scratchpad](/docs/concepts/scratchpad) is the same in every tab of the chat. Results lists the work this chat has [handed off to you](/docs/concepts/chats#when-a-chat-finishes-work), so you can read it without leaving the chat. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
 
 ## On your phone
 

@@ -1967,6 +1967,44 @@ export const executions = sqliteTable(
   ],
 );
 
+// ─── Execution scratchpads ────────────────────────────────────
+// A workstream's scratchpad: Markdown the person jots while the work runs
+// (the next ask, what's left, a question for later). One per execution,
+// shared by every chat tab in it, so switching or closing a tab never hides
+// it (docs/scratchpad.md, "A workstream's pad"). Its own table, as the
+// personal pad has, so nothing that reads executions or chats (lists, the
+// rail, agent actions) carries the person's working memory. Agents see it
+// only when a message mentions it (`[[scratchpad]]`). A row exists once
+// something was written. `updatedAt` is when it last changed.
+export const executionScratchpads = sqliteTable('execution_scratchpads', {
+  executionId: text()
+    .primaryKey()
+    .references(() => executions.id, { onDelete: 'cascade' }),
+  ...timestamps,
+  body: text().notNull(),
+});
+
+// ─── A scratchpad as shared with one message ──────────────────
+// What a workstream's pad said when the person sent or queued a message that
+// mentions it (`@scratchpad`), keyed by the message's id (a queued message
+// keeps its id when it's sent). The agent gets this, never the live pad, so
+// what's shared is what the person chose when they sent it, and a message
+// that waits in the queue doesn't pick up what they wrote afterwards. Only
+// the person's own messages get one: a message an agent writes never carries
+// the pad (docs/scratchpad.md, "A workstream's pad").
+export const messageScratchpads = sqliteTable(
+  'message_scratchpads',
+  {
+    messageId: text().primaryKey(),
+    ...timestamps,
+    chatSessionId: text()
+      .notNull()
+      .references((): AnySQLiteColumn => chatSessions.id, { onDelete: 'cascade' }),
+    body: text().notNull(),
+  },
+  (table) => [index('idx_message_scratchpads_chat').on(table.chatSessionId)],
+);
+
 // ─── Execution ↔ Task ownership ───────────────────────────────
 // Many-to-many: an execution can own several tasks (a batch that shares
 // context), and a task can be worked by several executions (several attempts =
@@ -2330,11 +2368,13 @@ export const chatSessions = sqliteTable(
     labelSource: text({ enum: ['manual', 'native', 'fallback', 'truncated'] }),
     labelRevision: integer().notNull().default(0),
 
-    // Free-form scratch space scoped to this session. Markdown text the
-    // user jots into during work — observations, error logs, half-formed
-    // todos — without polluting global tasks/notes. Hydrated into the
-    // agent's turn context when the user `@scratchpad`-mentions it in a
-    // message (renders as a `[[scratchpad]]` marker in `chat_events.content`).
+    // Retired 2026-12-14: the pad belongs to the workstream now
+    // (`execution_scratchpads`), shared by every chat tab in it. Nothing
+    // reads or writes this column except `moveChatPadsToWorkstreams` at
+    // boot, which moves what an older version left here and clears it.
+    // Dropping it now would make the update check every link in the
+    // database (minutes offline on a large Home) for a column that's empty,
+    // so it goes at the next baseline squash, with that boot step.
     scratchPad: text(),
 
     // Execution-specific fields.

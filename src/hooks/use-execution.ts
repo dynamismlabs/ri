@@ -25,11 +25,13 @@ import { deliveryClock, mergeDeliverySnapshot, noteDeliveryUpdate, streamedSince
 import type { MessageDelivery } from '@/lib/workers/delivery';
 import type { MentionEntitySearch } from '@/components/chat/editor/mention-menu/types';
 import { keepPreviousData, queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import { uuidv7 } from 'uuidv7';
 
 import { sessionKey as SESSION_KEY } from '@/lib/query/session-keys';
+import { forgetSentCopy, isScratchpadChangedRefusal, padCopyFields, rememberSentCopy, sentCopyFor, type PadCopy } from '@/lib/client/workstream-pad-savers';
+import { useScratchpadCopy } from '@/hooks/use-scratchpad';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
 
 /**
@@ -656,6 +658,10 @@ export interface SendMessageInput {
 interface InternalSendInput extends SendMessageInput {
   /** Client-minted row id, shared between optimistic UI and the POST. */
   eventId: string;
+  /** What `@scratchpad` shares, taken as Send was pressed (docs/scratchpad.md). */
+  scratchpad?: string;
+  /** The stored pad's version that copy came from, when it came from what the window last loaded. */
+  scratchpadVersion?: string;
 }
 
 /**
@@ -787,6 +793,7 @@ export function useOpenCodeHere(sessionId: string) {
 
 export function useSendMessage(id: string) {
   const qc = useQueryClient();
+  const copyPad = useScratchpadCopy(id);
   const clientStatus = useClientEventStatus(id);
   const eventsKey = ['session', id, 'events'] as const;
   const runtimeKey = trpc.sessions.runtimeStatusGet.queryKey({ params: { id } });
@@ -800,6 +807,8 @@ export function useSendMessage(id: string) {
         connectedAppContext: await flushConnectedContext(id),
         attachments: input.attachments,
         eventId: input.eventId,
+        scratchpad: input.scratchpad,
+        scratchpadVersion: input.scratchpadVersion,
       }),
     onMutate: (input) => {
       // Optimistic insert. The user's message lands in the transcript
@@ -876,6 +885,9 @@ export function useSendMessage(id: string) {
         return prev.map((e) => (e.id === realEvent.id ? realEvent : e));
       });
       clearClientStatus(qc, eventsKey, realEvent.id);
+      forgetSentCopy(realEvent.id);
+      // The transcript's scratchpad chip may have asked before the message was saved.
+      qc.invalidateQueries({ queryKey: trpc.sessions.sharedScratchpadGet.queryKey({ params: { id }, query: { messageId: realEvent.id } }) });
       qc.invalidateQueries({ queryKey: ['session', id] });
       qc.invalidateQueries({ queryKey: trpc.sessions.runtimeStatusGet.queryKey({ params: { id: id! } }) });
       invalidateWorkspaceViews(qc);
@@ -891,6 +903,7 @@ export function useSendMessage(id: string) {
         status: 'failed',
         error: err instanceof Error ? err.message : String(err),
       });
+      refusedPadCopy(qc, input.eventId, err);
       // The optimistic start may not have reached the executor. Refetch instead
       // of forcing false because another overlapping dispatch can still be live.
       qc.invalidateQueries({ queryKey: runtimeKey });
@@ -900,10 +913,16 @@ export function useSendMessage(id: string) {
   // Public surface: callers pass `SendMessageInput | string` as before;
   // we mint the id here and inject it before handing off to the
   // underlying mutation. Callers never see the optimistic-id detail.
+  // What `@scratchpad` shares is taken here, as Send is pressed, before
+  // anything waits: typing in the pad after the press isn't part of it. A
+  // Retry of this message sends the same copy.
   const normalize = (input: SendMessageInput | string): InternalSendInput => {
     const base: SendMessageInput =
       typeof input === 'string' ? { content: input } : input;
-    return { ...base, eventId: uuidv7() };
+    const eventId = uuidv7();
+    const copy = copyPad(base.content);
+    rememberSentCopy(eventId, copy);
+    return { ...base, eventId, ...padCopyFields(copy) };
   };
 
   return {
@@ -926,10 +945,11 @@ export function useSendMessage(id: string) {
  */
 export function useRetrySend(sessionId: string) {
   const qc = useQueryClient();
+  const copyPad = useScratchpadCopy(sessionId);
   const eventsKey = ['session', sessionId, 'events'] as const;
-  return useMutation<ChatEventDTO, Error, { eventId: string }>({
+  const mutation = useMutation<ChatEventDTO, Error, { eventId: string; copy?: PadCopy }>({
     meta: { carriesInput: true },
-    mutationFn: async ({ eventId }) => {
+    mutationFn: async ({ eventId, copy }) => {
       const events = qc.getQueryData<ChatEventDTO[]>(eventsKey) ?? [];
       const target = events.find((e) => e.id === eventId);
       if (!target) {
@@ -938,6 +958,9 @@ export function useRetrySend(sessionId: string) {
       return sessionsApi.sendMessage(sessionId, target.content ?? '', {
         attachments: (target.attachments ?? undefined) as Attachment[] | undefined,
         eventId: target.id,
+        // The copy taken when it was first sent, or, if the Home refused that
+        // one as out of date, the one taken as Retry was pressed.
+        ...padCopyFields(copy),
       });
     },
     onMutate: ({ eventId }) => {
@@ -953,6 +976,8 @@ export function useRetrySend(sessionId: string) {
         return prev.map((e) => (e.id === realEvent.id ? realEvent : e));
       });
       clearClientStatus(qc, eventsKey, realEvent.id);
+      forgetSentCopy(realEvent.id);
+      qc.invalidateQueries({ queryKey: trpc.sessions.sharedScratchpadGet.queryKey({ params: { id: sessionId }, query: { messageId: realEvent.id } }) });
       qc.invalidateQueries({ queryKey: ['session', sessionId] });
       qc.invalidateQueries({ queryKey: trpc.sessions.runtimeStatusGet.queryKey({ params: { id: sessionId! } }) });
     },
@@ -961,8 +986,34 @@ export function useRetrySend(sessionId: string) {
         status: 'failed',
         error: err instanceof Error ? err.message : String(err),
       });
+      refusedPadCopy(qc, eventId, err);
     },
   });
+  const { mutate: rawMutate } = mutation;
+  // The copy is settled as Retry is pressed: the first send's, or a fresh one
+  // when there is none (the pad hadn't loaded, or the Home refused it).
+  const mutate = useCallback((input: { eventId: string }) => {
+    const events = qc.getQueryData<ChatEventDTO[]>(eventsKey) ?? [];
+    const content = events.find((e) => e.id === input.eventId)?.content ?? '';
+    let copy = sentCopyFor(input.eventId);
+    if (!copy) {
+      const fresh = copyPad(content);
+      if (fresh && fresh !== 'loading') { copy = fresh; rememberSentCopy(input.eventId, fresh); }
+    }
+    rawMutate({ eventId: input.eventId, ...(copy ? { copy } : {}) });
+  }, [qc, eventsKey, copyPad, rawMutate]);
+  return { ...mutation, mutate };
+}
+
+/**
+ * The Home refused a message's scratchpad copy as out of date. The copy is
+ * dropped so the next press takes a fresh one, and the pad reloads so that
+ * one is current (docs/scratchpad.md).
+ */
+function refusedPadCopy(qc: ReturnType<typeof useQueryClient>, eventId: string, error: unknown): void {
+  if (!isScratchpadChangedRefusal(error)) return;
+  forgetSentCopy(eventId);
+  void qc.invalidateQueries({ queryKey: trpc.executions.scratchpadGet.pathKey() });
 }
 
 /**
@@ -1374,41 +1425,6 @@ export function useUnpinSessionRef(id: string) {
       sessionsApi.unpinRef(id, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['session', id, 'references'] });
-    },
-  });
-}
-
-export function useScratchpad(id: string | null) {
-  return useQuery({
-    queryKey: ['session', id, 'scratchpad'] as const,
-    queryFn: () => sessionsApi.scratchpad(id!),
-    enabled: !!id,
-    // Don't refetch on focus — the user is actively editing locally;
-    // a remote refetch would clobber unsaved changes.
-    refetchOnWindowFocus: false,
-    staleTime: Infinity,
-  });
-}
-
-export function useSetScratchpad(id: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    meta: { carriesInput: true },
-    mutationFn: (scratchPad: string | null) => sessionsApi.setScratchpad(id, scratchPad),
-    // Optimistic so the editor doesn't flash. The cache holds the same
-    // shape the GET returns.
-    onMutate: async (scratchPad) => {
-      await qc.cancelQueries({ queryKey: ['session', id, 'scratchpad'] });
-      const prior = qc.getQueryData<{ scratchPad: string | null }>([
-        'session', id, 'scratchpad',
-      ]);
-      qc.setQueryData(['session', id, 'scratchpad'], { scratchPad });
-      return { prior };
-    },
-    onError: (_err, _input, ctx) => {
-      if (ctx?.prior) {
-        qc.setQueryData(['session', id, 'scratchpad'], ctx.prior);
-      }
     },
   });
 }

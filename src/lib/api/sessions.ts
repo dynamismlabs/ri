@@ -285,14 +285,6 @@ export const sessionsApi = {
     return trpcClient.sessions.referencesDelete.mutate({params: {id: id}, query: rpcQuery({ entityType: body.entityType, entityId: body.entityId })});
   },
 
-  scratchpad(id: string) {
-    return trpcClient.sessions.scratchpadGet.query({params: {id: id}});
-  },
-
-  setScratchpad(id: string, scratchPad: string | null) {
-    return trpcClient.sessions.scratchpadPut.mutate({params: {id: id}, body: { scratchPad }});
-  },
-
   file(id: string, path: string, opts?: { base?: boolean }) {
     return trpcClient.sessions.fileGet.query({params: {id: id}, query: rpcQuery(opts?.base ? { path, base: '1' } : { path })});
   },
@@ -521,13 +513,16 @@ export const sessionsApi = {
   sendMessage(
     id: string,
     content: string,
-    opts?: { attachments?: Attachment[]; eventId?: string; connectedAppContext?: {viewId: string; revision: number}[] },
+    opts?: { attachments?: Attachment[]; eventId?: string; connectedAppContext?: {viewId: string; revision: number}[]; scratchpad?: string; scratchpadVersion?: string; resendOf?: string },
   ) {
     return trpcClient.sessions.messagesPost.mutate({params: {id: id}, body: {
       content,
       attachments: opts?.attachments,
       id: opts?.eventId,
       connectedAppContext: opts?.connectedAppContext,
+      scratchpad: opts?.scratchpad,
+      scratchpadVersion: opts?.scratchpadVersion,
+      resendOf: opts?.resendOf,
     }});
   },
 

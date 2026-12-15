@@ -90,11 +90,19 @@ it('keeps read markers and execution pins independent for each member across det
 });
 
 it('shares the scratchpad and journal-backed health check without running a Home harness or replaying member sends', async () => {
-  await member.sessions.scratchpadPut.mutate({ params: params(), body: { scratchPad: 'Shared execution context' } });
-  expect(await owner.sessions.scratchpadGet.query({ params: params() })).toEqual({ scratchPad: 'Shared execution context' });
+  const workstream = { id: session.executionId! };
+  await member.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'Shared execution context', base: '' } });
+  // The owner saving from the same starting text keeps the member's line.
+  expect(await owner.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'Owner note', base: '' } }))
+    .toMatchObject({ merged: true, record: { body: 'Shared execution context\n\nOwner note' } });
+  expect(await owner.executions.scratchpadGet.query({ params: workstream })).toMatchObject({ body: 'Shared execution context\n\nOwner note' });
+  // The REST address works for an active member too.
+  const rest = await serveTeam(`http://team.test/api/executions/${session.executionId}/scratchpad`, { headers: headers() });
+  expect(rest.status).toBe(200);
+  expect(await rest.json()).toMatchObject({ body: 'Shared execution context\n\nOwner note' });
   expect(await member.sessions.reconcilePost.mutate({ params: params(), body: {} })).toMatchObject({ drift: false, replayed: 0, redispatched: false });
 
   q.removeMember(fixture.member.member.id);
   await expect(member.sessions.readPost.mutate({ params: params(), body: {} })).rejects.toThrow(/401/);
-  expect((await serveTeam(`http://team.test/api/sessions/${session.id}/scratchpad`, { headers: headers() })).status).toBe(401);
+  expect((await serveTeam(`http://team.test/api/executions/${session.executionId}/scratchpad`, { headers: headers() })).status).toBe(401);
 });

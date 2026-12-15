@@ -238,7 +238,9 @@ async function dispatchReserved(sessionId: string, run: ReturnType<typeof q.getR
   q.reserveCoordinationInputs(run.id, messages);
   const attachments = messages.flatMap(message => message.payload.attachments);
   const text = prefix + messages.map(message => withSenderLabel(message.payload.prompt, message.senderKind === 'agent' ? message.sourceSessionId : null)).join('\n\n');
-  const expanded = await expandMarkers(expandEntityMarkers(text, sessionId), attachments);
+  // No shared pad: a message one chat writes another never carries the
+  // person's scratchpad, even if it names it (docs/scratchpad.md).
+  const expanded = await expandMarkers(expandEntityMarkers(text), attachments);
   const first = messages[0];
   const actor = human ? { source: 'human' as const, sessionId: null, apiKeyId: null } : first?.senderKind === 'agent' && first.sourceSessionId ? { source: 'ai' as const, sessionId: first.sourceSessionId, apiKeyId: null } : { source: 'system' as const, sessionId: null, apiKeyId: null };
   try {

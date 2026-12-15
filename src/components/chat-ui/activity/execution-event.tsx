@@ -34,7 +34,8 @@ import { EntityEditChip, parseEntityEditTool } from '@/components/chat-ui/edits/
 import type { Attachment } from '@/db/types';
 import { useClaudeAuthStatus, useClaudeLogin } from '@/hooks/use-claude-login';
 import type { ClientEventStatus } from '@/hooks/use-execution';
-import { useCancelDelivery, useDeliveries, useRetrySend, useScratchpad, useSendMessage, useSessionEntities, useSessionEvents } from '@/hooks/use-execution';
+import { trpc } from '@/lib/trpc/client';
+import { useCancelDelivery, useDeliveries, useRetrySend, useSendMessage, useSessionEntities, useSessionEvents } from '@/hooks/use-execution';
 import { useHarnessConnection, useRecheckHarnessConnection } from '@/hooks/use-harness-connection';
 import { useWorkspaces } from '@/hooks/use-workspaces';
 import { displaySkillReferences } from '@/lib/agent-skills/parse-invocation';
@@ -53,7 +54,7 @@ import { describeToolCall, describeToolResult, fileTargetPath, isSubagentTool, t
 import { decodeBackgroundTaskEvent, isSubagentTaskType } from '@/lib/executor/background-task-event';
 import { DEFAULT_HARNESS, harnessDefinition, isKnownHarnessId, type HarnessId } from '@/lib/harness/registry';
 import { cn } from '@/lib/utils';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, skipToken, useQuery } from '@tanstack/react-query';
 import {
 	AlertTriangle,
 	ArrowRightLeft,
@@ -237,10 +238,10 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
             >
               {origin ? (
                 <CoordinationText text={content}>
-                  {hasMarkers ? <RenderMessageSegments segments={segments} attachments={event.attachments ?? []} sessionId={sessionId} tone="surface" /> : undefined}
+                  {hasMarkers ? <RenderMessageSegments segments={segments} attachments={event.attachments ?? []} sessionId={sessionId} eventId={event.id} tone="surface" /> : undefined}
                 </CoordinationText>
               ) : (
-                hasMarkers ? <RenderMessageSegments segments={segments} attachments={event.attachments ?? []} sessionId={sessionId} tone="bubble" /> : content
+                hasMarkers ? <RenderMessageSegments segments={segments} attachments={event.attachments ?? []} sessionId={sessionId} eventId={event.id} tone="bubble" /> : content
               )}
             </MessageContent>
           </Message>
@@ -1068,6 +1069,8 @@ function ResendLastMessageButton({ sessionId }: { sessionId: string }) {
     mutationFn: () =>
       sessionsApi.sendMessage(sessionId, lastUser?.content ?? '', {
         attachments: lastUser?.attachments ?? undefined,
+        // Shares what the original shared for @scratchpad, never the pad now.
+        resendOf: lastUser?.id,
       }),
   });
 
@@ -1444,22 +1447,35 @@ function extractQuestions(input: unknown): MinimalQuestion[] {
  * task/note/scratchpad markers for `MessageEntityChip`. Pictures and PDFs
  * show as a row of thumbnails below the words (`layoutMessageFiles`).
  * Tasks/notes look up against `useSessionEntities`; the scratchpad text
- * comes from `useScratchpad`.
+ * comes from `useScratchpad`, the pad of the chat's workstream.
  */
 function RenderMessageSegments({
   segments,
   attachments,
   sessionId,
+  eventId,
   tone,
 }: {
   segments: EntitySegment[];
   attachments: Attachment[];
   sessionId?: string;
+  /** The message these segments belong to, whose `@scratchpad` copy a chip shows. */
+  eventId?: string;
   tone: SourceChipTone;
 }) {
   hot('render RenderMessageSegments');
   const entitiesQuery = useSessionEntities(sessionId ?? null);
-  const scratchpadQuery = useScratchpad(sessionId ?? null);
+  // A scratchpad chip shows what this message shared, kept when it was sent,
+  // never the pad as it is now (docs/scratchpad.md). The copy never changes.
+  const mentionsPad = segments.some((s) => s.kind === 'marker' && s.marker.kind === 'scratchpad');
+  const sharedPad = useQuery({
+    ...trpc.sessions.sharedScratchpadGet.queryOptions(
+      mentionsPad && sessionId && eventId ? { params: { id: sessionId }, query: { messageId: eventId } } : skipToken,
+    ),
+    // A copy never changes once kept. "Not shared" is asked again whenever
+    // the transcript shows it, since the message may only just have been saved.
+    staleTime: (query) => (query.state.data?.body == null ? 0 : Infinity),
+  });
   // Agent chips draw from the rail's own list, already in the cache.
   const agentsQuery = useWorkspaces({ status: 'active' });
   const attachmentMap = new Map(attachments.map((a) => [a.fileName, a]));
@@ -1469,7 +1485,7 @@ function RenderMessageSegments({
     tasksById: new Map((entitiesQuery.data?.tasks ?? []).map((t) => [t.id, t])),
     notesById: new Map((entitiesQuery.data?.notes ?? []).map((n) => [n.id, n])),
     agentsById: new Map((agentsQuery.data ?? []).map((w) => [w.id, w])),
-    scratchpad: scratchpadQuery.data?.scratchPad ?? null,
+    scratchpad: sharedPad.data === undefined ? undefined : sharedPad.data.body,
     loaded: entitiesQuery.isSuccess,
   };
 

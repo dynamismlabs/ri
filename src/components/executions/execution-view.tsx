@@ -12,8 +12,8 @@ import {
   useSession,
   useContinueSession,
   useSessionReferences,
-  useScratchpad,
 } from '@/hooks/use-execution';
+import { useWorkstreamScratchpadText } from '@/hooks/use-scratchpad';
 import { useDiffStats, useReadOnLeave } from '@/hooks/use-workspaces';
 import { useHasResults } from '@/hooks/use-results';
 import { ResultOpenerProvider } from '@/components/results/result-link';
@@ -344,8 +344,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   const diffStats = useDiffStats(folder ? sessionId : null, executionId);
   const references = useSessionReferences(sessionId);
   const linkedCount = references.data?.pages[0]?.counts.inChat ?? 0;
-  const { data: scratch } = useScratchpad(sessionId);
-  const scratchHasContent = !!scratch?.scratchPad?.trim();
+  const scratchHasContent = !!useWorkstreamScratchpadText(executionId)?.trim();
   const started = useStartedSummary(executionId ? { executionId } : null);
   const hasResults = useHasResults(executionId);
 
@@ -415,7 +414,6 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     // Its folder wherever it runs: the Files view's paths and Open are on that device (P3.5).
     worktreePath: folder,
     baseBranch: workspace?.baseBranch ?? null,
-    chatLabel,
     settingUp: isSettingUp ? { failed: !!session.setupError } : null,
     controller,
     selectedPath,
