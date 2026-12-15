@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import type { DeadlineTask } from '@/db/types';
 import type { TaskListDTO } from '@/lib/api/dto/entity-list';
 const data = vi.hoisted(() => ({ deadlines: [] as DeadlineTask[], tasks: [] as TaskListDTO[] }));
-vi.mock('@/hooks/use-tasks', () => ({ useDeadlines: () => ({ data: data.deadlines }), useTasks: () => ({ data: data.tasks }) }));
+vi.mock('@/hooks/use-tasks', () => ({ useDeadlines: () => ({ data: data.deadlines }), useTasks: () => ({ data: data.tasks }), useUpdateDeadlineTask: () => async () => {} }));
 vi.mock('@/hooks/use-areas', () => ({ useAreas: () => ({ data: [{ id: 'private', name: 'My private Area' }] }) }));
 vi.mock('@/contexts/dashboard-context', () => ({ useDashboard: () => ({ openTask() {} }) }));
 vi.mock('@/components/spaces/space-selector', () => ({ useConnectedTeams: () => ({ data: [{ id: 'team-a', name: 'Same team' }, { id: 'team-b', name: 'Same team' }] }) }));
