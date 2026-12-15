@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { trpc } from '@/lib/trpc/client';
 import { documentSaves } from '@/lib/client/document-saves';
 import { ScratchpadSaver, SCRATCHPAD_DRAFT_KEY, type ScratchpadSaveResult, type StoredScratchpad } from '@/lib/client/scratchpad-saver';
@@ -72,18 +72,32 @@ function workstreamPadDraftKey(executionId: string, scope: { homeId: string; vie
 export function useScratchpadCopy(sessionId: string) {
   const qc = useQueryClient();
   const scope = useHomeStorageScope();
-  return useCallback((content: string): PadCopy | 'loading' | undefined => {
-    if (!content.includes('[[scratchpad]]')) return undefined;
-    const executionId = qc.getQueryData<{ executionId?: string | null }>(sessionKey(sessionId))?.executionId ?? null;
-    const loaded = executionId
-      ? qc.getQueryData(trpc.executions.scratchpadGet.queryOptions({ params: { id: executionId } }).queryKey)
-      : undefined;
-    return padCopyForSend(content, {
-      executionId,
-      draftKey: executionId ? workstreamPadDraftKey(executionId, scope) : null,
-      loaded,
-    });
-  }, [qc, scope, sessionId]);
+  return useCallback((content: string) => takePadCopy(qc, sessionId, scope, content), [qc, scope, sessionId]);
+}
+
+/**
+ * `useScratchpadCopy`'s work, outside React. 'loading' until the chat and its
+ * pad have loaded in this window, and it starts that load, so pressing Send a
+ * moment later works wherever the message box is (a chat beside its agent
+ * shows no pad, so nothing else loads it). A chat with no workstream has no
+ * pad: its message shares none.
+ */
+export function takePadCopy(
+  qc: QueryClient,
+  sessionId: string,
+  scope: { homeId: string; viewerId: string } | null,
+  content: string,
+): PadCopy | 'loading' | undefined {
+  if (!content.includes('[[scratchpad]]')) return undefined;
+  const session = qc.getQueryData<{ executionId?: string | null }>(sessionKey(sessionId));
+  if (!session) return 'loading';
+  const executionId = session.executionId ?? null;
+  if (!executionId) return undefined;
+  const options = trpc.executions.scratchpadGet.queryOptions({ params: { id: executionId } });
+  const loaded = qc.getQueryData(options.queryKey);
+  const copy = padCopyForSend(content, { executionId, draftKey: workstreamPadDraftKey(executionId, scope), loaded });
+  if (copy === 'loading') void qc.prefetchQuery(options);
+  return copy;
 }
 
 /** What a workstream's pad holds, for places that only read it. Null before anything was written. */

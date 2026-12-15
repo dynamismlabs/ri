@@ -117,7 +117,7 @@ import {
   type QueuedMessage,
 } from '@/hooks/use-message-queue';
 import { Button } from '@/components/ui/button';
-import { useScratchpadCopy } from '@/hooks/use-scratchpad';
+import { useScratchpadCopy, useWorkstreamScratchpadText } from '@/hooks/use-scratchpad';
 
 /**
  * What the box is for, and a pointer to the two menus. Each menu explains
@@ -467,7 +467,12 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // chats can reach each other: a team chat has no coordination.
     const mentionAgents = useMentionAgents(chatCapabilities.coordination !== false);
     // `@scratchpad` names the workstream's pad, so only a chat in one offers it.
-    const inWorkstream = !!useSession(sessionId || null).data?.executionId;
+    const executionId = useSession(sessionId || null).data?.executionId ?? null;
+    const inWorkstream = !!executionId;
+    // The pad `@scratchpad` shares is taken from what this window has loaded,
+    // so the message box loads it wherever it is (a chat beside its agent shows
+    // no pad, so nothing else would).
+    useWorkstreamScratchpadText(executionId);
 
     // GitHub PRs and issues → items in the `@`-picker's `#` filter (`@#193`).
     // Empty when gh is missing / unauthenticated or the workspace is non-git;

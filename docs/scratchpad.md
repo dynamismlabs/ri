@@ -258,9 +258,13 @@ when the person presses Send or Queue, and kept with the message from then on.
   shows it, typing not yet saved included; or typing kept in the browser from
   a pad closed before it saved (a closed pad stays the source until its last
   save lands); or the pad as the window last loaded it. Only the person's app
-  knows which version they mean, so the Home never fills in the pad itself:
-  if the window hasn't loaded the pad yet, the message stays in the box
-  ("The scratchpad is still loading").
+  knows which version they mean, so the Home never fills in the pad itself.
+  The message box loads the chat's pad wherever it is shown, a chat beside
+  its agent included, where no pad panel would (`useWorkstreamScratchpadText`
+  in the composer). If a press still finds it unloaded, the message stays in
+  the box ("The scratchpad is still loading") and the load starts
+  (`takePadCopy`), so pressing Send a moment later works. A chat with no
+  workstream has no pad, and its message shares none.
 - **Checked when it might be stale.** A copy from the last load carries that
   load's version (the stored `updatedAt`, `scratchpadVersion`). If the pad has
   been saved since (on another screen, by another member), the Home refuses
