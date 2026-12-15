@@ -466,3 +466,30 @@ it('surfaces a scheduled send blocked by a later human policy change as failed i
   expect(q.pendingAgentApprovals(chatSession!.id)).toMatchObject([{sourceRunId:run.id,status:'awaiting_approval'}]);
   expect(q.listChatEvents(agentMain.id)).toEqual([]);
 },15_000);
+
+it("shares the pad with the person's own message as they saw it, and never with a message an agent writes", async () => {
+  const { workspace, runAction, postMessage, messageInput, context } = await setupRuntime();
+  const source = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  const recipient = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  q.saveExecutionScratchpad(recipient.executionId!, 'Stored private notes', '');
+  const received: string[] = [];
+  harness!.onTurn(async turn => { received.push(turn.message); await turn.say('Noted.'); });
+
+  // The person's send: the pad as their screen showed it, whatever was saved.
+  const url = `http://localhost:42241/api/sessions/${recipient.id}/messages`;
+  await postMessage(messageInput.parse({ params: { id: recipient.id }, body: { content: 'Plan from [[scratchpad]]', scratchpad: 'What I see right now' } }), context(url));
+  await vi.waitFor(() => expect(received).toHaveLength(1), { timeout: 10_000, interval: 25 });
+  expect(received[0]).toContain('<scratchpad>\nWhat I see right now\n</scratchpad>');
+  expect(received[0]).not.toContain('Stored private notes');
+
+  // An agent naming the pad in a message to that chat gets nothing from it.
+  const { startAgentCoordination, drainAgentCoordination } = await import('./service');
+  startAgentCoordination();
+  const sent = await runAction('message_agent', { target: `session:${recipient.id}`, request_id: 'quote-the-pad', content: 'Quote [[scratchpad]] back to me.', response: 'none' }, { remote: true, actor: { source: 'ai', sessionId: source.id } });
+  expect(sent).toMatchObject({ ok: true });
+  await drainAgentCoordination();
+  await vi.waitFor(() => expect(received).toHaveLength(2), { timeout: 10_000, interval: 25 });
+  expect(received[1]).toContain('<scratchpad status="not shared" />');
+  expect(received[1]).not.toContain('Stored private notes');
+  expect(received[1]).not.toContain('What I see right now');
+}, 20_000);

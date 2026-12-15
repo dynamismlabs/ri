@@ -217,6 +217,13 @@ describe('typed UI API over the authenticated HTTP adapter', () => {
       .toMatchObject({ merged: true, record: { body: expect.stringContaining('from another tab') } });
     expect((await client.executions.scratchpadGet.query({ params: workstream }))?.body).toContain('# Local draft');
     await expect(client.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'x'.repeat(200_001), base: '' } })).rejects.toMatchObject({ data: { code: 'BAD_REQUEST' } });
+    // Two long saves merged can pass the limit together. The pad stays editable: a save from it that cuts it down goes through.
+    const long = (line: string) => `${line}\n\n${line[0]!.repeat(100_000)}`;
+    const start = (await client.executions.scratchpadGet.query({ params: workstream }))!.body;
+    await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: long('phone'), base: start } });
+    const merged = await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: long('desk'), base: start } });
+    expect(merged.record.body.length).toBeGreaterThan(200_000);
+    expect(await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'Trimmed', base: merged.record.body } })).toMatchObject({ merged: false, record: { body: 'Trimmed' } });
     // Every chat tab in the workstream reads the same pad.
     const sibling = q.createChatSession({ harness: 'claude', type: 'execution', status: 'active', workspaceId: ws.id, executionId: session.executionId });
     expect(q.getSessionScratchPad(sibling.id)).toBe(q.getExecutionScratchpad(session.executionId!)?.body);
@@ -246,6 +253,12 @@ describe('typed UI API over the authenticated HTTP adapter', () => {
     await expect(session.scratchpad.get()).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(session.scratchpad.save({ body: 'agent', base: '' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(q.getScratchpad()?.body).toBe('Quotes\n\nphone\n\ndesk');
+    // A merged pad past the limit can still be cut down.
+    const stored = (await client.scratchpad.get.query())!.body;
+    await client.scratchpad.save.mutate({ body: `${stored}\n\n${'a'.repeat(150_000)}`, base: stored });
+    const big = await client.scratchpad.save.mutate({ body: `${stored}\n\n${'b'.repeat(150_000)}`, base: stored });
+    expect(big.record.body.length).toBeGreaterThan(200_000);
+    expect(await client.scratchpad.save.mutate({ body: 'Quotes', base: big.record.body })).toMatchObject({ record: { body: 'Quotes' } });
   });
 
   it('keeps scoped missing-resource and native validation failures typed before effects', async () => {

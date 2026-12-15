@@ -11,6 +11,7 @@ import { ActionError } from '@/lib/actions/types';
 import { toChatEventDTO } from '@/lib/api/dto/chat-event';
 import { actorFromRequest } from '@/lib/auth/actor';
 import { viewerProcedure as p, router } from '@/lib/trpc/init';
+import { SCRATCHPAD_BASE_MAX_LENGTH } from '@/lib/scratchpad/merge';
 import {
   continueAfterLimit,
   listQueue,
@@ -73,6 +74,8 @@ export const messageQueueRouter = router({
     sendNow: z.boolean().optional(),
     /** Send later: when the home sends it. */
     sendAt: time.optional(),
+    /** The chat's pad as it is on the person's screen, for an `@scratchpad` mention. */
+    scratchpad: z.string().max(SCRATCHPAD_BASE_MAX_LENGTH).optional(),
   }).strict()).mutation(({ input, ctx }) => operation(async () => {
     let appContext: unknown[] | null = null;
     if (input.connectedAppContext?.length) {
@@ -93,6 +96,7 @@ export const messageQueueRouter = router({
       apiKeyId: ctx.key?.apiKeyId ?? null,
       sendingNow: input.sendNow,
       sendAt: input.sendAt ?? null,
+      sharedScratchpad: input.scratchpad,
     });
     if (!input.sendNow) return { queued, sent: null };
     const sent = await sendQueuedNow(input.sessionId, queued.id, actorFromRequest(ctx.request.headers));

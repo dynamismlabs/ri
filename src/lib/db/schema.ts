@@ -1984,6 +1984,27 @@ export const executionScratchpads = sqliteTable('execution_scratchpads', {
   body: text().notNull(),
 });
 
+// ─── A scratchpad as shared with one message ──────────────────
+// What a workstream's pad said when the person sent or queued a message that
+// mentions it (`@scratchpad`), keyed by the message's id (a queued message
+// keeps its id when it's sent). The agent gets this, never the live pad, so
+// what's shared is what the person chose when they sent it, and a message
+// that waits in the queue doesn't pick up what they wrote afterwards. Only
+// the person's own messages get one: a message an agent writes never carries
+// the pad (docs/scratchpad.md, "A workstream's pad").
+export const messageScratchpads = sqliteTable(
+  'message_scratchpads',
+  {
+    messageId: text().primaryKey(),
+    ...timestamps,
+    chatSessionId: text()
+      .notNull()
+      .references((): AnySQLiteColumn => chatSessions.id, { onDelete: 'cascade' }),
+    body: text().notNull(),
+  },
+  (table) => [index('idx_message_scratchpads_chat').on(table.chatSessionId)],
+);
+
 // ─── Execution ↔ Task ownership ───────────────────────────────
 // Many-to-many: an execution can own several tasks (a batch that shares
 // context), and a task can be worked by several executions (several attempts =

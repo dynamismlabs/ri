@@ -42,6 +42,7 @@ beforeAll(async () => {
           const write=state=>localStorage.setItem('test-server',JSON.stringify(state));
           window.writes=[];
           export const useOptionalHomeContext=()=>null;
+          export const useHomeStorageScope=()=>null;
           export const tasksApi={create:async input=>({id:'task-1',...input})};
           export const notesApi={create:async input=>({id:'note-1',...input})};
           export function useWorkstreamScratchpad(executionId) {

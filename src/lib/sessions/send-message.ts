@@ -20,6 +20,8 @@ import {
   materializeEventRefs,
   queueConversationHumanMessage,
   recordSkillUse,
+  shareScratchpadWithMessage,
+  sharedScratchpadFor,
   skipOnboardingStepOnScreen,
 } from '@/lib/db/queries';
 import { expandEntityMarkers } from '@/lib/entity-refs/expand-markers';
@@ -86,6 +88,13 @@ export interface HumanMessageInput {
   actor: WorkerCommandActor;
   /** App context frozen for this message, saved as its `raw`. */
   connectedContext: unknown;
+  /**
+   * The workstream's pad as the person saw it when they sent this, for an
+   * `@scratchpad` mention (docs/scratchpad.md). Absent when the pad wasn't
+   * open in their window: what's stored is shared instead, or, for a queued
+   * message, what was shared when it was queued.
+   */
+  sharedScratchpad?: string | null;
   /** A scheduled message whose time came (docs/send-later.md), saved in its `raw` for the transcript. */
   sentLater?: { sendAt: string; afterLimit?: true } | null;
   /** Ri's own Continue after a usage limit, so a limit that stops it again counts toward the stops in a row. */
@@ -176,6 +185,12 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
     if (row.sessionId !== id || row.content !== content || row.role !== 'user' || row.source !== 'user' || (row.senderSessionId ?? null) !== senderSessionId)
       return reply({ error: 'This message ID already belongs to different content or a different chat.' }, { status: 409 });
 
+    // What `@scratchpad` shares is fixed now, as the person sends it. Only
+    // the person's own message shares the pad, never one another chat wrote.
+    if (!isRetry && !senderSessionId) {
+      shareScratchpadWithMessage({ messageId: row.id, chatSessionId: id, content, visible: input.sharedScratchpad });
+    }
+
     // Same tick as the save, so nothing else reads the message in two places.
     if (!isRetry) input.onSaved?.(row);
 
@@ -234,7 +249,7 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
     // second — the ones the agent can't read itself expand to `<attachment>`
     // text. The rest stay markers, which dispatch turns into paths on the
     // device the chat runs on.
-    const entityExpanded = expandEntityMarkers(content, id);
+    const entityExpanded = expandEntityMarkers(content, sharedScratchpadFor(row.id));
     const expanded = await expandMarkers(entityExpanded, attachments);
     // First-message titling is for task-shaped threads (executions, content):
     // their first message IS the intent. Coordinator chats are

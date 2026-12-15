@@ -260,4 +260,29 @@ describe('message queue', () => {
     expect(() => add('missing', 'hi')).toThrow(/no longer exists/);
     expect(() => queue.queueMessage({ chatSessionId: chat(), id: uuidv7(), content: '   ', attachments: [], draft: null, appContext: null, apiKeyId: null })).toThrow(/nothing to queue/);
   });
+
+  it('fixes what @scratchpad shares when the message is queued, and forgets it when the message is taken back out', async () => {
+    const { q, queue } = await load();
+    const ws = q.createWorkspace({ name: 'Pads', cwd: tmpDir, isGit: false, filesToCopy: [], collapsed: false, skipLiveConfirm: false, browserEnabled: false });
+    const { session } = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Work' });
+    q.saveExecutionScratchpad(session.executionId!, 'Stored text', '');
+    live.running.add(session.id);
+    const queued = (content: string, sharedScratchpad?: string) => queue.queueMessage({
+      chatSessionId: session.id, id: uuidv7(), content, attachments: [], draft: null, appContext: null, apiKeyId: 'key-1', sharedScratchpad,
+    });
+    const seen = queued('Use [[scratchpad]]', 'What I saw on screen');
+    const stored = queued('Also [[scratchpad]]');
+    const plain = queued('No mention');
+    // Written while they wait: none of it is shared.
+    q.saveExecutionScratchpad(session.executionId!, 'Something private written later', 'Stored text');
+    expect(q.sharedScratchpadFor(seen.id)).toBe('What I saw on screen');
+    expect(q.sharedScratchpadFor(stored.id)).toBe('Stored text');
+    expect(q.sharedScratchpadFor(plain.id)).toBeUndefined();
+    // Its turn coming sends it with nothing new: sendQueued passes no pad text.
+    q.shareScratchpadWithMessage({ messageId: seen.id, chatSessionId: session.id, content: 'Use [[scratchpad]]' });
+    expect(q.sharedScratchpadFor(seen.id)).toBe('What I saw on screen');
+    // Taken back out (to edit), it shares the pad as it is when queued again.
+    queue.removeFromQueue(session.id, stored.id);
+    expect(q.sharedScratchpadFor(stored.id)).toBeUndefined();
+  });
 });

@@ -30,7 +30,7 @@ import { toast } from 'sonner';
 import { uuidv7 } from 'uuidv7';
 
 import { sessionKey as SESSION_KEY } from '@/lib/query/session-keys';
-import { flushWorkstreamPad } from '@/lib/client/workstream-pad-savers';
+import { scratchpadToShare } from '@/lib/client/workstream-pad-savers';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
 
 /**
@@ -796,18 +796,14 @@ export function useSendMessage(id: string) {
     // The composer clears on send and restores only on failure, so until the
     // home acknowledges it this request holds the only copy of the message.
     meta: { carriesInput: true },
-    mutationFn: async (input) => {
-      // A message that mentions the pad reads it as it is when it goes out,
-      // so the pad's last keystrokes are saved first (docs/scratchpad.md).
-      if (input.content.includes('[[scratchpad]]')) {
-        await flushWorkstreamPad(qc.getQueryData<{ executionId?: string | null }>(SESSION_KEY(id))?.executionId);
-      }
-      return sessionsApi.sendMessage(id, input.content, {
+    mutationFn: async (input) =>
+      sessionsApi.sendMessage(id, input.content, {
         connectedAppContext: await flushConnectedContext(id),
         attachments: input.attachments,
         eventId: input.eventId,
-      });
-    },
+        // `@scratchpad` shares the pad as it is on screen now (docs/scratchpad.md).
+        scratchpad: scratchpadToShare(input.content, qc.getQueryData<{ executionId?: string | null }>(SESSION_KEY(id))?.executionId),
+      }),
     onMutate: (input) => {
       // Optimistic insert. The user's message lands in the transcript
       // the instant they hit send, before the round-trip completes.

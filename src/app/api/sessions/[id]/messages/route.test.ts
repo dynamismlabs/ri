@@ -84,6 +84,9 @@ vi.mock('@/lib/db/queries', () => ({
   agentRequestMessageRefusal: () => null,
   queueConversationHumanMessage: (sessionId: string, eventId: string) => queueConversationHumanMessage(sessionId, eventId),
   failConversationMessage: (eventId: string, reason: string) => failConversationMessage(eventId, reason),
+  // None of these sends mentions @scratchpad, so nothing is shared.
+  shareScratchpadWithMessage: () => {},
+  sharedScratchpadFor: () => undefined,
 }));
 
 // A local token, so the real session-credential module can mint and verify.

@@ -17,6 +17,14 @@
 /** A scratchpad holds working memory, not documents. Far above real use. */
 export const SCRATCHPAD_MAX_LENGTH = 200_000;
 
+/**
+ * The longest stored text a save may start from (its `base`). A merge of two
+ * saves can hold both, so the stored text can pass SCRATCHPAD_MAX_LENGTH, and
+ * a base held to that limit would refuse every later save, even one that cuts
+ * the pad down to a line. What a person writes (`body`) stays within the limit.
+ */
+export const SCRATCHPAD_BASE_MAX_LENGTH = SCRATCHPAD_MAX_LENGTH * 4;
+
 /** Past this, two versions are too far apart to line up line by line, and
  *  this side's new lines are added after the stored text instead. */
 const MAX_COMPARISONS = 1_000_000;

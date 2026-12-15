@@ -14,6 +14,8 @@ import { uuidv7 } from 'uuidv7';
 import type { Attachment } from '@/db/types';
 import { apiErrorText } from '@/lib/api/client';
 import { flushConnectedContext } from '@/lib/client/mcp-app-context';
+import { scratchpadToShare } from '@/lib/client/workstream-pad-savers';
+import { sessionKey } from '@/lib/query/session-keys';
 import { withRunningStatus, type SessionRuntimeStatus } from '@/lib/executor/runtime-status';
 import { trpc, trpcClient } from '@/lib/trpc/client';
 import type { RouterOutputs } from '@/lib/trpc/router';
@@ -106,6 +108,9 @@ export function useQueueMessage(sessionId: string) {
       connectedAppContext: await flushConnectedContext(sessionId),
       sendNow: input.sendNow,
       sendAt: input.sendAt,
+      // `@scratchpad` shares the pad as it is on screen now, not when the
+      // message's turn comes (docs/scratchpad.md).
+      scratchpad: scratchpadToShare(input.content, qc.getQueryData<{ executionId?: string | null }>(sessionKey(sessionId))?.executionId),
     }),
     onMutate: async (input) => {
       await qc.cancelQueries({ queryKey: messageQueueKey(sessionId) });

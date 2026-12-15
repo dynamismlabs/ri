@@ -17,7 +17,7 @@ import { useWorkstreamScratchpad } from '@/hooks/use-scratchpad';
 import type { ScratchpadSaver } from '@/lib/client/scratchpad-saver';
 import { replaceChanged } from '@/components/scratchpad/pad-target';
 import { Tip } from '@/components/ui/tip';
-import { useOptionalHomeContext } from '@/components/home/home-context';
+import { useHomeStorageScope, useOptionalHomeContext } from '@/components/home/home-context';
 
 interface ScratchpadPaneProps {
   /** The workstream whose pad this is. Every chat tab in it shows the same one. */
@@ -67,6 +67,9 @@ export function ScratchpadPane({
 }: ScratchpadPaneProps) {
   const home = useOptionalHomeContext();
   const shared = home?.capabilities.privatePlanning === false;
+  // A different sign-in on the same browser starts over with its own saver
+  // and its own unsent typing.
+  const viewer = useHomeStorageScope();
   return (
     <div className="flex flex-col h-full w-full bg-background" aria-label="Scratchpad">
       {shared && <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">This scratchpad is shared with everyone in this team.</p>}
@@ -74,7 +77,7 @@ export function ScratchpadPane({
         // A different workstream is a different scratchpad: remount so the
         // editor loads its text instead of carrying the last one's. Another
         // tab of the same workstream keeps this editor.
-        key={executionId}
+        key={`${executionId}:${viewer?.homeId ?? ''}:${viewer?.viewerId ?? ''}`}
         executionId={executionId}
         sessionId={sessionId}
         workspaceId={workspaceId}

@@ -9,11 +9,14 @@ import { SESSION_CREDENTIAL_HEADER, verifySessionCredential } from '@/lib/action
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { admitNewMessage, sendHumanMessage } from '@/lib/sessions/send-message';
 import { z as rpcZ } from 'zod/v4';
+import { SCRATCHPAD_BASE_MAX_LENGTH } from '@/lib/scratchpad/merge';
 import { memberMessage } from '@/lib/sessions/member-message';
 import { executionOperationFailure } from '@/lib/workspaces/access';
 
 interface PostBody {
   connectedAppContext?: {viewId: string; revision: number}[];
+  /** The chat's pad as it is on the person's screen, for an `@scratchpad` mention (docs/scratchpad.md). */
+  scratchpad?: string;
   content?: string;
   /**
    * Files attached to this message — same `Attachment` shape as
@@ -124,7 +127,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
         connectedContextSkipped = frozen.skipped;
       } catch (error) { return reply({error: error instanceof Error ? error.message : 'App context is unavailable'}, {status: 409}); }
     }
-    const sent = await sendHumanMessage(session, { id: body.id, content, attachments, senderSessionId, actor, connectedContext, isExistingRetry });
+    const sent = await sendHumanMessage(session, { id: body.id, content, attachments, senderSessionId, actor, connectedContext, sharedScratchpad: body.scratchpad, isExistingRetry });
     if (!sent.ok) return sent;
     const row = sent.row;
 
@@ -141,4 +144,4 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
   }
 }
 
-export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "content": rpcZ.string().optional(), "attachments": rpcZ.array(rpcZ.object({ "fileName": rpcZ.string(), "originalName": rpcZ.string(), "mimeType": rpcZ.string(), "size": rpcZ.number().finite(), "uploadedAt": rpcZ.string() }).strict()).optional(), "id": rpcZ.string().optional(), "connectedAppContext": rpcZ.array(rpcZ.object({viewId: rpcZ.uuid(), revision: rpcZ.number().int().nonnegative()}).strict()).max(8).optional(), "appContext": rpcZ.object({viewId: rpcZ.uuid(), revision: rpcZ.number().int().nonnegative()}).strict().optional() }).strict().default({}) }).strict();
+export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "content": rpcZ.string().optional(), "attachments": rpcZ.array(rpcZ.object({ "fileName": rpcZ.string(), "originalName": rpcZ.string(), "mimeType": rpcZ.string(), "size": rpcZ.number().finite(), "uploadedAt": rpcZ.string() }).strict()).optional(), "id": rpcZ.string().optional(), "connectedAppContext": rpcZ.array(rpcZ.object({viewId: rpcZ.uuid(), revision: rpcZ.number().int().nonnegative()}).strict()).max(8).optional(), "appContext": rpcZ.object({viewId: rpcZ.uuid(), revision: rpcZ.number().int().nonnegative()}).strict().optional(), "scratchpad": rpcZ.string().max(SCRATCHPAD_BASE_MAX_LENGTH).optional() }).strict().default({}) }).strict();

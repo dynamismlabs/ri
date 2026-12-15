@@ -6,6 +6,8 @@ import { trpc } from '@/lib/trpc/client';
 import { documentSaves } from '@/lib/client/document-saves';
 import { ScratchpadSaver, SCRATCHPAD_DRAFT_KEY, type ScratchpadSaveResult, type StoredScratchpad } from '@/lib/client/scratchpad-saver';
 import { registerWorkstreamPad } from '@/lib/client/workstream-pad-savers';
+import { useHomeStorageScope } from '@/components/home/home-context';
+import { homeStorageIdentity } from '@/lib/home/document-scope';
 
 /** Another device's writes show up within this long while the pad is open, and at once on coming back to the window. */
 const REFRESH_MS = 30_000;
@@ -31,10 +33,13 @@ export function useScratchpad() {
  * A workstream's pad, shared by every chat tab in it (docs/scratchpad.md, "A
  * workstream's pad"), with the same saver as the personal pad: typing kept in
  * the browser until it's saved, retries, and a merge when another tab, device
- * or team member wrote in between. Unsent typing is kept per workstream.
+ * or team member wrote in between. Unsent typing is kept per workstream, and
+ * on a team's Home per member, so one person's unsent typing never comes back
+ * under another's sign-in on the same browser.
  */
 export function useWorkstreamScratchpad(executionId: string) {
   const qc = useQueryClient();
+  const scope = useHomeStorageScope();
   const options = trpc.executions.scratchpadGet.queryOptions({ params: { id: executionId } });
   const query = useQuery({ ...options, staleTime: 0, refetchOnWindowFocus: true, refetchInterval: REFRESH_MS });
   const { mutateAsync } = useMutation(trpc.executions.scratchpadPut.mutationOptions({
@@ -46,7 +51,7 @@ export function useWorkstreamScratchpad(executionId: string) {
   const pad = usePadSaver(
     query,
     ({ body, base }) => mutateAsync({ params: { id: executionId }, body: { body, base } }),
-    `${SCRATCHPAD_DRAFT_KEY}:execution:${executionId}`,
+    homeStorageIdentity(`${SCRATCHPAD_DRAFT_KEY}:execution:${executionId}`, scope),
   );
   const { saver } = pad;
   useEffect(() => registerWorkstreamPad(executionId, saver), [executionId, saver]);

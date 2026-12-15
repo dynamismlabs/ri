@@ -1,36 +1,46 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ScratchpadSaver } from '@/lib/client/scratchpad-saver';
-import { flushWorkstreamPad, registerWorkstreamPad } from './workstream-pad-savers';
+import { registerWorkstreamPad, scratchpadToShare, visibleWorkstreamPad } from './workstream-pad-savers';
 
-const saver = (flush: () => Promise<void>) => ({ flush }) as unknown as ScratchpadSaver;
+function saver(draft: string, flush: () => Promise<void> = async () => {}, ready = true) {
+  return { flush, snapshot: () => ({ ready, draft }) } as unknown as ScratchpadSaver;
+}
 
-describe('flushWorkstreamPad', () => {
-  it("sends the open pad's unsent typing before a message that mentions it goes out", async () => {
-    const flush = vi.fn(async () => {});
-    const unregister = registerWorkstreamPad('exec-1', saver(flush));
-    await flushWorkstreamPad('exec-1');
-    expect(flush).toHaveBeenCalledTimes(1);
+describe('the pad a message shares', () => {
+  it("is the open pad's text as the window shows it, only for a message that mentions it", () => {
+    const unregister = registerWorkstreamPad('exec-1', saver('Typed but not saved yet'));
+    expect(scratchpadToShare('Look at [[scratchpad]]', 'exec-1')).toBe('Typed but not saved yet');
+    expect(scratchpadToShare('No mention', 'exec-1')).toBeUndefined();
+    // Not open here: the server shares what's stored.
+    expect(scratchpadToShare('Look at [[scratchpad]]', 'exec-other')).toBeUndefined();
+    expect(visibleWorkstreamPad(null)).toBeUndefined();
     unregister();
-    await flushWorkstreamPad('exec-1');
-    expect(flush).toHaveBeenCalledTimes(1);
   });
 
-  it("never holds the message when the pad's save fails, or when no pad is open", async () => {
-    const unregister = registerWorkstreamPad('exec-2', saver(async () => { throw new Error('offline'); }));
-    await expect(flushWorkstreamPad('exec-2')).resolves.toBeUndefined();
+  it('is nothing while the pad is still loading', () => {
+    const unregister = registerWorkstreamPad('exec-2', saver('', async () => {}, false));
+    expect(visibleWorkstreamPad('exec-2')).toBeUndefined();
     unregister();
-    await expect(flushWorkstreamPad(null)).resolves.toBeUndefined();
-    await expect(flushWorkstreamPad('nothing-open')).resolves.toBeUndefined();
   });
 
-  it('keeps the newer pad when an older mount unregisters late', async () => {
-    const older = vi.fn(async () => {});
-    const newer = vi.fn(async () => {});
-    const unregisterOlder = registerWorkstreamPad('exec-3', saver(older));
-    const unregisterNewer = registerWorkstreamPad('exec-3', saver(newer));
+  it("stays the closed pad's text until its last save has landed", async () => {
+    let land!: () => void;
+    const landed = new Promise<void>((resolve) => { land = resolve; });
+    const unregister = registerWorkstreamPad('exec-3', saver('Deleted the secret line', () => landed));
+    unregister();
+    expect(visibleWorkstreamPad('exec-3')).toBe('Deleted the secret line');
+    land();
+    await landed;
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(visibleWorkstreamPad('exec-3')).toBeUndefined();
+  });
+
+  it('keeps a newer mount when an older one finishes closing', async () => {
+    const unregisterOlder = registerWorkstreamPad('exec-4', saver('older'));
+    const unregisterNewer = registerWorkstreamPad('exec-4', saver('newer'));
     unregisterOlder();
-    await flushWorkstreamPad('exec-3');
-    expect([older.mock.calls.length, newer.mock.calls.length]).toEqual([0, 1]);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(visibleWorkstreamPad('exec-4')).toBe('newer');
     unregisterNewer();
   });
 });

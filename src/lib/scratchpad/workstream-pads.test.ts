@@ -117,8 +117,11 @@ describe('the workstream pad in a real Home', () => {
       expect(JSON.stringify(result), name).toContain(session.executionId!);
       expect(JSON.stringify(result), name).not.toContain('Only for the person');
     }
-    // A mention is the way in.
+    // The way in is the person sending a message that mentions it.
     const { expandEntityMarkers } = await import('@/lib/entity-refs/expand-markers');
-    expect(expandEntityMarkers('Read [[scratchpad]]', session.id)).toBe('Read <scratchpad>\nOnly for the person\n</scratchpad>');
+    q.shareScratchpadWithMessage({ messageId: 'message-1', chatSessionId: session.id, content: 'Read [[scratchpad]]' });
+    expect(expandEntityMarkers('Read [[scratchpad]]', q.sharedScratchpadFor('message-1'))).toBe('Read <scratchpad>\nOnly for the person\n</scratchpad>');
+    // An agent naming it gets nothing.
+    expect(expandEntityMarkers('Read [[scratchpad]]')).toBe('Read <scratchpad status="not shared" />');
   });
 });

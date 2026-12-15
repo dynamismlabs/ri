@@ -25,7 +25,7 @@ export { listPersonalAreaDefaults, setPersonalAreaDefault } from './private-area
 import { emailDraftFieldsSchema, emailDraftPatchSchema, parseEmailDraft, EmailDraftError, type EmailDraftFields } from '@/lib/email/validation';
 import type { EmailDraft } from '@/db/types';
 import { teamContentChanged } from '@/lib/spaces/generation';
-import { tasks, notes, areas, stream, taskCompletions, taskStatusChanges, executionReviews, executionTasks, decks, userState, scratchpad, executionScratchpads, harnessSettings, harnessModelUsage, harnessOperations, apiKeys, home, devices, deviceGrants, members, teamActivity, teamGrants, teamConnections, sharedOperationReceipts, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks, workspaces, referenceFolders, executions, chatSessions, externalSessionImports, chatEvents, chatRefs, mcpToolResults, triggers, runs, previewTargets, entityVersions, entityLinks, entityProjectionState, notificationChannels, webPushSubscriptions, notificationDeliveries, triagePasses, triageDecisions, streamLinks, skillUsage, hubApps, hubTokens, hubCalls, hubApprovals, appSources, isBackgroundTaskEvent, isPlanEvent, isAuthRequiredEvent, isConnectionCardEvent, NOTE_KINDS } from '@/lib/db/schema';
+import { tasks, notes, areas, stream, taskCompletions, taskStatusChanges, executionReviews, executionTasks, decks, userState, scratchpad, executionScratchpads, messageScratchpads, harnessSettings, harnessModelUsage, harnessOperations, apiKeys, home, devices, deviceGrants, members, teamActivity, teamGrants, teamConnections, sharedOperationReceipts, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks, workspaces, referenceFolders, executions, chatSessions, externalSessionImports, chatEvents, chatRefs, mcpToolResults, triggers, runs, previewTargets, entityVersions, entityLinks, entityProjectionState, notificationChannels, webPushSubscriptions, notificationDeliveries, triagePasses, triageDecisions, streamLinks, skillUsage, hubApps, hubTokens, hubCalls, hubApprovals, appSources, isBackgroundTaskEvent, isPlanEvent, isAuthRequiredEvent, isConnectionCardEvent, NOTE_KINDS } from '@/lib/db/schema';
 import { decodeBackgroundTaskEvent, isSubagentTaskType, SUBAGENT_TASK_TYPES } from '@/lib/executor/background-task-event';
 import { normalizeNoteRow } from '@/lib/notes/kind';
 import { eq, ne, and, or, desc, asc, sql, gt, lt, inArray, notInArray, isNull, isNotNull, notExists, gte, lte, getTableColumns, type SQL } from 'drizzle-orm';
@@ -12316,7 +12316,38 @@ export function saveExecutionScratchpad(executionId: string, body: string, base:
   }, { behavior: 'immediate' });
 }
 
-/** The scratchpad of the workstream a chat belongs to, for an `@scratchpad` mention. Null when the chat has no workstream or nothing was written. */
+/**
+ * Record what a message that mentions `@scratchpad` shares: the pad as the
+ * person saw it (`visible`, from the open pad in their window), or what's
+ * stored now when it isn't open there. Called when the person sends or queues
+ * the message, so a message that waits in the queue keeps what was shared
+ * then: sending it later records nothing new unless `visible` comes with it.
+ * A message without the mention records nothing.
+ */
+export function shareScratchpadWithMessage(input: { messageId: string; chatSessionId: string; content: string; visible?: string | null }): void {
+  if (!input.content.includes('[[scratchpad]]')) return;
+  const db = getDb();
+  const existing = db.select({ messageId: messageScratchpads.messageId }).from(messageScratchpads).where(eq(messageScratchpads.messageId, input.messageId)).get();
+  if (existing && input.visible == null) return;
+  const body = input.visible ?? getSessionScratchPad(input.chatSessionId) ?? '';
+  const now = new Date().toISOString();
+  db.insert(messageScratchpads)
+    .values({ messageId: input.messageId, chatSessionId: input.chatSessionId, body, createdAt: now, updatedAt: now })
+    .onConflictDoUpdate({ target: messageScratchpads.messageId, set: { body, updatedAt: now } })
+    .run();
+}
+
+/** Drop what a queued message shared, when the person takes it back out of the queue (to delete or edit it). */
+export function forgetSharedScratchpad(messageId: string): void {
+  getDb().delete(messageScratchpads).where(eq(messageScratchpads.messageId, messageId)).run();
+}
+
+/** The pad as shared with this message, or undefined when it shared none (an agent's message, or one from before shares were kept). */
+export function sharedScratchpadFor(messageId: string): string | undefined {
+  return getDb().select({ body: messageScratchpads.body }).from(messageScratchpads).where(eq(messageScratchpads.messageId, messageId)).get()?.body;
+}
+
+/** The scratchpad of the workstream a chat belongs to, what a message shares when the pad isn't open in the sender's window. Null when the chat has no workstream or nothing was written. */
 export function getSessionScratchPad(sessionId: string): string | null {
   return getDb()
     .select({ body: executionScratchpads.body })

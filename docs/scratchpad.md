@@ -216,9 +216,16 @@ between 2026-10-29 and 2026-12-14), and the personal pad holds a different
 kind of thing (errands, priorities across projects). A workstream's
 notes there would pile up and wouldn't come back with the work.
 
-Sharing the pad across tabs and sharing it with agents are separate
-decisions. The first is the point of this change. The second stays where it
-was: an agent reads the pad only when a message mentions it.
+Three rules, so the pad stays safe to think in without settings or
+confirmations:
+
+- **Working notes belong to the chat**, shared by every tab in it.
+- **Unsent message drafts belong to the tab and the person**: the message
+  box keeps its own draft per tab, and unsent pad typing kept in a browser
+  is kept per Home and, on a team's Home, per member.
+- **Sharing with an agent is something the person does**: sending or queuing
+  a message that mentions `@scratchpad` shares the pad as it is then, and
+  nothing else ever does.
 
 **Its own table.** The pad lives in `execution_scratchpads` (one row per
 execution, once something was written), not on `executions`, for the reason
@@ -234,7 +241,8 @@ switching tabs keeps the same editor with its caret, undo and unsent typing,
 and To chat still goes to the tab on screen. It uses the personal pad's saver
 (`ScratchpadSaver`, through `useWorkstreamScratchpad`): the editor appears
 only once the stored text has arrived, typing is kept in the browser
-(`ri:scratchpad-draft:v1:execution:<id>`) until a save lands, a failed save
+(`ri:scratchpad-draft:v1:execution:<id>`, scoped to the Home and member on
+a team's Home, `homeStorageIdentity`) until a save lands, a failed save
 says so in the pane and retries, and each save names the text it started
 from, so the server merges (`saveExecutionScratchpad`, `mergeScratchpad`)
 when another tab, device or team member wrote in between. The open pad
@@ -242,17 +250,28 @@ refetches every 30 seconds and on coming back to the window. Before this, a
 failed save looked saved, closing the page lost it, typing before the load
 saved over the stored text, and two team members overwrote each other.
 
-**`@scratchpad`.** A message that mentions the pad inlines the workstream's
-text when it goes to the agent (`getSessionScratchPad`), the way `@task` and
-`@note` send the task or note as it is then. Sending first saves the pad's
-unsent typing (`flushWorkstreamPad`), so the agent reads what the person
-sees. A queued or scheduled message reads the pad when it's delivered. A
-team chat's agent gets the team's shared pad too (`expandScratchpadMarkers`
-in `runNativeTeamTurn`; a team resolves task and note links its own way).
-The picker offers `@scratchpad` only in a chat that has a workstream
-(`mentionScratchpad`), and a chat without one shows a line pointing to the
-personal pad instead. In a team's Home the pad is shared with everyone in
-the team, as before.
+**`@scratchpad`.** When the person sends or queues a message that mentions
+the pad, Ri records what it shares (`message_scratchpads`, keyed by the
+message's id, which a queued message keeps when it's sent): the pad as their
+screen shows it (`scratchpadToShare`, from the open pad's saver, even while a
+save is slow or failing), or what's stored when the pad isn't open in that
+window. The agent gets that copy, never the live pad, so a message that waits
+in the queue or for its time doesn't pick up what the person writes
+meanwhile, and one taken back out to edit shares the pad as it is when it's
+queued again. A message a chat writes another (`message_agent`,
+`delegate_work`) never carries the pad: naming it there reads as
+`<scratchpad status="not shared" />`, as does a message from before shares
+were kept. A team chat's agent gets what the member shared
+(`expandScratchpadMarkers` in `runNativeTeamTurn`; a team resolves task and
+note links its own way). The picker offers `@scratchpad` only in a chat that
+has a workstream (`mentionScratchpad`), and a chat without one shows a line
+pointing to the personal pad instead. In a team's Home the pad is shared
+with everyone in the team, as before.
+
+**Long pads.** What a person writes stays within 200,000 characters. A merge
+of two saves can hold both and pass that, so a save may start from up to four
+times as much (`SCRATCHPAD_BASE_MAX_LENGTH`), and cutting a merged pad down
+always saves. The personal pad follows the same rule.
 
 **Moving the old pads.** Migration 0051 only creates the table, so the update
 skips the link check that touching existing rows costs: rehearsed on a copy

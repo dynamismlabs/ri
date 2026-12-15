@@ -1,7 +1,7 @@
 import { getRequestKey } from '@/lib/auth/request-key';
 import { executionAuthority, executionOperationFailure } from '@/lib/workspaces/access';
 import { reply, type OperationContext } from '@/lib/server/operation';
-import { SCRATCHPAD_MAX_LENGTH } from '@/lib/scratchpad/merge';
+import { SCRATCHPAD_BASE_MAX_LENGTH, SCRATCHPAD_MAX_LENGTH } from '@/lib/scratchpad/merge';
 import { z as rpcZ } from 'zod/v4';
 /**
  * A workstream's scratchpad: one Markdown page per execution, shared by every
@@ -50,4 +50,4 @@ export async function PUT(rpcInput: rpcZ.infer<typeof PUTInput>, request: Operat
 }
 
 export const GETInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict() }).strict();
-export const PUTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "body": rpcZ.string().max(SCRATCHPAD_MAX_LENGTH), "base": rpcZ.string().max(SCRATCHPAD_MAX_LENGTH) }).strict() }).strict();
+export const PUTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "body": rpcZ.string().max(SCRATCHPAD_MAX_LENGTH), "base": rpcZ.string().max(SCRATCHPAD_BASE_MAX_LENGTH) }).strict() }).strict();
