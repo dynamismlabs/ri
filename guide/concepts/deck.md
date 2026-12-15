@@ -9,7 +9,7 @@ The deck is on your Home, beside your main chat. On a phone it's the **Deck** ta
 
 ## What's on it
 
-- **Deadlines** sit at the top. Every overdue task and task due today is shown. Later deadlines in the next seven days start collapsed under **Upcoming**. Select it to show or hide them.
+- **Deadlines** sit at the top. Every overdue task and task due today is shown. Later deadlines in the next seven days start collapsed under **Upcoming**. Select it to show or hide them. Move a date or snooze a task right there, as described under **Handle deadlines** below.
 - **Today** is the stack itself: a handful of tasks in the order to do them. Open a card's reasoning to see why it's there and why now. Drag cards to reorder them.
 - **More options** has alternatives, for when the top of the stack doesn't fit the moment.
 
@@ -27,10 +27,18 @@ You can also ask your [main chat](/docs/concepts/main-chat): "move the tax retur
 
 ## Keep it in view
 
-Due-today and overdue counts stay visible in the top bar, even with the deck closed. On a phone, they appear above the page, including while you're in a chat. Select the counts to see every due or overdue task, then select a task to open it. The counts update as tasks change and dates pass. They disappear when nothing is due or overdue.
+A real deadline shouldn't slip by just because the deck is closed. So the **Deck** button in the top bar carries a count of the tasks due today or overdue. It's red while anything is overdue and amber when they're only due today. Point at it to see how many of each. On a phone the same count sits on the **Deck** tab, and on your Home it's on the **Deck** tab while another tab is selected. The count updates as tasks change and dates pass, and it disappears when nothing is due or overdue.
 
-On desktop, the **Deck** tab also shows the number of tasks due today or overdue, including while another tab is selected. Open the tab to see the tasks. The count disappears when none are due or overdue.
+On a wide screen, the **Deck** button shows the deck beside whatever you're doing, a chat or an agent, with the deadlines at the top. On a smaller screen it opens the deck on your Home. Search (⌘K or Ctrl+K) has **Show deck beside** too.
 
-On a wide screen, the **Deck** button in the top bar shows the deck beside whatever you're doing, a chat or an agent. Search (⌘K or Ctrl+K) has **Show deck beside** too.
+## Handle deadlines
+
+Each deadline in the deck can be dealt with right where it is:
+
+- **Move the date.** Select a task's date, like "3 days late", and pick a new one. **Tomorrow** and **Next week** are one click. You can also type a date, like "fri" or "dec 20", or pick it on the calendar.
+- **Snooze it.** Point at a task and select the timer to pick a day. The task keeps its deadline but leaves your deck and the count until that day. It stays in the list, dimmed, saying when it comes back. Select the timer again to change the day or clear it.
+- **Open it.** Select anywhere else on the task.
+
+Sometimes you've seen what's due and you'll get to it later. Select **Hide badge** in the deadlines heading to quiet the count for a while: **1 hour**, **Until tomorrow**, or type a time like "3pm" or "2h". Hiding changes no task and only applies on that device. The count comes back when the time is up, or sooner if another task comes due. While it's hidden, the same button shows until when. Select it to change the time or to **Show now**.
 
 The deck is part of your own Ri. A team has no deck.

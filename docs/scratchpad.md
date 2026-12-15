@@ -111,7 +111,8 @@ to look meant leaving the work on screen, and the way back wasn't reliable:
 ⌘E from Home opens the last chat, not the agent page you left.
 
 - **Two buttons, one column.** The top bar has a Deck button (the stack
-  icon the phone's Deck tab uses) beside the scratchpad's. Each shows its
+  icon the phone's Deck tab uses) after the scratchpad's, at the group's
+  end because it carries the deadlines badge ([deck-layout.md](deck-layout.md#deadlines-badge)). Each shows its
   view in the column, switching from the other or opening it, and closes
   the column when it's already showing (`nextDeckBesideAction`). The one
   showing is pressed. ⌘K has "Show deck beside".
@@ -132,8 +133,10 @@ to look meant leaving the work on screen, and the way back wasn't reliable:
   column, with focus back on Expand. Escape in the add bar clears typed text
   first (`data-cancel-on-escape` while it has text). ⌘⇧J folds it and goes
   to the pad.
-- **Wide windows only.** A phone or tablet already has the deck as a tab,
-  so the button isn't there and the ⌘K command goes to that tab.
+- **The column is for wide windows only.** A phone or tablet has the deck
+  as a tab, so the ⌘K command goes to that tab. A phone has no Deck button
+  (the tab carries the badge). A tablet keeps the button so the deadlines
+  badge stays in view, and it opens Home on the deck instead of a column.
 - **The same everywhere, Home included.** With the deck already in one of
   Home's panels, the column shows a second copy. Trey judged that fine
   (2026-11-16).

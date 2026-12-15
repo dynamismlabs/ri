@@ -10,7 +10,7 @@ The Deck answers four questions (orient, monitor, decide, focus), and a command 
 
 ## Principles
 
-1. **Due and overdue deadlines never fold.** The always-on `DeadlineBand` shows every overdue and due-today task above today's work, in every phase, even when generation fails, with no row cap. Future deadlines in its seven-day window start collapsed under Upcoming and can be expanded or collapsed, even when there are no urgent tasks. `DeadlinesPill` keeps overdue and due-today counts visible outside the deck in the desktop HUD and above every personal phone view, including chats. Its list opens tasks directly without opening or generating a deck. The desktop Deck tab also carries their combined count while another tab is selected, using the same live query. Team and phone panel tab lists do not fetch it.
+1. **Due and overdue deadlines never fold.** The always-on `DeadlineBand` shows every overdue and due-today task above today's work, in every phase, even when generation fails, with no row cap. Future deadlines in its seven-day window start collapsed under Upcoming and can be expanded or collapsed, even when there are no urgent tasks. Outside the deck, their count rides on the Deck door everywhere (see Deadlines badge below), using the same live query. Team and phone panel tab lists do not fetch it.
 2. **No hero, nothing collapsed.** Work is parallel in the agent world, so the stack is flat and whole. No task gets special UI for being first. (A single "hero" task was tried and dropped.)
 3. **Fold status, not tasks.** In progress, triage, done today, and the heartbeat are chips one tap away, never full sections competing with the stack.
 4. **One section grammar.** Every block uses the DEADLINES pattern: an uppercase label, quiet inline meta, a rule. Nothing floats loose between sections.
@@ -55,3 +55,11 @@ Without a deck on screen (intake, generating, or generation unavailable), `Curre
 
 - Item #1 still gets two small special treatments in `DeckStack`: the "Hide items below" divider is always visible after the first card (hover-only after the others), and subtasks start expanded on the first card only.
 - A keyboard shortcut for the add bar (see `docs/deck-quick-add.md`).
+
+## Deadlines badge
+
+The count of tasks overdue or due today lives on the doors to the deck rather than in a chip of its own: the top bar's Deck button (wider while it has a count, so the badge sits clear of the icon, and last in its group so the badge sits at the corner), the phone's Deck tab, and Home's Deck tab while another tab is selected. It replaced `DeadlinesPill` (#166), a word chip in the top bar and a full-width row on the phone, to give the top bar room back. Red while anything is overdue, amber for due today only. The rules are in `src/lib/deck/deadline-badge.ts`, and every badge reads `useDeadlineBadge`:
+
+- **Snoozed tasks aren't counted.** A task whose Snooze until is a later day stays in `DeadlineBand`, last and dimmed with the day it comes back, but leaves the count. Snoozing is a decision about the task. Its deadline is unchanged.
+- **Hide badge** in the band's heading quiets the count on this device (localStorage, `ri.deck.deadlineBadgeHide`) until a time, for the tasks it counted then. Another task coming due brings it back at once, so a hide can never cover a new deadline. It changes no task. While hidden, the same control shows until when and offers Show now. Per device on purpose: a phone still shows the count after a hide at the desk.
+- **Handled in place.** Each band row's date opens the task date picker to move the deadline, and its timer (on hover, always on touch) sets Snooze until. `useUpdateDeadlineTask` patches the deadlines query at once, since it isn't an entity list, and the task update's settle refetches it. Every time picker takes typed text plus one-click picks (Tomorrow and Next week for dates, 1 hour and Until tomorrow for a hide), because fixed choices alone never fit.

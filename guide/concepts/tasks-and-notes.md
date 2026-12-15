@@ -24,6 +24,8 @@ A task can also carry:
 - **Deadline**, for a real date it must be done by. Deadlines are pinned to the top of your [deck](/docs/concepts/deck).
 - **Energy**, **Deep** or **Light**, and **Effort**, from **XS: Trivial** to **XL: Epic**, so you can match work to the time and focus you have.
 - **Priority**, and **Snooze until** to hide it until a date.
+
+To set a date, type it the way you'd say it, like "fri" or "next week", or pick it on the calendar. **Tomorrow** and **Next week** are one click.
 - **Repeat**, typed the way you'd say it, like "every 2 weeks" or "3d". When you complete a repeating task, it rolls to its next date, shown as **Next**.
 - **Blocked on**, for what it's waiting for, with **Unblock** when it's clear.
 

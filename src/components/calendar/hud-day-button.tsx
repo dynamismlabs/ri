@@ -144,11 +144,11 @@ export function HudDayButton() {
               <Calendar size={12} className="shrink-0" />
               {event ? (
                 <>
-                  <span className="min-w-0 max-w-56 truncate">{event.title}</span>
+                  <span className="min-w-0 max-w-32 truncate">{event.title}</span>
                   <span className="hud-calendar-timing shrink-0 tabular-nums">{event.timing}</span>
                   {event.overlap && <span className="hud-calendar-overlap shrink-0">{event.overlap}</span>}
                 </>
-              ) : <span className="min-w-0 max-w-56 truncate">{text}</span>}
+              ) : <span className="min-w-0 max-w-32 truncate">{text}</span>}
               {(stale || degraded) && (
                 <span className="w-1.5 h-1.5 shrink-0 rounded-full bg-amber-500/80" aria-hidden />
               )}

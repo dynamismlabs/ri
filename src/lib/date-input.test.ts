@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTypedDate } from './date-input';
+import { parseTypedDate, parseTypedMoment } from './date-input';
 
 // A Wednesday.
 const now = new Date(2026, 10, 4, 12, 0);
@@ -50,5 +50,31 @@ describe('parseTypedDate', () => {
 
   it.each(['', '   ', 'banana', '12'])('returns null for %j', (text) => {
     expect(parseTypedDate(text, now)).toBeNull();
+  });
+});
+
+describe('parseTypedMoment', () => {
+  // Tuesday, Dec 15 2026, 4:30 PM local.
+  const at = new Date(2026, 11, 15, 16, 30);
+
+  it.each([
+    ['5pm', new Date(2026, 11, 15, 17, 0)],
+    ['3pm', new Date(2026, 11, 16, 15, 0)],
+    ['2h', new Date(2026, 11, 15, 18, 30)],
+    ['90m', new Date(2026, 11, 15, 18, 0)],
+    ['in 30 min', new Date(2026, 11, 15, 17, 0)],
+    ['2 hours', new Date(2026, 11, 15, 18, 30)],
+    ['in an hour', new Date(2026, 11, 15, 17, 30)],
+    ['tonight', new Date(2026, 11, 15, 22, 0)],
+    ['tomorrow', new Date(2026, 11, 16)],
+    ['tomorrow 9am', new Date(2026, 11, 16, 9, 0)],
+    ['fri', new Date(2026, 11, 18)],
+    ['dec 20', new Date(2026, 11, 20)],
+  ])('reads %s', (text, expected) => {
+    expect(parseTypedMoment(text, at)).toEqual(expected);
+  });
+
+  it.each(['', '   ', 'soon-ish', '0h', 'today', 'yesterday'])('refuses %j, which is not a time ahead', (text) => {
+    expect(parseTypedMoment(text, at)).toBeNull();
   });
 });

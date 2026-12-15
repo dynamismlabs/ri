@@ -19,7 +19,7 @@ import { NoteList } from '@/components/notes/note-list';
 import { StreamList } from '@/components/stream/stream-list';
 import { DeckContainer } from '@/components/deck/deck-container';
 import { useNeedsYourCall } from '@/hooks/use-stream';
-import { useDeadlines } from '@/hooks/use-tasks';
+import { useDeadlineBadge } from '@/hooks/use-deadline-badge';
 import { PersonalMainChatContent } from '@/components/chat/main-chat-content';
 import { Tip } from '@/components/ui/tip';
 import { TeamCoordinatorChat } from '@/components/team/team-coordinator-chat';
@@ -131,8 +131,9 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
 
   const isMoreTab = MORE_TAB_IDS.has(activeTab);
   const needsYourCall = useNeedsYourCall(!team);
-  const { data: deadlines } = useDeadlines(undefined, { enabled: !team && !mobileTab });
-  const deadlineCount = deadlines?.filter((deadline) => deadline.daysUntil <= 0).length ?? 0;
+  // The same count as the top bar's Deck button: snoozed tasks and a hide on
+  // this device leave it out (lib/deck/deadline-badge.ts).
+  const deadlineCount = useDeadlineBadge({ enabled: !team && !mobileTab }).badge.count;
   const deadlineHint = `${deadlineCount} task${deadlineCount === 1 ? '' : 's'} due today or overdue`;
 
   return (

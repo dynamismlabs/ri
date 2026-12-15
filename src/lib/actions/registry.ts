@@ -378,7 +378,7 @@ const list_tasks_action = defineAction({
 const list_deadlines_action = defineAction({
   name: 'list_deadlines',
   description:
-    'Tasks with a REAL hard deadline that is overdue or due within `withinDays` calendar days (default 7), earliest deadline first. Deterministic — no deck generation, so it answers "what is due" even when the deck is stale or the model is unavailable. Includes In progress and blocked tasks (a blocked deadline still needs attention) and never invents a deadline. Each item carries daysUntil (negative = overdue), overdue, dueToday, blocked, and status.',
+    'Tasks with a REAL hard deadline that is overdue or due within `withinDays` calendar days (default 7), earliest deadline first. Deterministic — no deck generation, so it answers "what is due" even when the deck is stale or the model is unavailable. Includes In progress and blocked tasks (a blocked deadline still needs attention) and never invents a deadline. Each item carries daysUntil (negative = overdue), overdue, dueToday, blocked, status, and resurfaceAfter (its Snooze until day, or null).',
   params: {
     withinDays: z.number().int().nonnegative().max(365).optional(),
   },

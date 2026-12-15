@@ -1,6 +1,7 @@
 'use client';
 
 import { IconButton } from '@/components/system/icon-button';
+import { StatusBadge } from '@/components/system/status-badge';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/core';
@@ -11,6 +12,9 @@ import { useHomeStorageScope, useOptionalHomeContext } from '@/components/home/h
 import { composerTarget } from '@/components/chat/editor/composer-focus';
 import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
+import { useDeadlineBadge } from '@/hooks/use-deadline-badge';
+import { useDashboard } from '@/contexts/dashboard-context';
+import { deadlineBadgeSummary } from '@/lib/deck/deadline-badge';
 import { useDragResize } from '@/hooks/use-drag-resize';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
 import {
@@ -311,28 +315,67 @@ export function ScratchpadButton({ variant = 'hud' }: { variant?: 'hud' | 'phone
 }
 
 /**
- * Shows the deck in the column beside the page, or closes it there. Wide
- * windows only: a phone or tablet has the deck as a tab of its own.
+ * Shows the deck in the column beside the page, or closes it there. On a
+ * tablet, where there's no column, it opens Home on the deck. A phone has
+ * the deck as a tab of its own.
+ *
+ * It carries the Deck badge (docs/deck-layout.md, "Deadlines badge"): the
+ * tasks overdue or due today, red when any is overdue. With a count the
+ * button widens so the badge sits on its corner, clear of the icon.
  */
 export function DeckBesideButton() {
   const available = useScratchpadAvailable();
   const tier = useViewportTier();
   const columnOpen = useScratchpadColumnOpen();
   const view = useBesideView();
-  if (!available || tier !== 'desktop') return null;
-  const open = columnOpen && view === 'deck';
+  const { goHome, showPanelTab } = useDashboard();
+  const { badge } = useDeadlineBadge({ enabled: available });
+  if (!available || tier === null || tier === 'phone') return null;
+  const wide = tier === 'desktop';
+  const open = wide && columnOpen && view === 'deck';
+  const summary = badge.count > 0 ? deadlineBadgeSummary(badge) : '';
+  const purpose = wide ? 'Deck beside this screen' : 'Open the deck';
   return (
       <IconButton
         type="button"
-        aria-pressed={open}
-        onClick={() => (nextDeckBesideAction(columnOpen, view) === 'close' ? closeScratchpad(true) : showDeckBeside())}
-        label="Deck"
-        tooltip="Deck beside this screen"
+        aria-pressed={wide ? open : undefined}
+        onClick={() => {
+          if (!wide) {
+            goHome();
+            showPanelTab('deck');
+          } else if (nextDeckBesideAction(columnOpen, view) === 'close') closeScratchpad(true);
+          else showDeckBeside();
+        }}
+        label={summary ? `Deck, ${summary}` : 'Deck'}
+        tooltip={summary ? `${purpose}. ${summary}` : purpose}
         variant="ghost"
         size="sm"
-        className="flex items-center justify-center"
+        data-deadline-count={badge.count || undefined}
+        className="relative flex items-center justify-center"
+        style={badge.count > 0 ? { width: 40, minWidth: 40, justifyContent: 'flex-start', paddingLeft: 7 } : undefined}
       >
         <Layers3 size={14} />
+        {badge.count > 0 && <DeadlineCountBadge count={badge.count} tone={badge.tone} />}
       </IconButton>
+  );
+}
+
+/** The count on the Deck button's corner: the system's solid count badge,
+ *  red when anything is overdue. Inline type and ink: the button family
+ *  resets its spans' color and size. */
+function DeadlineCountBadge({ count, tone }: { count: number; tone: 'late' | 'today' | null }) {
+  return (
+    <StatusBadge
+      data-slot="deadline-count"
+      data-tone={tone ?? undefined}
+      aria-hidden
+      appearance="solid"
+      size="count"
+      tone={tone === 'late' ? 'danger' : 'warning'}
+      className="pointer-events-none absolute -right-1 -top-1"
+      style={{ color: 'var(--pane)', fontSize: 10, lineHeight: '14px', fontWeight: 600, boxShadow: '0 0 0 2px var(--background)' }}
+    >
+      {count}
+    </StatusBadge>
   );
 }
