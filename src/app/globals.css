@@ -116,12 +116,12 @@ html[data-ri-desktop='darwin'] [data-slot='sheet-content']:is([data-side='left']
 /* The phone has its own header. This container measures usable tablet and
    desktop space, excluding native window controls and history buttons. */
 .top-hud-content { container: top-hud / inline-size; }
-.hud-calendar { max-width: 22rem; }
+.hud-calendar { max-width: 15rem; }
 .hud-calendar > button { max-width: 100%; }
 
 @container top-hud (width < 72rem) {
   .top-hud-row { gap: 0.5rem; }
-  .hud-shortcut, .hud-work-detail { display: none; }
+  .hud-work-detail { display: none; }
 }
 
 @container top-hud (width < 56rem) {

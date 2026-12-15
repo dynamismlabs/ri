@@ -25,6 +25,7 @@ beforeAll(async () => {
       '@/hooks/use-tasks': `
         import{useSyncExternalStore}from'react';let data=[{daysUntil:-1},{daysUntil:0},{daysUntil:1}];const listeners=new Set();
         window.setDeadlineDays=days=>{data=days.map(daysUntil=>({daysUntil}));listeners.forEach(fn=>fn())};
+        window.setDeadlineRows=rows=>{data=rows;listeners.forEach(fn=>fn())};
         export const useDeadlines=(_,opts)=>{window.deadlineEnabled=opts.enabled;const rows=useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>data);return{data:opts.enabled?rows:undefined}};`,
       '@/hooks/use-stream': `export const useNeedsYourCall=()=>false;`,
       '@/hooks/use-element-width': `export const useElementWidth=()=>[()=>{},480];`,
@@ -86,6 +87,21 @@ it('updates the tab count and removes it when only future deadlines remain', asy
     expect(await deck.locator('.ri-segment-count').count()).toBe(0);
     expect(await page.getByRole('tab', { name: 'Chat', exact: true }).getAttribute('aria-selected')).toBe('true');
   } finally { await page.close(); }
+});
+
+it('counts what the Deck button counts: snoozed tasks and a hide on this device leave it out', async () => {
+  const page = await fixture.browser.newPage();
+  testTimeouts(page, 5_000);
+  try {
+    await page.goto(fixture.url);
+    await page.getByRole('tab', { name: /^Deck, 2/ }).waitFor();
+    await page.evaluate(`window.setDeadlineRows([{id:'late',daysUntil:-1,overdue:true},{id:'snoozed',daysUntil:0,dueToday:true,resurfaceAfter:'2999-01-01'}])`);
+    await page.getByRole('tab', { name: 'Deck, 1 task due today or overdue' }).waitFor();
+    await page.evaluate(`localStorage.setItem('ri.deck.deadlineBadgeHide', JSON.stringify({until:new Date(Date.now()+3600000).toISOString(),taskIds:['late']}));window.dispatchEvent(new Event('ri:deadline-badge-hide-changed'))`);
+    await page.getByRole('tab', { name: 'Deck', exact: true }).waitFor();
+    await page.evaluate(`window.setDeadlineRows([{id:'late',daysUntil:-1,overdue:true},{id:'new',daysUntil:0,dueToday:true}])`);
+    await page.getByRole('tab', { name: 'Deck, 2 tasks due today or overdue' }).waitFor();
+  } finally { await page.evaluate('localStorage.clear()'); await page.close(); }
 });
 
 it('does not query deadlines or add a Deck tab in a team', async () => {

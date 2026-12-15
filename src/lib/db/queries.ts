@@ -281,6 +281,7 @@ export function getDeadlineTasks(opts: DeadlineTasksOptions = {}): DeadlineTask[
       parentId: tasks.parentId,
       hardDeadline: tasks.hardDeadline,
       blockedOn: tasks.blockedOn,
+      resurfaceAfter: tasks.resurfaceAfter,
       sourceTeamId: tasks.sourceTeamId, source: tasks.source,
     })
     .from(tasks)
@@ -313,6 +314,7 @@ export function getDeadlineTasks(opts: DeadlineTasksOptions = {}): DeadlineTask[
       dueToday: daysUntil === 0,
       blocked: isBlockerUnresolved(r.blockedOn),
       blockedOn: r.blockedOn ?? null,
+      resurfaceAfter: toDateOnly(r.resurfaceAfter) ?? null,
     });
   }
   return out;

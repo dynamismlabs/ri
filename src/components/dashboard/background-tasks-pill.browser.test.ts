@@ -98,7 +98,7 @@ it.skipIf(!enabled).each(['dark', 'light'])('shows just an icon and task count, 
   } finally { await page.close(); }
 });
 
-it.skipIf(!enabled).each(['dark', 'light'])('uses the same stable, dim zero as the other status pills after completion (%s)', async theme => {
+it.skipIf(!enabled).each(['dark', 'light'])('keeps its place as the same dim, empty icon as the other status pills after completion (%s)', async theme => {
   const page = await fixture!.browser.newPage();
   testTimeouts(page, 5_000);
   try {
@@ -112,7 +112,7 @@ it.skipIf(!enabled).each(['dark', 'light'])('uses the same stable, dim zero as t
     await page.locator('[data-slot="popover-content"]').waitFor({ state: 'hidden' });
     const empty = page.locator('[aria-label="Background tasks: 0"]');
     await empty.waitFor();
-    expect(await empty.innerText()).toBe('0');
+    expect(await empty.innerText()).toBe('');
     expect(await empty.evaluate(node => node.tagName)).toBe('SPAN');
     expect(await empty.getAttribute('class')).toBe(await page.locator('[aria-label="Working: 0"]').getAttribute('class'));
     expect((await empty.boundingBox())?.x).toBe(position?.x);

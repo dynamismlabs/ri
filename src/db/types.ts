@@ -187,6 +187,9 @@ export interface DeadlineTask {
   /** An unresolved blocker (a blocker that is not Done) sits on this task. */
   blocked: boolean;
   blockedOn: string | null;
+  /** "Snooze until", a bare `YYYY-MM-DD`. A day after today keeps the task
+   *  out of the Deck badge while it stays listed (lib/deck/deadline-badge.ts). */
+  resurfaceAfter: string | null;
 }
 
 // ─── Task Completions ─────────────────────────────────────────
