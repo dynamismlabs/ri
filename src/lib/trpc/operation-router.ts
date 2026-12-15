@@ -182,6 +182,7 @@ import * as operation159 from "@/lib/server/operations/sessions/[id]/review";
 import * as operation160 from "@/lib/server/operations/sessions/[id]/review/open";
 import * as operation161 from "@/lib/server/operations/sessions/[id]/runtime-status";
 import * as operation162 from "@/lib/server/operations/executions/[id]/scratchpad";
+import * as operationSharedPad from "@/lib/server/operations/sessions/[id]/shared-scratchpad";
 import * as operation163 from "@/lib/server/operations/sessions/[id]/slash-commands";
 import * as operation164 from "@/lib/server/operations/sessions/[id]/status";
 import * as operation165 from "@/lib/server/operations/sessions/[id]/take-over-import";
@@ -516,6 +517,7 @@ export const internalRouters = {
     dirDelete: sharedActionProcedure('editAgentFolder').input(operation127.DELETEInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation127.DELETE(input, operationContext(ctx.request, input, "/sessions/[id]/dir")))),
     entitiesGet: sp.input(operation128.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation128.GET(input, operationContext(ctx.request, input, "/sessions/[id]/entities")))),
     eventsGet: sp.input(operation129.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation129.GET(input, operationContext(ctx.request, input, "/sessions/[id]/events")))),
+    sharedScratchpadGet: sp.input(operationSharedPad.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operationSharedPad.GET(input, operationContext(ctx.request, input, "/sessions/[id]/shared-scratchpad")))),
     fileGet: sp.input(operation130.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation130.GET(input, operationContext(ctx.request, input, "/sessions/[id]/file")))),
     filePut: sp.input(operation130.PUTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation130.PUT(input, operationContext(ctx.request, input, "/sessions/[id]/file")))),
     fileDelete: sp.input(operation130.DELETEInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation130.DELETE(input, operationContext(ctx.request, input, "/sessions/[id]/file")))),

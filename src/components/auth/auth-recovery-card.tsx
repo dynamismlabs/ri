@@ -122,6 +122,8 @@ function StuckSessionRow({ session }: { session: StuckSession }) {
     mutationFn: () =>
       sessionsApi.sendMessage(session.id, session.lastUserMessage?.content ?? '', {
         attachments: session.lastUserMessage?.attachments ?? undefined,
+        // Shares what the original shared for @scratchpad, never the pad now.
+        resendOf: session.lastUserMessage?.eventId,
       }),
     onSuccess: () => {
       // Drop this session from the card by refetching. The new user
@@ -191,6 +193,7 @@ function CardFooter({ sessions }: { sessions: StuckSession[] }) {
         try {
           await sessionsApi.sendMessage(s.id, s.lastUserMessage.content, {
             attachments: s.lastUserMessage.attachments,
+            resendOf: s.lastUserMessage.eventId,
           });
         } catch {
           // One failure shouldn't abort the rest. The card will refresh

@@ -250,28 +250,45 @@ refetches every 30 seconds and on coming back to the window. Before this, a
 failed save looked saved, closing the page lost it, typing before the load
 saved over the stored text, and two team members overwrote each other.
 
-**`@scratchpad`.** When the person sends or queues a message that mentions
-the pad, Ri records what it shares (`message_scratchpads`, keyed by the
-message's id, which a queued message keeps when it's sent): the pad as their
-screen shows it (`scratchpadToShare`, from the open pad's saver, even while a
-save is slow or failing), or what's stored when the pad isn't open in that
-window. The agent gets that copy, never the live pad, so a message that waits
-in the queue or for its time doesn't pick up what the person writes
-meanwhile, and one taken back out to edit shares the pad as it is when it's
-queued again. A message a chat writes another (`message_agent`,
-`delegate_work`) never carries the pad: naming it there reads as
-`<scratchpad status="not shared" />`, as does a message from before shares
-were kept. A team chat's agent gets what the member shared
-(`expandScratchpadMarkers` in `runNativeTeamTurn`; a team resolves task and
-note links its own way). The picker offers `@scratchpad` only in a chat that
-has a workstream (`mentionScratchpad`), and a chat without one shows a line
-pointing to the personal pad instead. In a team's Home the pad is shared
-with everyone in the team, as before.
+**`@scratchpad`.** The pad a message shares works like an attachment: taken
+when the person presses Send or Queue, and kept with the message from then on.
 
-**Long pads.** What a person writes stays within 200,000 characters. A merge
-of two saves can hold both and pass that, so a save may start from up to four
-times as much (`SCRATCHPAD_BASE_MAX_LENGTH`), and cutting a merged pad down
-always saves. The personal pad follows the same rule.
+- **Taken on the press,** before anything waits (`useScratchpadCopy`,
+  `padCopyForSend`): the open pad as their screen shows it, typing not yet
+  saved included, or typing kept in the browser from a pad closed before it
+  saved (a closed pad stays the source until its last save lands), or the pad
+  as that window loaded it. With none of those, the Home takes what's stored
+  as the message arrives.
+- **Kept with the message** (`message_scratchpads`, keyed by its id, written
+  in the same step as the message or the queued message). Nothing changes it:
+  a Retry sends the same copy (`sentCopyFor`), a resend of an earlier message
+  shares that message's copy (`resendOf`), and a queued or scheduled message
+  goes out with the copy taken when it was queued. Taking a message out of the
+  queue to edit drops its copy, and queuing it again takes a new one.
+- **Delivered only as kept.** The agent gets that copy, never the live pad. A
+  message with no copy shares nothing and reads as
+  `<scratchpad status="not shared" />`: one an agent wrote (`message_agent`,
+  `delegate_work`), one queued before copies were kept, or one a schedule
+  sends. A repeating message can't share the pad, since no one presses Send
+  for each repeat: the message box says so and keeps the message.
+- **Shown as kept.** The transcript's scratchpad chip previews what that
+  message shared (`sharedScratchpadGet`), "Not shared" or "empty", so the
+  person sees what the agent saw.
+
+A team chat's agent gets what the member shared, kept with the message as
+the Home accepts it (`sendToTeamAi`), and a refused send keeps nothing (a team
+resolves task and note links its own way). The picker offers `@scratchpad`
+only in a chat that has a workstream (`mentionScratchpad`), and a chat without
+one shows a line pointing to the personal pad instead. In a team's Home the
+pad is shared with everyone in the team, as before.
+
+**Long pads.** What a person writes stays within 200,000 characters, and so
+does what's stored: a save that, merged with what another tab, device or
+member wrote meanwhile, would pass the limit is refused
+(`ScratchpadTooLongError`, a 409), the editor keeps its typing and says to
+shorten it. A save may start from up to four times the limit
+(`SCRATCHPAD_BASE_MAX_LENGTH`), so a pad an older version stored past it can
+still be cut down. The personal pad follows the same rules.
 
 **Moving the old pads.** Migration 0051 only creates the table, so the update
 skips the link check that touching existing rows costs: rehearsed on a copy

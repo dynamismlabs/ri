@@ -1,7 +1,7 @@
 import { getRequestKey } from '@/lib/auth/request-key';
 import { executionAuthority, executionOperationFailure } from '@/lib/workspaces/access';
 import { reply, type OperationContext } from '@/lib/server/operation';
-import { SCRATCHPAD_BASE_MAX_LENGTH, SCRATCHPAD_MAX_LENGTH } from '@/lib/scratchpad/merge';
+import { SCRATCHPAD_BASE_MAX_LENGTH, SCRATCHPAD_MAX_LENGTH, ScratchpadTooLongError } from '@/lib/scratchpad/merge';
 import { z as rpcZ } from 'zod/v4';
 /**
  * A workstream's scratchpad: one Markdown page per execution, shared by every
@@ -42,6 +42,8 @@ export async function PUT(rpcInput: rpcZ.infer<typeof PUTInput>, request: Operat
     const { record, merged } = saveExecutionScratchpad(id, rpcInput.body.body, rpcInput.body.base);
     return reply({ record: shown(record), merged });
   } catch (err) {
+    // Refused, not failed: the editor keeps its typing and says why, without retrying.
+    if (err instanceof ScratchpadTooLongError) return reply({ error: err.message }, { status: 409 });
     const denied = executionOperationFailure(err);
     if (denied) return denied;
     console.error('[PUT /api/executions/:id/scratchpad]', err);

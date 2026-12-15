@@ -25,6 +25,19 @@ export const SCRATCHPAD_MAX_LENGTH = 200_000;
  */
 export const SCRATCHPAD_BASE_MAX_LENGTH = SCRATCHPAD_MAX_LENGTH * 4;
 
+/**
+ * A save refused because merging it with what another tab, device or member
+ * wrote meanwhile would pass SCRATCHPAD_MAX_LENGTH. Nothing is stored, so the
+ * stored pad never passes the limit, and the saving editor keeps its typing
+ * and says why. Shortening it and saving again goes through.
+ */
+export class ScratchpadTooLongError extends Error {
+  constructor() {
+    super('With what was written elsewhere meanwhile, the scratchpad would pass 200,000 characters. Shorten it and it saves.');
+    this.name = 'ScratchpadTooLongError';
+  }
+}
+
 /** Past this, two versions are too far apart to line up line by line, and
  *  this side's new lines are added after the stored text instead. */
 const MAX_COMPARISONS = 1_000_000;

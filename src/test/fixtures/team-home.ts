@@ -62,6 +62,7 @@ export const TEAM_ROUTES: Array<[RegExp, () => Promise<RouteModule>]> = [
   [/^\/api\/sessions\/([^/]+)\/entities$/, () => import('@/app/api/sessions/[id]/entities/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/([^/]+)\/picker$/, () => import('@/app/api/sessions/[id]/picker/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/([^/]+)\/references$/, () => import('@/app/api/sessions/[id]/references/route') as unknown as Promise<RouteModule>],
+  [/^\/api\/sessions\/([^/]+)\/shared-scratchpad$/, () => import('@/app/api/sessions/[id]/shared-scratchpad/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/history$/, () => import('@/app/api/sessions/history/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/search$/, () => import('@/app/api/sessions/search/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/needs-review$/, () => import('@/app/api/sessions/needs-review/route') as unknown as Promise<RouteModule>],

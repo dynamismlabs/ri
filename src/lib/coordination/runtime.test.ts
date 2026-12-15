@@ -493,3 +493,37 @@ it("shares the pad with the person's own message as they saw it, and never with 
   expect(received[1]).not.toContain('Stored private notes');
   expect(received[1]).not.toContain('What I see right now');
 }, 20_000);
+
+it('keeps a message\'s scratchpad copy through a retry and a resend, and shares nothing for a queued message from before copies were kept', async () => {
+  const { workspace, postMessage, messageInput, context } = await setupRuntime();
+  const chat = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  q.saveExecutionScratchpad(chat.executionId!, 'Stored at the start', '');
+  const received: string[] = [];
+  harness!.onTurn(async turn => { received.push(turn.message); await turn.say('Noted.'); });
+  const url = `http://localhost:42241/api/sessions/${chat.id}/messages`;
+  const post = (body: Record<string, unknown>) => postMessage(messageInput.parse({ params: { id: chat.id }, body }), context(url));
+
+  await post({ id: 'first-send-0001', content: 'Plan from [[scratchpad]]', scratchpad: 'What I saw at the first press' });
+  await vi.waitFor(() => expect(received).toHaveLength(1), { timeout: 10_000, interval: 25 });
+  q.saveExecutionScratchpad(chat.executionId!, 'Written after sending', 'Stored at the start');
+
+  // A retry of the same message keeps its copy, whatever comes with it.
+  await post({ id: 'first-send-0001', content: 'Plan from [[scratchpad]]', scratchpad: 'Something else' });
+  expect(q.sharedScratchpadFor('first-send-0001')).toBe('What I saw at the first press');
+
+  // Resending it as a new message shares the original's copy, not the pad now.
+  await post({ content: 'Plan from [[scratchpad]]', resendOf: 'first-send-0001' });
+  await vi.waitFor(() => expect(received).toHaveLength(2), { timeout: 10_000, interval: 25 });
+  expect(received[1]).toContain('What I saw at the first press');
+  expect(received[1]).not.toContain('Written after sending');
+
+  // A message queued before copies were kept goes out sharing nothing.
+  const { sendHumanMessage } = await import('@/lib/sessions/send-message');
+  await sendHumanMessage(q.getChatSessionWithExecution(chat.id)!, {
+    id: 'queued-before-0001', content: 'Old queued [[scratchpad]]', attachments: [], senderSessionId: null,
+    actor: { source: 'human', sessionId: null, apiKeyId: null }, connectedContext: null, fromQueue: true, isExistingRetry: false,
+  });
+  await vi.waitFor(() => expect(received).toHaveLength(3), { timeout: 10_000, interval: 25 });
+  expect(received[2]).toContain('<scratchpad status="not shared" />');
+  expect(received[2]).not.toContain('Written after sending');
+}, 20_000);

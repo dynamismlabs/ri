@@ -75,7 +75,7 @@ export function memberMayReach(pathname: string): boolean {
   if (/^\/api\/workspaces\/[^/]+\/chat(?:\/(?:new|history|resume))?$/.test(pathname)) return true;
   if (/^\/api\/harness\/(?:auth|harnesses|models(?:\/(?:custom|enabled))?|default|verify|cursor\/key|opencode\/(?:oauth|operations\/[^/]+\/retry|providers(?:\/[^/]+)?))$/.test(pathname)) return true;
   if (/^\/api\/sessions\/[^/]+\/pending-input(?:\/[^/]+)?$/.test(pathname)) return true;
-  if (/^\/api\/sessions\/[^/]+\/(?:entities|picker|references|history|new-chat|close-chat)$/.test(pathname)) return true;
+  if (/^\/api\/sessions\/[^/]+\/(?:entities|picker|references|history|new-chat|close-chat|shared-scratchpad)$/.test(pathname)) return true;
   if (/^\/api\/sessions\/[^/]+\/(?:read|unread|view|pin|unpin|reconcile|archive|continue|retry-setup|retry-setup-script|commit|pr|help-with-error|resolve-conflicts|push|pull-base|pull-upstream|background-tasks|slash-commands|pr-link|restart|merge|auto-merge|prs)$/.test(pathname)) return true;
   if (/^\/api\/sessions\/[^/]+\/tasks\/[^/]+\/stop$/.test(pathname)) return true;
   if (/^\/api\/workspaces\/[^/]+\/(?:base-status|branches|pull-base|github\/prs(?:\/[^/]+)?)$/.test(pathname)) return true;

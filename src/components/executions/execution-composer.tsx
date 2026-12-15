@@ -729,6 +729,13 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
             toast.error("A repeating message can't carry files yet", { description: 'Send the files once, then repeat the words.' });
             return;
           }
+          // Each repeat goes out with nobody pressing Send, so none of them
+          // could share the scratchpad as the person saw it (docs/scratchpad.md).
+          if (text.includes('[[scratchpad]]')) {
+            restore();
+            toast.error("A repeating message can't share the scratchpad", { description: 'Send it once, or take out @scratchpad to repeat it.' });
+            return;
+          }
           const wasArmedRepeat = !opts?.repeat;
           setSending(true);
           try {

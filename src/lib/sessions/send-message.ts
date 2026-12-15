@@ -95,6 +95,14 @@ export interface HumanMessageInput {
    * message, what was shared when it was queued.
    */
   sharedScratchpad?: string | null;
+  /** A resend of this earlier message in the chat: it shares that message's scratchpad copy, never the pad as it is now. */
+  resendOf?: string | null;
+  /**
+   * A queued message going out (docs/message-queue.md). Its scratchpad copy
+   * was kept when it was queued, so none is made now: one queued before
+   * copies were kept shares nothing.
+   */
+  fromQueue?: boolean;
   /** A scheduled message whose time came (docs/send-later.md), saved in its `raw` for the transcript. */
   sentLater?: { sendAt: string; afterLimit?: true } | null;
   /** Ri's own Continue after a usage limit, so a limit that stops it again counts toward the stops in a row. */
@@ -187,8 +195,8 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
 
     // What `@scratchpad` shares is fixed now, as the person sends it. Only
     // the person's own message shares the pad, never one another chat wrote.
-    if (!isRetry && !senderSessionId) {
-      shareScratchpadWithMessage({ messageId: row.id, chatSessionId: id, content, visible: input.sharedScratchpad });
+    if (!isRetry && !senderSessionId && !input.fromQueue) {
+      shareScratchpadWithMessage({ messageId: row.id, chatSessionId: id, content, visible: input.sharedScratchpad, copyFrom: input.resendOf });
     }
 
     // Same tick as the save, so nothing else reads the message in two places.

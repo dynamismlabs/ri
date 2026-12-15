@@ -65,7 +65,7 @@ export function markTeamChatStop(chatId: string, reason: string): (closed: boole
 }
 
 /** Send a member's message. Refused, with a reason, when Team AI can't answer. */
-export async function sendToTeamAi(input: { chatId: string; memberId: string; requestingApiKeyId?: string | null; clientSendId: string; messageId?: string; attachments?: Attachment[]; actionIntentHash?: string; senderSessionId?: string; text: string }) {
+export async function sendToTeamAi(input: { chatId: string; memberId: string; requestingApiKeyId?: string | null; clientSendId: string; messageId?: string; attachments?: Attachment[]; actionIntentHash?: string; senderSessionId?: string; text: string; scratchpad?: string }) {
   const text = input.text.trim();
   if (!text) throw new q.TeamChatError('invalid', 'Write a message first.');
   if (text.length > TEAM_CHAT_MESSAGE_MAX) throw new q.TeamChatError('invalid', `Keep a message under ${TEAM_CHAT_MESSAGE_MAX.toLocaleString()} characters.`);
@@ -105,7 +105,14 @@ export async function sendToTeamAi(input: { chatId: string; memberId: string; re
   if (q.getTeamChat(chat.id)?.workspaceId !== chat.workspaceId) throw new q.TeamChatError('conflict', 'This chat changed its team agent. Your draft is kept.');
   if (chatLifecycleClosing(chat.id)) throw new q.TeamChatError('conflict', chatLifecycleReason(chat.id) ?? 'This chat is being closed. Your draft is kept.');
   if (executionLifecycleClosing(chat.executionId)) throw new q.TeamChatError('conflict', 'This execution is being archived. Your draft is kept.');
-  const accepted = q.acceptTeamChatSend({ ...input, text });
+  const { scratchpad, ...send } = input;
+  const accepted = q.acceptTeamChatSend({ ...send, text });
+  // What @scratchpad shares is kept with the accepted message, in the same
+  // tick, before its turn can start. Only the member's own message shares it,
+  // and a refused send keeps nothing (docs/scratchpad.md).
+  if (accepted.created && !input.senderSessionId && accepted.message) {
+    q.shareScratchpadWithMessage({ messageId: accepted.message.id, chatSessionId: input.chatId, content: text, visible: scratchpad });
+  }
   kickTeamChat(input.chatId);
   return { turn: q.getTeamChatTurn(accepted.turn.id) ?? accepted.turn, message: accepted.message, created: accepted.created };
 }

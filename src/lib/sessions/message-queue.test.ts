@@ -285,4 +285,12 @@ describe('message queue', () => {
     queue.removeFromQueue(session.id, stored.id);
     expect(q.sharedScratchpadFor(stored.id)).toBeUndefined();
   });
+
+  it('sends a queued message as one from the queue, so its delivery makes no new scratchpad copy', async () => {
+    const { queue, chat } = await load();
+    const chatId = chat();
+    const queued = queue.queueMessage({ chatSessionId: chatId, id: uuidv7(), content: 'Use [[scratchpad]]', attachments: [], draft: null, appContext: null, apiKeyId: 'key-1', sendingNow: true });
+    await queue.sendQueuedNow(chatId, queued.id, { source: 'human', sessionId: null, apiKeyId: null });
+    expect(sendHumanMessage.mock.calls.at(-1)?.[1]).toMatchObject({ id: queued.id, fromQueue: true });
+  });
 });

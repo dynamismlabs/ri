@@ -45,7 +45,7 @@ import { listEntityMarkers, remoteLinkTarget, splitRemoteId } from '@/lib/entity
 import { linksFromTexts } from '@/lib/entity-refs/derive-links';
 import { CHAT_PAGE_SIZE, MESSAGE_RECALL_LIMIT, TIMED_HISTORY_LIMIT } from '@/constants/chat';
 import { OUTCOME_SOURCES } from '@/db/types';
-import { mergeScratchpad } from '@/lib/scratchpad/merge';
+import { mergeScratchpad, SCRATCHPAD_MAX_LENGTH, ScratchpadTooLongError } from '@/lib/scratchpad/merge';
 import { FILE_TOOL_NAMES, fileTargetPath, isSubagentTool } from '@/lib/executions/tool-display';
 import { isProgressNote, PROGRESS_NOTE_PHASE } from '@/lib/executions/progress-note';
 import { replyNamesTextFile } from '@/lib/sessions/reply-text';
@@ -4485,6 +4485,7 @@ export function saveScratchpad(body: string, base: string): ScratchpadSave {
     const stored = current?.body ?? '';
     const merged = stored !== base;
     const next = merged ? mergeScratchpad(base, body, stored) : body;
+    if (merged && next.length > SCRATCHPAD_MAX_LENGTH) throw new ScratchpadTooLongError();
     if (current && next === stored) return { record: current, merged };
     const now = new Date().toISOString();
     const record = db.insert(scratchpad)
@@ -12306,6 +12307,7 @@ export function saveExecutionScratchpad(executionId: string, body: string, base:
     const stored = current?.body ?? '';
     const merged = stored !== base;
     const next = merged ? mergeScratchpad(base, body, stored) : body;
+    if (merged && next.length > SCRATCHPAD_MAX_LENGTH) throw new ScratchpadTooLongError();
     if (current && next === stored) return { record: current, merged };
     const now = new Date().toISOString();
     const record = db.insert(executionScratchpads)
@@ -12317,23 +12319,36 @@ export function saveExecutionScratchpad(executionId: string, body: string, base:
 }
 
 /**
- * Record what a message that mentions `@scratchpad` shares: the pad as the
- * person saw it (`visible`, from the open pad in their window), or what's
- * stored now when it isn't open there. Called when the person sends or queues
- * the message, so a message that waits in the queue keeps what was shared
- * then: sending it later records nothing new unless `visible` comes with it.
+ * Record what a message that mentions `@scratchpad` shares, once, when the
+ * person sends or queues it. Like an attachment, the copy belongs to the
+ * message from then on: a retry, a delivery from the queue or a later
+ * resend never changes it (docs/scratchpad.md, "A workstream's pad").
+ *
+ * - `visible`: the pad as the person's screen showed it when they pressed
+ *   Send or Queue. What their app sends.
+ * - `copyFrom`: a resend of an earlier message in the same chat shares that
+ *   message's copy, or nothing if it had none.
+ * - Neither: what's stored now, for a live send from a window that hadn't
+ *   loaded the pad.
+ *
  * A message without the mention records nothing.
  */
-export function shareScratchpadWithMessage(input: { messageId: string; chatSessionId: string; content: string; visible?: string | null }): void {
+export function shareScratchpadWithMessage(input: { messageId: string; chatSessionId: string; content: string; visible?: string | null; copyFrom?: string | null }): void {
   if (!input.content.includes('[[scratchpad]]')) return;
   const db = getDb();
-  const existing = db.select({ messageId: messageScratchpads.messageId }).from(messageScratchpads).where(eq(messageScratchpads.messageId, input.messageId)).get();
-  if (existing && input.visible == null) return;
-  const body = input.visible ?? getSessionScratchPad(input.chatSessionId) ?? '';
+  let body: string;
+  if (input.copyFrom) {
+    const original = db.select({ body: messageScratchpads.body }).from(messageScratchpads)
+      .where(and(eq(messageScratchpads.messageId, input.copyFrom), eq(messageScratchpads.chatSessionId, input.chatSessionId))).get();
+    if (!original) return;
+    body = original.body;
+  } else {
+    body = input.visible ?? getSessionScratchPad(input.chatSessionId) ?? '';
+  }
   const now = new Date().toISOString();
   db.insert(messageScratchpads)
     .values({ messageId: input.messageId, chatSessionId: input.chatSessionId, body, createdAt: now, updatedAt: now })
-    .onConflictDoUpdate({ target: messageScratchpads.messageId, set: { body, updatedAt: now } })
+    .onConflictDoNothing({ target: messageScratchpads.messageId })
     .run();
 }
 
@@ -12343,8 +12358,10 @@ export function forgetSharedScratchpad(messageId: string): void {
 }
 
 /** The pad as shared with this message, or undefined when it shared none (an agent's message, or one from before shares were kept). */
-export function sharedScratchpadFor(messageId: string): string | undefined {
-  return getDb().select({ body: messageScratchpads.body }).from(messageScratchpads).where(eq(messageScratchpads.messageId, messageId)).get()?.body;
+export function sharedScratchpadFor(messageId: string, chatSessionId?: string): string | undefined {
+  return getDb().select({ body: messageScratchpads.body }).from(messageScratchpads)
+    .where(chatSessionId ? and(eq(messageScratchpads.messageId, messageId), eq(messageScratchpads.chatSessionId, chatSessionId)) : eq(messageScratchpads.messageId, messageId))
+    .get()?.body;
 }
 
 /** The scratchpad of the workstream a chat belongs to, what a message shares when the pad isn't open in the sender's window. Null when the chat has no workstream or nothing was written. */

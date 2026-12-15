@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { trpc } from '@/lib/trpc/client';
 import { documentSaves } from '@/lib/client/document-saves';
 import { ScratchpadSaver, SCRATCHPAD_DRAFT_KEY, type ScratchpadSaveResult, type StoredScratchpad } from '@/lib/client/scratchpad-saver';
-import { registerWorkstreamPad } from '@/lib/client/workstream-pad-savers';
+import { padCopyForSend, registerWorkstreamPad } from '@/lib/client/workstream-pad-savers';
+import { sessionKey } from '@/lib/query/session-keys';
 import { useHomeStorageScope } from '@/components/home/home-context';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
 
@@ -51,11 +52,38 @@ export function useWorkstreamScratchpad(executionId: string) {
   const pad = usePadSaver(
     query,
     ({ body, base }) => mutateAsync({ params: { id: executionId }, body: { body, base } }),
-    homeStorageIdentity(`${SCRATCHPAD_DRAFT_KEY}:execution:${executionId}`, scope),
+    workstreamPadDraftKey(executionId, scope),
   );
   const { saver } = pad;
   useEffect(() => registerWorkstreamPad(executionId, saver), [executionId, saver]);
   return pad;
+}
+
+/** The browser key a workstream pad keeps unsent typing under: per Home and member on a team's Home. */
+function workstreamPadDraftKey(executionId: string, scope: { homeId: string; viewerId: string } | null): string {
+  return homeStorageIdentity(`${SCRATCHPAD_DRAFT_KEY}:execution:${executionId}`, scope);
+}
+
+/**
+ * Take what a message shares for `@scratchpad`, synchronously, when the
+ * person presses Send or Queue (`padCopyForSend`). The returned function
+ * reads the chat's workstream from the session cache.
+ */
+export function useScratchpadCopy(sessionId: string) {
+  const qc = useQueryClient();
+  const scope = useHomeStorageScope();
+  return useCallback((content: string): string | undefined => {
+    if (!content.includes('[[scratchpad]]')) return undefined;
+    const executionId = qc.getQueryData<{ executionId?: string | null }>(sessionKey(sessionId))?.executionId ?? null;
+    const loaded = executionId
+      ? qc.getQueryData(trpc.executions.scratchpadGet.queryOptions({ params: { id: executionId } }).queryKey)
+      : undefined;
+    return padCopyForSend(content, {
+      executionId,
+      draftKey: executionId ? workstreamPadDraftKey(executionId, scope) : null,
+      loaded: loaded === undefined ? undefined : loaded?.body ?? '',
+    });
+  }, [qc, scope, sessionId]);
 }
 
 /** What a workstream's pad holds, for places that only read it. Null before anything was written. */

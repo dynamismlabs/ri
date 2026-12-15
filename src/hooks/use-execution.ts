@@ -30,7 +30,8 @@ import { toast } from 'sonner';
 import { uuidv7 } from 'uuidv7';
 
 import { sessionKey as SESSION_KEY } from '@/lib/query/session-keys';
-import { scratchpadToShare } from '@/lib/client/workstream-pad-savers';
+import { forgetSentCopy, rememberSentCopy, sentCopyFor } from '@/lib/client/workstream-pad-savers';
+import { useScratchpadCopy } from '@/hooks/use-scratchpad';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
 
 /**
@@ -657,6 +658,8 @@ export interface SendMessageInput {
 interface InternalSendInput extends SendMessageInput {
   /** Client-minted row id, shared between optimistic UI and the POST. */
   eventId: string;
+  /** What `@scratchpad` shares, taken as Send was pressed (docs/scratchpad.md). */
+  scratchpad?: string;
 }
 
 /**
@@ -788,6 +791,7 @@ export function useOpenCodeHere(sessionId: string) {
 
 export function useSendMessage(id: string) {
   const qc = useQueryClient();
+  const copyPad = useScratchpadCopy(id);
   const clientStatus = useClientEventStatus(id);
   const eventsKey = ['session', id, 'events'] as const;
   const runtimeKey = trpc.sessions.runtimeStatusGet.queryKey({ params: { id } });
@@ -801,8 +805,7 @@ export function useSendMessage(id: string) {
         connectedAppContext: await flushConnectedContext(id),
         attachments: input.attachments,
         eventId: input.eventId,
-        // `@scratchpad` shares the pad as it is on screen now (docs/scratchpad.md).
-        scratchpad: scratchpadToShare(input.content, qc.getQueryData<{ executionId?: string | null }>(SESSION_KEY(id))?.executionId),
+        scratchpad: input.scratchpad,
       }),
     onMutate: (input) => {
       // Optimistic insert. The user's message lands in the transcript
@@ -879,6 +882,7 @@ export function useSendMessage(id: string) {
         return prev.map((e) => (e.id === realEvent.id ? realEvent : e));
       });
       clearClientStatus(qc, eventsKey, realEvent.id);
+      forgetSentCopy(realEvent.id);
       qc.invalidateQueries({ queryKey: ['session', id] });
       qc.invalidateQueries({ queryKey: trpc.sessions.runtimeStatusGet.queryKey({ params: { id: id! } }) });
       invalidateWorkspaceViews(qc);
@@ -903,10 +907,16 @@ export function useSendMessage(id: string) {
   // Public surface: callers pass `SendMessageInput | string` as before;
   // we mint the id here and inject it before handing off to the
   // underlying mutation. Callers never see the optimistic-id detail.
+  // What `@scratchpad` shares is taken here, as Send is pressed, before
+  // anything waits: typing in the pad after the press isn't part of it. A
+  // Retry of this message sends the same copy.
   const normalize = (input: SendMessageInput | string): InternalSendInput => {
     const base: SendMessageInput =
       typeof input === 'string' ? { content: input } : input;
-    return { ...base, eventId: uuidv7() };
+    const eventId = uuidv7();
+    const scratchpad = copyPad(base.content);
+    rememberSentCopy(eventId, scratchpad);
+    return { ...base, eventId, ...(scratchpad !== undefined ? { scratchpad } : {}) };
   };
 
   return {
@@ -941,6 +951,8 @@ export function useRetrySend(sessionId: string) {
       return sessionsApi.sendMessage(sessionId, target.content ?? '', {
         attachments: (target.attachments ?? undefined) as Attachment[] | undefined,
         eventId: target.id,
+        // The copy taken when it was first sent, never the pad as it is now.
+        scratchpad: sentCopyFor(target.id),
       });
     },
     onMutate: ({ eventId }) => {
@@ -956,6 +968,7 @@ export function useRetrySend(sessionId: string) {
         return prev.map((e) => (e.id === realEvent.id ? realEvent : e));
       });
       clearClientStatus(qc, eventsKey, realEvent.id);
+      forgetSentCopy(realEvent.id);
       qc.invalidateQueries({ queryKey: ['session', sessionId] });
       qc.invalidateQueries({ queryKey: trpc.sessions.runtimeStatusGet.queryKey({ params: { id: sessionId! } }) });
     },

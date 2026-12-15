@@ -24,8 +24,11 @@ export interface EntityLookup {
   notesById: Map<string, { id: string; title: string | null }>;
   /** Active agents, from the rail's list. An archived one is looked up on its own. */
   agentsById?: Map<string, AgentChipRecord>;
-  /** Scratchpad lives on the session row — passed through so hover/click can preview. */
-  scratchpad: string | null;
+  /**
+   * What this message shared for `@scratchpad`, kept when it was sent: the
+   * text, `null` when it shared none, undefined while it loads.
+   */
+  scratchpad?: string | null;
   /** The bulk fetch came back, so an ID missing from the maps isn't in this chat's records. */
   loaded?: boolean;
 }
@@ -221,9 +224,13 @@ function ScratchpadChip({
   look: ChipLook;
 }) {
   const [hover, setHover] = useState(false);
-  const preview = lookup.scratchpad?.slice(0, 200) ?? '';
+  const shared = lookup.scratchpad;
+  const label = shared === undefined ? 'The scratchpad as it was when this was sent'
+    : shared === null ? 'Not shared with this message'
+    : shared.trim() ? shared.slice(0, 200)
+    : 'The scratchpad was empty when this was sent';
   return (
-    <Tip label={hover && preview ? preview : 'The pad every tab here shares'}>
+    <Tip label={hover ? label : 'The scratchpad as it was when this was sent'}>
       <InlineAction appearance="chip" bubble={look.bubble}
         type="button"
         onClick={() => onOpen?.({ kind: 'scratchpad' })}

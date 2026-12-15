@@ -311,6 +311,7 @@ async function sendQueued(
         ? { sendAt: message.sendAt, ...(message.automatic && message.limitEventId ? { afterLimit: true } : {}) }
         : null,
       limitContinue: !!(message.automatic && message.limitEventId),
+      fromQueue: true,
       isExistingRetry: false,
       onSaved: () => {
         q.removeQueuedMessage(chat.id, message.id);
