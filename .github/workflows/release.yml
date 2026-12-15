@@ -26,7 +26,7 @@ permissions:
 
 env:
   # The address written into every installation, for good. It only redirects, to
-  # https://github.com/dynamismlabs/ri/releases/download/feed/, so the files can move
+  # https://github.com/treyhuffine/ri/releases/download/feed/, so the files can move
   # without moving anyone. Version files and installers stay on each version's release.
   RI_RELEASE_FEED: https://releases.ri.app/
 
