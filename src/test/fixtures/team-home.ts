@@ -142,7 +142,7 @@ export async function serveTeam(input: string | URL | Request, init?: RequestIni
   const handler = mod[request.method as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'];
   if (!handler) return Response.json({ error: 'method' }, { status: 405 });
   const captured = route[0].exec(path)?.[1] ?? '';
-  const params = Promise.resolve<Record<string, string>>(path.startsWith('/api/home/actions/') ? { name: captured } : /^\/api\/(workspaces|sessions|tasks)\//.test(path) ? { id: captured, ...(route[0].exec(path)?.[2] ? { [path.includes('/pending-input/') ? 'requestId' : 'terminalId']: route[0].exec(path)![2] } : {}) } : { fileName: captured });
+  const params = Promise.resolve<Record<string, string>>(path.startsWith('/api/home/actions/') ? { name: captured } : /^\/api\/(workspaces|sessions|tasks|executions)\//.test(path) ? { id: captured, ...(route[0].exec(path)?.[2] ? { [path.includes('/pending-input/') ? 'requestId' : 'terminalId']: route[0].exec(path)![2] } : {}) } : { fileName: captured });
   return handler(new NextRequest(request, { headers }), { params });
 }
 

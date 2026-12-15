@@ -1,25 +1,31 @@
 import { getRequestKey } from '@/lib/auth/request-key';
 import { executionAuthority, executionOperationFailure } from '@/lib/workspaces/access';
 import { reply, type OperationContext } from '@/lib/server/operation';
+import { SCRATCHPAD_MAX_LENGTH } from '@/lib/scratchpad/merge';
 import { z as rpcZ } from 'zod/v4';
 /**
- * A workstream's scratchpad: one blob of Markdown per execution, shared by
- * every chat tab in it (the `scratchPad` column on `executions`, and
- * docs/scratchpad.md, "A workstream's pad").
+ * A workstream's scratchpad: one Markdown page per execution, shared by every
+ * chat tab in it (`execution_scratchpads`, and docs/scratchpad.md, "A
+ * workstream's pad").
  *
- * GET returns the current text. PUT replaces it, last write wins. The agent
- * reads the latest version when a message that mentions it is sent
- * (expandEntityMarkers), so write order doesn't matter for the model's view.
+ * GET returns the stored text and when it last changed, or null before
+ * anything was written. PUT saves like the personal pad: `base` is the text
+ * the editor last had from here, and when the stored text moved on since,
+ * the server merges the two (`saveExecutionScratchpad`), so a second tab,
+ * device or team member never erases a line. The agent reads the text only
+ * when a message mentions it (expandEntityMarkers).
  */
-import { getExecution, setExecutionScratchPad } from '@/lib/db/queries';
+import { getExecution, getExecutionScratchpad, saveExecutionScratchpad } from '@/lib/db/queries';
+
+const shown = (record: { body: string; updatedAt: string }) => ({ body: record.body, updatedAt: record.updatedAt });
 
 export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: OperationContext) {
   try {
     const { id } = rpcInput.params;
     executionAuthority(getRequestKey(request.headers), id, 'read');
-    const execution = getExecution(id);
-    if (!execution) return reply({ error: 'Execution not found' }, { status: 404 });
-    return reply({ scratchPad: execution.scratchPad });
+    if (!getExecution(id)) return reply({ error: 'Execution not found' }, { status: 404 });
+    const record = getExecutionScratchpad(id);
+    return reply(record ? shown(record) : null);
   } catch (err) {
     const denied = executionOperationFailure(err);
     if (denied) return denied;
@@ -31,10 +37,10 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
 export async function PUT(rpcInput: rpcZ.infer<typeof PUTInput>, request: OperationContext) {
   try {
     const { id } = rpcInput.params;
-    const next = rpcInput.body.scratchPad ?? null;
     executionAuthority(getRequestKey(request.headers), id, 'editChat');
     if (!getExecution(id)) return reply({ error: 'Execution not found' }, { status: 404 });
-    return reply({ scratchPad: setExecutionScratchPad(id, next === '' ? null : next) });
+    const { record, merged } = saveExecutionScratchpad(id, rpcInput.body.body, rpcInput.body.base);
+    return reply({ record: shown(record), merged });
   } catch (err) {
     const denied = executionOperationFailure(err);
     if (denied) return denied;
@@ -44,4 +50,4 @@ export async function PUT(rpcInput: rpcZ.infer<typeof PUTInput>, request: Operat
 }
 
 export const GETInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict() }).strict();
-export const PUTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "scratchPad": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional() }).strict().default({}) }).strict();
+export const PUTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "body": rpcZ.string().max(SCRATCHPAD_MAX_LENGTH), "base": rpcZ.string().max(SCRATCHPAD_MAX_LENGTH) }).strict() }).strict();

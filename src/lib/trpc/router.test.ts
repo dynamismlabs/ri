@@ -209,11 +209,17 @@ describe('typed UI API over the authenticated HTTP adapter', () => {
     expect(await client.sessions.get.query({ params })).toMatchObject({ id: session.id, harness: 'claude', workspaceId: ws.id });
     const text = '# Local draft\n\nKeep spacing  ';
     const workstream = { id: session.executionId! };
-    expect(await client.executions.scratchpadPut.mutate({ params: workstream, body: { scratchPad: text } })).toEqual({ scratchPad: text });
-    expect(await client.executions.scratchpadGet.query({ params: workstream })).toEqual({ scratchPad: text });
+    expect(await client.executions.scratchpadGet.query({ params: workstream })).toBeNull();
+    expect(await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: text, base: '' } })).toMatchObject({ merged: false, record: { body: text } });
+    expect(await client.executions.scratchpadGet.query({ params: workstream })).toMatchObject({ body: text, updatedAt: expect.any(String) });
+    // A save made from an older copy is merged with what's there, never replaces it.
+    expect(await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: `${text}\n\nfrom another tab`, base: '' } }))
+      .toMatchObject({ merged: true, record: { body: expect.stringContaining('from another tab') } });
+    expect((await client.executions.scratchpadGet.query({ params: workstream }))?.body).toContain('# Local draft');
+    await expect(client.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'x'.repeat(200_001), base: '' } })).rejects.toMatchObject({ data: { code: 'BAD_REQUEST' } });
     // Every chat tab in the workstream reads the same pad.
     const sibling = q.createChatSession({ harness: 'claude', type: 'execution', status: 'active', workspaceId: ws.id, executionId: session.executionId });
-    expect(q.getSessionScratchPad(sibling.id)).toBe(text);
+    expect(q.getSessionScratchPad(sibling.id)).toBe(q.getExecutionScratchpad(session.executionId!)?.body);
     q.insertChatEvent({ sessionId: session.id, role: 'user', source: 'user', content: 'Typed transcript', raw: { large: 'x'.repeat(5000) }, createdAt: new Date().toISOString() });
     const events = await client.sessions.eventsGet.query({ params, query: { limit: '1' } });
     expect(events).toHaveLength(1);
@@ -246,7 +252,7 @@ describe('typed UI API over the authenticated HTTP adapter', () => {
     const before = q.listWorkspaces().length;
     await expect(client.workspaces.create.mutate({ body: { name: 'Unsafe', cwd: home.root, browserEnabled: 'yes' } as never })).rejects.toMatchObject({ data: { httpStatus: 400 } });
     expect(q.listWorkspaces()).toHaveLength(before);
-    await expect(client.executions.scratchpadPut.mutate({ params: { id: 'missing' }, body: { scratchPad: 'retained' } })).rejects.toMatchObject({ data: { httpStatus: 404, body: { error: 'Execution not found' } } });
+    await expect(client.executions.scratchpadPut.mutate({ params: { id: 'missing' }, body: { body: 'retained', base: '' } })).rejects.toMatchObject({ data: { httpStatus: 404, body: { error: 'Execution not found' } } });
     await expect(client.service.awakeGet.query({})).rejects.toMatchObject({ data: { httpStatus: 403 } });
   });
 

@@ -12,7 +12,7 @@ vi.mock('@/lib/db/queries', () => ({
   getNoteProjection: () => null,
 }));
 
-const { expandEntityMarkers } = await import('./expand-markers');
+const { expandEntityMarkers, expandScratchpadMarkers } = await import('./expand-markers');
 
 /**
  * What a chat receives for an `@agent` mention: enough to know who was
@@ -77,5 +77,12 @@ describe('expandEntityMarkers for the scratchpad', () => {
     expect(expandEntityMarkers('See [[scratchpad]]', 'chat-pad')).toBe('See <scratchpad>\nAsk about the fence quote\n</scratchpad>');
     expect(expandEntityMarkers('[[scratchpad]]', 'chat-1')).toBe('<scratchpad status="empty" />');
     expect(expandEntityMarkers('[[scratchpad]]', 'gone')).toBe('[[scratchpad]]');
+  });
+});
+
+describe('expandScratchpadMarkers, for a team chat', () => {
+  it('inlines only the pad, leaving task and note links for the team to resolve its own way', () => {
+    expect(expandScratchpadMarkers('Use [[scratchpad]] for [[task:t1]]', 'chat-pad')).toBe('Use <scratchpad>\nAsk about the fence quote\n</scratchpad> for [[task:t1]]');
+    expect(expandScratchpadMarkers('No mention here', 'chat-pad')).toBe('No mention here');
   });
 });

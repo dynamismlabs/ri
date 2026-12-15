@@ -177,7 +177,7 @@ export class GalleryRuntime {
     }
     if (path === 'areas.list') return [];
     if (path === 'sessions.entitiesGet') return { tasks: [], notes: [] };
-    if (path === 'executions.scratchpadGet') return { scratchPad: null };
+    if (path === 'executions.scratchpadGet') return null;
     if (path === 'chatSources.resolve') {
       const sources = mentionExample(this.state).sources;
       return (input.refs as string[]).map(ref => sources.find(source => source.sourceRef === ref) ?? { sourceRef: ref, label: 'Unavailable app', chipLabel: 'Unavailable app', service: 'App', groupId: ref, keywords: [], status: 'unavailable', chat: false, view: 'none' });

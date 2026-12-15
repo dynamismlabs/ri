@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { trpc } from '@/lib/trpc/client';
 import { documentSaves } from '@/lib/client/document-saves';
-import { ScratchpadSaver, type ScratchpadSaveResult } from '@/lib/client/scratchpad-saver';
+import { ScratchpadSaver, SCRATCHPAD_DRAFT_KEY, type ScratchpadSaveResult, type StoredScratchpad } from '@/lib/client/scratchpad-saver';
+import { registerWorkstreamPad } from '@/lib/client/workstream-pad-savers';
 
 /** Another device's writes show up within this long while the pad is open, and at once on coming back to the window. */
 const REFRESH_MS = 30_000;
@@ -23,10 +24,50 @@ export function useScratchpad() {
   });
   // mutateAsync belongs to the mutation's observer, the same function on every render.
   const { mutateAsync } = useMutation(trpc.scratchpad.save.mutationOptions({ meta: { carriesInput: true } }));
-  const [saver] = useState(() => new ScratchpadSaver(
-    (input) => mutateAsync(input) as Promise<ScratchpadSaveResult>,
-    () => window.localStorage,
-  ));
+  return usePadSaver(query, (input) => mutateAsync(input) as Promise<ScratchpadSaveResult>, SCRATCHPAD_DRAFT_KEY);
+}
+
+/**
+ * A workstream's pad, shared by every chat tab in it (docs/scratchpad.md, "A
+ * workstream's pad"), with the same saver as the personal pad: typing kept in
+ * the browser until it's saved, retries, and a merge when another tab, device
+ * or team member wrote in between. Unsent typing is kept per workstream.
+ */
+export function useWorkstreamScratchpad(executionId: string) {
+  const qc = useQueryClient();
+  const options = trpc.executions.scratchpadGet.queryOptions({ params: { id: executionId } });
+  const query = useQuery({ ...options, staleTime: 0, refetchOnWindowFocus: true, refetchInterval: REFRESH_MS });
+  const { mutateAsync } = useMutation(trpc.executions.scratchpadPut.mutationOptions({
+    meta: { carriesInput: true },
+    // What's stored now, for the readers of the same query (the panel's dot,
+    // a transcript chip's preview). Not a refetch: the saver already has it.
+    onSuccess: (result) => { qc.setQueryData(options.queryKey, result.record); },
+  }));
+  const pad = usePadSaver(
+    query,
+    ({ body, base }) => mutateAsync({ params: { id: executionId }, body: { body, base } }),
+    `${SCRATCHPAD_DRAFT_KEY}:execution:${executionId}`,
+  );
+  const { saver } = pad;
+  useEffect(() => registerWorkstreamPad(executionId, saver), [executionId, saver]);
+  return pad;
+}
+
+/** What a workstream's pad holds, for places that only read it. Null before anything was written. */
+export function useWorkstreamScratchpadText(executionId: string | null): string | null {
+  const { data } = useQuery({
+    ...trpc.executions.scratchpadGet.queryOptions(executionId ? { params: { id: executionId } } : skipToken),
+    staleTime: REFRESH_MS,
+  });
+  return data?.body ?? null;
+}
+
+function usePadSaver(
+  query: { data: StoredScratchpad | null | undefined; error: unknown; refetch: () => Promise<unknown> },
+  write: (input: { body: string; base: string }) => Promise<ScratchpadSaveResult>,
+  draftKey: string,
+) {
+  const [saver] = useState(() => new ScratchpadSaver(write, () => window.localStorage, draftKey));
   const snapshot = useSyncExternalStore(saver.subscribe, saver.snapshot, saver.snapshot);
 
   useEffect(() => {

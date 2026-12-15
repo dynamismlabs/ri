@@ -183,7 +183,7 @@ window focus.
 
 **Decided 2026-12-14.** Besides the personal pad, every chat (an execution,
 with its worktree and its tabs) has one scratchpad, in the tools panel's More
-menu, and every tab in it shows the same one (`executions.scratch_pad`).
+menu, and every tab in it shows the same one (`execution_scratchpads`).
 
 Before, the pad was stored on each tab (`chat_sessions.scratch_pad`). Nobody
 chose that. It was built on 2026-05-21 as "Scratchpad for execution", six days
@@ -216,29 +216,59 @@ between 2026-10-29 and 2026-12-14), and the personal pad holds a different
 kind of thing (errands, priorities across projects). A workstream's
 notes there would pile up and wouldn't come back with the work.
 
-**How it works.** The pane (`scratchpad-pane.tsx`) and its cache
-(`scratchpadKey`) are keyed by execution, so switching tabs keeps the same
-editor with its caret, undo and unsent typing. It reads and saves through
-`executions.scratchpadGet` / `scratchpadPut`, last write wins. `@scratchpad`
-in a message inlines the workstream's pad when it goes to the agent
-(`getSessionScratchPad`), and the picker offers it only in a chat that has a
-workstream (`mentionScratchpad`). A chat without one shows a line pointing to
-the personal pad instead. Rail lists leave the text out (`toRailSessionDTO`),
-and agents see it only through a mention. In a team's Home it's shared with
-everyone in the team, as before.
+Sharing the pad across tabs and sharing it with agents are separate
+decisions. The first is the point of this change. The second stays where it
+was: an agent reads the pad only when a message mentions it.
 
-**Moving the old pads.** Migration 0051 only adds the column, so the update
+**Its own table.** The pad lives in `execution_scratchpads` (one row per
+execution, once something was written), not on `executions`, for the reason
+the personal pad has its own table: everything that reads workstreams or
+chats (the rail, history, and agent actions such as `list_task_executions`,
+`list_workspace_sessions` and `list_executions`) returns whole rows, so a
+column there would hand the person's working memory to any agent that lists
+its work. A test asks each of those actions for a workstream with a pad and
+checks the text never comes back.
+
+**Saving.** The pane (`scratchpad-pane.tsx`) is keyed by execution, so
+switching tabs keeps the same editor with its caret, undo and unsent typing,
+and To chat still goes to the tab on screen. It uses the personal pad's saver
+(`ScratchpadSaver`, through `useWorkstreamScratchpad`): the editor appears
+only once the stored text has arrived, typing is kept in the browser
+(`ri:scratchpad-draft:v1:execution:<id>`) until a save lands, a failed save
+says so in the pane and retries, and each save names the text it started
+from, so the server merges (`saveExecutionScratchpad`, `mergeScratchpad`)
+when another tab, device or team member wrote in between. The open pad
+refetches every 30 seconds and on coming back to the window. Before this, a
+failed save looked saved, closing the page lost it, typing before the load
+saved over the stored text, and two team members overwrote each other.
+
+**`@scratchpad`.** A message that mentions the pad inlines the workstream's
+text when it goes to the agent (`getSessionScratchPad`), the way `@task` and
+`@note` send the task or note as it is then. Sending first saves the pad's
+unsent typing (`flushWorkstreamPad`), so the agent reads what the person
+sees. A queued or scheduled message reads the pad when it's delivered. A
+team chat's agent gets the team's shared pad too (`expandScratchpadMarkers`
+in `runNativeTeamTurn`; a team resolves task and note links its own way).
+The picker offers `@scratchpad` only in a chat that has a workstream
+(`mentionScratchpad`), and a chat without one shows a line pointing to the
+personal pad instead. In a team's Home the pad is shared with everyone in
+the team, as before.
+
+**Moving the old pads.** Migration 0051 only creates the table, so the update
 skips the link check that touching existing rows costs: rehearsed on a copy
-of a 31 GB Home, adding the column, copying and dropping the old
-column in one migration kept Ri offline for 4 minutes, almost all of it that
-check. Instead, every server start runs `moveChatPadsToWorkstreams`
+of a 31 GB Home, copying the pads and dropping the old column in one
+migration kept Ri offline for 4 minutes, almost all of it that check.
+Instead, every server start runs `moveChatPadsToWorkstreams`
 (`src/lib/scratchpad/workstream-pads.ts`), which moves whatever is left on a
 chat into its workstream's pad and clears the chat's. Several tabs' pads join
-in tab order, each under its tab's name in bold. On the same copy the
-migration took 0.01 seconds and the move 4 seconds once (35 pads into 30
-workstreams, none lost), then nothing on later starts, since `chat_sessions`
-is a couple of megabytes. The retired column, and this step, go at the next
-baseline squash.
+in the tab strip's order (`byTabOrder`: dragged tabs by their key, then the
+rest by start), each under its tab's name in bold. A pad leaves its chat only
+when its workstream is there to take it, so a chat with no workstream, or one
+pointing at a workstream that's gone, keeps its pad, unread rather than lost.
+On the same copy the migration took 0.01 seconds and the move 4 seconds once
+(35 pads into 30 workstreams, none lost), then nothing on later starts, since
+`chat_sessions` is a couple of megabytes. The retired column, and this step,
+go at the next baseline squash.
 
 ## What the trial should tell us
 

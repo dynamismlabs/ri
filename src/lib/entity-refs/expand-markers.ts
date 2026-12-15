@@ -92,6 +92,16 @@ function renderScratchpadMarker(sessionId: string): string | null {
 }
 
 /**
+ * Resolve only `[[scratchpad]]`, for a team chat's turn: a team resolves task
+ * and note links its own way (`src/lib/spaces/team-links.ts`), but the pad is
+ * the team chat's shared one, so the agent sees what the member pointed at.
+ */
+export function expandScratchpadMarkers(content: string, sessionId: string): string {
+  if (!content.includes('[[scratchpad]]')) return content;
+  return content.replaceAll('[[scratchpad]]', () => renderScratchpadMarker(sessionId) ?? '[[scratchpad]]');
+}
+
+/**
  * Resolve every task/note/agent/scratchpad marker in `content` into its
  * inlined body form. `sessionId` is required because `[[scratchpad]]`
  * resolves against the pad of the session's workstream. File markers are handled

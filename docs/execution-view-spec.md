@@ -216,8 +216,9 @@ open large.
   loaded pages (`listSessionReferences`, a keyset cursor so an edit while
   scrolling can't skip a row). Within a section, a title that is or starts
   with the search comes first.
-- **Scratchpad**: the workstream's, stored on the execution and shared by
-  every chat tab like the rest of the panel, so switching tabs keeps it
+- **Scratchpad**: the workstream's, stored per execution
+  (`execution_scratchpads`) and shared by every chat tab like the rest of the
+  panel, so switching tabs keeps it
   (docs/scratchpad.md, "A workstream's pad"). Both were slide-overs before
   the panel.
 

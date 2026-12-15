@@ -13,7 +13,9 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { Plus, Loader2, ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { hot } from '@/lib/_debug/hot-path';
-import { useScratchpad, useSetScratchpad } from '@/hooks/use-execution';
+import { useWorkstreamScratchpad } from '@/hooks/use-scratchpad';
+import type { ScratchpadSaver } from '@/lib/client/scratchpad-saver';
+import { replaceChanged } from '@/components/scratchpad/pad-target';
 import { Tip } from '@/components/ui/tip';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 
@@ -41,8 +43,11 @@ const SAVE_DEBOUNCE_MS = 500;
  * The Scratchpad view in the execution workbench panel. A private draft
  * space for the workstream, shared by every chat tab in it like the rest of
  * the panel (docs/scratchpad.md, "A workstream's pad"), so switching tabs
- * keeps the same editor, caret and undo. Single Tiptap editor, auto-saves on
- * debounce. The body is Markdown text in the DB,
+ * keeps the same editor, caret and undo. Single Tiptap editor, saved by the
+ * same `ScratchpadSaver` as the personal pad (`useWorkstreamScratchpad`):
+ * typing is kept in this browser until it's saved, a failed save says so and
+ * retries, and another tab, device or team member's lines are merged in. The
+ * body is Markdown text in the DB,
  * round-tripped through the @tiptap/markdown extension (getMarkdown on
  * save, markdown.parse on load) so multi-line notes survive a remount —
  * reloading the stored string as HTML collapsed every newline into one
@@ -96,19 +101,68 @@ function ScratchpadEditor({
   onInsertChip: (attrs: { kind: 'task' | 'note'; id: string; title: string }) => void;
   autoFocus: boolean;
 }) {
-  const { data } = useScratchpad(executionId);
-  const setMutation = useSetScratchpad(executionId);
-  const setMutationRef = useRef(setMutation);
-  useEffect(() => {
-    setMutationRef.current = setMutation;
-  });
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The text waiting on the debounce, so an unmount (another workstream,
-  // closing the panel) can still save it instead of dropping the last keystrokes.
-  const pendingTextRef = useRef<string | null>(null);
-  const lastSavedRef = useRef<string | null>(data?.scratchPad ?? null);
+  const { saver, snapshot, loadError, retry } = useWorkstreamScratchpad(executionId);
+  // The editor waits for the stored text, so typing never starts on an empty
+  // page and saves over what's there.
+  if (!snapshot.ready) {
+    return (
+      <div className="flex flex-1 items-center justify-center gap-2 px-4 text-[12px] text-muted-foreground">
+        {loadError ? (
+          <>
+            <span>Couldn&apos;t load the scratchpad.</span>
+            <Button type="button" variant="secondary" size="sm" onClick={retry}>Try again</Button>
+          </>
+        ) : (
+          <><Loader2 size={12} className="animate-spin" /> Loading…</>
+        )}
+      </div>
+    );
+  }
+  return (
+    <ScratchpadBody
+      saver={saver}
+      draft={snapshot.draft}
+      revision={snapshot.revision}
+      saving={snapshot.saving}
+      error={snapshot.error}
+      sessionId={sessionId}
+      workspaceId={workspaceId}
+      onInsertText={onInsertText}
+      onInsertChip={onInsertChip}
+      autoFocus={autoFocus}
+    />
+  );
+}
+
+/** The editor, from the moment the stored text has arrived. The saver owns what it shows (`ScratchpadSaver`). */
+function ScratchpadBody({
+  saver,
+  draft,
+  revision,
+  saving,
+  error,
+  sessionId,
+  workspaceId,
+  onInsertText,
+  onInsertChip,
+  autoFocus,
+}: {
+  saver: ScratchpadSaver;
+  draft: string;
+  revision: number;
+  saving: boolean;
+  error: string | null;
+  sessionId: string;
+  workspaceId: string | null;
+  onInsertText: (text: string) => void;
+  onInsertChip: (attrs: { kind: 'task' | 'note'; id: string; title: string }) => void;
+  autoFocus: boolean;
+}) {
+  // The editor starts from the text as it arrived. Everything after comes
+  // through the saver's revisions below, never through the editor's content.
+  const [initial] = useState(draft);
+  const applied = useRef(revision);
   const [selectionText, setSelectionText] = useState('');
-  const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -125,11 +179,10 @@ function ScratchpadEditor({
         placeholder: 'Jot notes for this work. Every tab here shares them, and nothing is sent until you choose to.',
       }),
     ],
-    content: data?.scratchPad ?? '',
+    content: initial,
     // Parse the stored string as Markdown, not HTML — otherwise Tiptap
-    // treats a bare string as HTML and collapses its newlines. Only
-    // meaningful when there's initial content at creation time.
-    ...(data?.scratchPad ? { contentType: 'markdown' as const } : {}),
+    // treats a bare string as HTML and collapses its newlines.
+    ...(initial ? { contentType: 'markdown' as const } : {}),
     editorProps: {
       attributes: {
         class: cn(
@@ -143,22 +196,7 @@ function ScratchpadEditor({
     },
     onUpdate({ editor }) {
       hot('editor onUpdate Scratchpad');
-      const text = editor.getMarkdown();
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      setStatus('saving');
-      pendingTextRef.current = text;
-      saveTimerRef.current = setTimeout(() => {
-        pendingTextRef.current = null;
-        if (text === lastSavedRef.current) {
-          setStatus('idle');
-          return;
-        }
-        lastSavedRef.current = text;
-        setMutation.mutate(text.length === 0 ? null : text, {
-          onSuccess: () => setStatus('saved'),
-          onError: () => setStatus('idle'),
-        });
-      }, SAVE_DEBOUNCE_MS);
+      saver.edit(editor.getMarkdown());
     },
     onSelectionUpdate({ editor }) {
       const { from, to } = editor.state.selection;
@@ -167,20 +205,20 @@ function ScratchpadEditor({
     },
   });
 
-  // Sync server content on first load. The stored value is Markdown, so
-  // parse it as Markdown (not HTML) before setting it — reloading a bare
-  // string collapses its newlines into a single block. Compare against
-  // the editor's own Markdown so the "already in sync" guard stays honest.
+  // Text from outside this editor (another tab, device or team member, or a
+  // merge) changes only the part that differs, so the caret stays where it
+  // is. It isn't an edit here, so it neither saves again nor joins undo.
   useEffect(() => {
-    if (!editor || data == null) return;
-    const stored = data.scratchPad ?? '';
-    const currentMd = editor.getMarkdown();
-    if (currentMd === stored) return;
-    if (lastSavedRef.current !== null) return; // already user-edited
-    const json = editor.markdown?.parse(stored);
-    if (json) editor.commands.setContent(json, { emitUpdate: false });
-    lastSavedRef.current = stored;
-  }, [editor, data]);
+    if (!editor || revision === applied.current) return;
+    applied.current = revision;
+    queueMicrotask(() => {
+      if (editor.isDestroyed || editor.getMarkdown() === draft) return;
+      const json = editor.markdown?.parse(draft);
+      if (!json) return;
+      const tr = replaceChanged(editor.state, editor.schema.nodeFromJSON(json));
+      if (tr) editor.view.dispatch(tr.setMeta('preventUpdate', true).setMeta('addToHistory', false));
+    });
+  }, [editor, revision, draft]);
 
   // Autofocus once Tiptap is mounted, when the user just opened the
   // scratchpad. A restored panel leaves focus where it was.
@@ -197,20 +235,6 @@ function ScratchpadEditor({
   const handleSurfaceClick = () => {
     if (editor && !editor.isFocused) editor.commands.focus('end');
   };
-
-  // Flush on unmount in case the debounce hadn't fired. Opening another
-  // workstream or closing the panel unmounts the editor, so without this the
-  // last half second of typing would be lost.
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      const pending = pendingTextRef.current;
-      if (pending !== null && pending !== lastSavedRef.current) {
-        lastSavedRef.current = pending;
-        setMutationRef.current.mutate(pending.length === 0 ? null : pending);
-      }
-    };
-  }, []);
 
   const hasSelection = selectionText.trim().length > 0;
 
@@ -245,20 +269,22 @@ function ScratchpadEditor({
       >
         <EditorContent editor={editor} />
       </div>
-      <div className="flex-shrink-0 flex items-center justify-between px-3 py-1 border-t border-border text-[10px] text-muted-foreground/60">
-        <span>
-          {status === 'saving' ? (
+      <div className="flex-shrink-0 flex items-center justify-between gap-2 px-3 py-1 border-t border-border text-[10px] text-muted-foreground/60">
+        {/* A failed save stays said until one succeeds. The text is kept in
+            this browser meanwhile and the saver keeps trying. */}
+        <span role="status" className={cn('min-w-0 truncate', error && 'text-destructive')}>
+          {error ? (
+            error
+          ) : saving ? (
             <span className="inline-flex items-center gap-1">
               <Loader2 size={9} className="animate-spin" />
               Saving…
             </span>
-          ) : status === 'saved' ? (
-            'Saved'
           ) : (
             'Auto-saves while you type'
           )}
         </span>
-        <span>@scratchpad to reference in chat</span>
+        <span className="shrink-0">@scratchpad to reference in chat</span>
       </div>
     </div>
   );

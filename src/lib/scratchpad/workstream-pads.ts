@@ -5,7 +5,7 @@ import type Database from 'better-sqlite3';
  * pad").
  *
  * A chat's scratchpad used to live on each chat tab (`chat_sessions.scratch_pad`).
- * It belongs to the workstream now (`executions.scratch_pad`), so every tab
+ * It belongs to the workstream now (`execution_scratchpads`), so every tab
  * shows the same one. At boot, `moveChatPadsToWorkstreams` moves whatever an
  * older version left on a chat into its workstream's pad and clears it there,
  * so nothing anyone wrote is lost and the old column empties itself.
@@ -44,42 +44,51 @@ export function mergeChatPads(existing: string | null, pads: readonly ChatPad[])
 
 interface ChatPadRow extends ChatPad {
   id: string;
-  executionId: string | null;
+  executionId: string;
 }
 
 /**
  * Move every pad left on a chat into its workstream's pad, then clear the
- * chat's. Cheap when there's nothing to move (one scan of `chat_sessions`,
- * a few thousand small rows), which is every boot after the first. A pad on a
- * chat with no workstream (none exist: only execution chats ever showed one)
- * stays where it is, unread.
+ * chat's. Tabs go in the order the tab strip shows them (`byTabOrder`): the
+ * ones dragged into place by their key, then the rest by when they started.
+ * Cheap when there's nothing to move (one scan of `chat_sessions`, a few
+ * thousand small rows), which is every boot after the first.
+ *
+ * A pad only leaves its chat when its workstream is there to take it. A chat
+ * with no workstream, or one pointing at a workstream that's gone, keeps its
+ * pad where it is, unread rather than lost.
  */
 export function moveChatPadsToWorkstreams(sqlite: Database.Database): void {
   const rows = sqlite
     .prepare(
-      `SELECT id, execution_id AS executionId, label, scratch_pad AS pad
-       FROM chat_sessions
-       WHERE scratch_pad IS NOT NULL AND execution_id IS NOT NULL
-       ORDER BY created_at, id`,
+      `SELECT c.id, c.execution_id AS executionId, c.label, c.scratch_pad AS pad
+       FROM chat_sessions c
+       JOIN executions e ON e.id = c.execution_id
+       WHERE c.scratch_pad IS NOT NULL
+       ORDER BY c.execution_id, c.tab_sort_key IS NULL, c.tab_sort_key, c.started_at, c.id`,
     )
     .all() as ChatPadRow[];
   if (rows.length === 0) return;
 
   const byWorkstream = new Map<string, ChatPadRow[]>();
   for (const row of rows) {
-    const list = byWorkstream.get(row.executionId!) ?? [];
+    const list = byWorkstream.get(row.executionId) ?? [];
     list.push(row);
-    byWorkstream.set(row.executionId!, list);
+    byWorkstream.set(row.executionId, list);
   }
 
-  const read = sqlite.prepare(`SELECT scratch_pad AS pad FROM executions WHERE id = ?`);
-  const write = sqlite.prepare(`UPDATE executions SET scratch_pad = ? WHERE id = ?`);
+  const read = sqlite.prepare(`SELECT body FROM execution_scratchpads WHERE execution_id = ?`);
+  const write = sqlite.prepare(
+    `INSERT INTO execution_scratchpads (execution_id, body, created_at, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (execution_id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`,
+  );
   const clear = sqlite.prepare(`UPDATE chat_sessions SET scratch_pad = NULL WHERE id = ?`);
+  const now = new Date().toISOString();
   sqlite.transaction(() => {
     for (const [executionId, pads] of byWorkstream) {
-      const existing = (read.get(executionId) as { pad: string | null } | undefined)?.pad ?? null;
+      const existing = (read.get(executionId) as { body: string } | undefined)?.body ?? null;
       const merged = mergeChatPads(existing, pads);
-      if (merged !== existing) write.run(merged, executionId);
+      if (merged !== null && merged !== existing) write.run(executionId, merged, now, now);
     }
     for (const row of rows) clear.run(row.id);
   })();

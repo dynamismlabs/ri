@@ -30,6 +30,7 @@ import { toast } from 'sonner';
 import { uuidv7 } from 'uuidv7';
 
 import { sessionKey as SESSION_KEY } from '@/lib/query/session-keys';
+import { flushWorkstreamPad } from '@/lib/client/workstream-pad-savers';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
 
 /**
@@ -795,12 +796,18 @@ export function useSendMessage(id: string) {
     // The composer clears on send and restores only on failure, so until the
     // home acknowledges it this request holds the only copy of the message.
     meta: { carriesInput: true },
-    mutationFn: async (input) =>
-      sessionsApi.sendMessage(id, input.content, {
+    mutationFn: async (input) => {
+      // A message that mentions the pad reads it as it is when it goes out,
+      // so the pad's last keystrokes are saved first (docs/scratchpad.md).
+      if (input.content.includes('[[scratchpad]]')) {
+        await flushWorkstreamPad(qc.getQueryData<{ executionId?: string | null }>(SESSION_KEY(id))?.executionId);
+      }
+      return sessionsApi.sendMessage(id, input.content, {
         connectedAppContext: await flushConnectedContext(id),
         attachments: input.attachments,
         eventId: input.eventId,
-      }),
+      });
+    },
     onMutate: (input) => {
       // Optimistic insert. The user's message lands in the transcript
       // the instant they hit send, before the round-trip completes.
@@ -1374,47 +1381,6 @@ export function useUnpinSessionRef(id: string) {
       sessionsApi.unpinRef(id, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['session', id, 'references'] });
-    },
-  });
-}
-
-/**
- * A workstream's scratchpad, the one every chat tab in it shares
- * (docs/scratchpad.md, "A workstream's pad"). Keyed by execution, so switching
- * tabs reads the same cache entry instead of loading another pad.
- */
-export const scratchpadKey = (executionId: string | null) => ['execution', executionId, 'scratchpad'] as const;
-
-export function useScratchpad(executionId: string | null) {
-  return useQuery({
-    queryKey: scratchpadKey(executionId),
-    queryFn: () => sessionsApi.scratchpad(executionId!),
-    enabled: !!executionId,
-    // Don't refetch on focus — the user is actively editing locally;
-    // a remote refetch would clobber unsaved changes.
-    refetchOnWindowFocus: false,
-    staleTime: Infinity,
-  });
-}
-
-export function useSetScratchpad(executionId: string) {
-  const qc = useQueryClient();
-  const key = scratchpadKey(executionId);
-  return useMutation({
-    meta: { carriesInput: true },
-    mutationFn: (scratchPad: string | null) => sessionsApi.setScratchpad(executionId, scratchPad),
-    // Optimistic so the editor doesn't flash. The cache holds the same
-    // shape the GET returns.
-    onMutate: async (scratchPad) => {
-      await qc.cancelQueries({ queryKey: key });
-      const prior = qc.getQueryData<{ scratchPad: string | null }>(key);
-      qc.setQueryData(key, { scratchPad });
-      return { prior };
-    },
-    onError: (_err, _input, ctx) => {
-      if (ctx?.prior) {
-        qc.setQueryData(key, ctx.prior);
-      }
     },
   });
 }

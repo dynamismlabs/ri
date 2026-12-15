@@ -34,7 +34,8 @@ import { EntityEditChip, parseEntityEditTool } from '@/components/chat-ui/edits/
 import type { Attachment } from '@/db/types';
 import { useClaudeAuthStatus, useClaudeLogin } from '@/hooks/use-claude-login';
 import type { ClientEventStatus } from '@/hooks/use-execution';
-import { useCancelDelivery, useDeliveries, useRetrySend, useScratchpad, useSendMessage, useSession, useSessionEntities, useSessionEvents } from '@/hooks/use-execution';
+import { useCancelDelivery, useDeliveries, useRetrySend, useSendMessage, useSession, useSessionEntities, useSessionEvents } from '@/hooks/use-execution';
+import { useWorkstreamScratchpadText } from '@/hooks/use-scratchpad';
 import { useHarnessConnection, useRecheckHarnessConnection } from '@/hooks/use-harness-connection';
 import { useWorkspaces } from '@/hooks/use-workspaces';
 import { displaySkillReferences } from '@/lib/agent-skills/parse-invocation';
@@ -1461,7 +1462,7 @@ function RenderMessageSegments({
   const entitiesQuery = useSessionEntities(sessionId ?? null);
   // The pad is the workstream's, shared by its tabs. The session record is
   // already cached wherever a transcript shows.
-  const scratchpadQuery = useScratchpad(useSession(sessionId ?? null).data?.executionId ?? null);
+  const scratchpad = useWorkstreamScratchpadText(useSession(sessionId ?? null).data?.executionId ?? null);
   // Agent chips draw from the rail's own list, already in the cache.
   const agentsQuery = useWorkspaces({ status: 'active' });
   const attachmentMap = new Map(attachments.map((a) => [a.fileName, a]));
@@ -1471,7 +1472,7 @@ function RenderMessageSegments({
     tasksById: new Map((entitiesQuery.data?.tasks ?? []).map((t) => [t.id, t])),
     notesById: new Map((entitiesQuery.data?.notes ?? []).map((n) => [n.id, n])),
     agentsById: new Map((agentsQuery.data ?? []).map((w) => [w.id, w])),
-    scratchpad: scratchpadQuery.data?.scratchPad ?? null,
+    scratchpad,
     loaded: entitiesQuery.isSuccess,
   };
 
