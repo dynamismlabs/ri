@@ -120,7 +120,8 @@ function HideBadgeControl({ badge, hide }: { badge: DeadlineBadge; hide: Deadlin
           variant="secondary"
           size="xs"
           data-slot="deadline-hide"
-          aria-label={until ? `Deck badge hidden, ${untilLabel(until).toLowerCase()}. Change or show it` : 'Hide the Deck badge'}
+          // Starts with the words on screen, so voice control can say them.
+          aria-label={until ? `${untilLabel(until, new Date(), { short: true })}: the Deck badge is hidden. Change or show it` : undefined}
           className="shrink-0"
         >
           <EyeOff />

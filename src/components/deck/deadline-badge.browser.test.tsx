@@ -143,7 +143,7 @@ it('turns amber when only due-today tasks count, and goes away with nothing due'
 it('hides the badge on this device until a time, and brings it back when another task comes due', async () => {
   const page = await open('hud');
   try {
-    await page.getByRole('button', { name: 'Hide the Deck badge' }).click();
+    await page.getByRole('button', { name: 'Hide badge', exact: true }).click();
     const panel = page.getByRole('dialog', { name: 'Hide the Deck badge' });
     await panel.waitFor();
     const box = (await panel.boundingBox())!;
@@ -152,7 +152,7 @@ it('hides the badge on this device until a time, and brings it back when another
     await panel.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Deck', exact: true }).waitFor();
     expect(await page.locator('[data-slot="deadline-count"]').count()).toBe(0);
-    const hidden = page.getByRole('button', { name: /^Deck badge hidden, until / });
+    const hidden = page.getByRole('button', { name: /^Until .*: the Deck badge is hidden\. Change or show it$/ });
     await hidden.waitFor();
     expect(await hidden.innerText()).toMatch(/^Until /);
     const stored = JSON.parse((await page.evaluate(`localStorage.getItem('ri.deck.deadlineBadgeHide')`)) as string);
@@ -168,10 +168,10 @@ it('hides the badge on this device until a time, and brings it back when another
     // A task that wasn't counted when it was hidden brings the badge back at once.
     await page.evaluate(`window.addDeadline('New today',0)`);
     await page.getByRole('button', { name: 'Deck, 2 overdue, 2 due today' }).waitFor();
-    await page.getByRole('button', { name: 'Hide the Deck badge' }).waitFor();
+    await page.getByRole('button', { name: 'Hide badge', exact: true }).waitFor();
 
     // A typed time works too, and Show now undoes it.
-    await page.getByRole('button', { name: 'Hide the Deck badge' }).click();
+    await page.getByRole('button', { name: 'Hide badge', exact: true }).click();
     const field = page.getByRole('textbox', { name: 'Hide the badge until' });
     await field.fill('soonish');
     await page.getByText('Not a time ahead').waitFor();
@@ -179,7 +179,7 @@ it('hides the badge on this device until a time, and brings it back when another
     await page.getByText(/^Until .* · Enter to hide$/).waitFor();
     await field.press('Enter');
     await page.getByRole('button', { name: 'Deck', exact: true }).waitFor();
-    await page.getByRole('button', { name: /^Deck badge hidden/ }).click();
+    await page.getByRole('button', { name: /: the Deck badge is hidden/ }).click();
     await page.getByRole('button', { name: 'Show now' }).click();
     await page.getByRole('button', { name: 'Deck, 2 overdue, 2 due today' }).waitFor();
     expect(await page.evaluate(`localStorage.getItem('ri.deck.deadlineBadgeHide')`)).toBeNull();
