@@ -4,7 +4,7 @@ How releases get from this repository to computers (docs/always-on-spec.md secti
 
 ## The feed's address
 
-Every installation pins `https://releases.ri.app/` and the release root public key in its `release-policy.json` on first install, for good (`src/lib/service/store.ts`, and "Signing keys" below). That host holds nothing. It answers every path with a temporary redirect to `https://github.com/dynamismlabs/ri/releases/download/feed/<path>`, and Ri's updater and the install script follow redirects (`secureFetch` in `src/lib/service/release-trust.ts`, `curl -L`). So the files can move to another host later without moving anyone, by changing where the redirect points. The address is `RI_RELEASE_FEED` in `.github/workflows/release.yml`.
+Every installation pins `https://releases.ri.app/` and the release root public key in its `release-policy.json` on first install, for good (`src/lib/service/store.ts`, and "Signing keys" below). That host holds nothing. It answers every path with a temporary redirect to `https://github.com/treyhuffine/ri/releases/download/feed/<path>`, and Ri's updater and the install script follow redirects (`secureFetch` in `src/lib/service/release-trust.ts`, `curl -L`). So the files can move to another host later without moving anyone, by changing where the redirect points. The address is `RI_RELEASE_FEED` in `.github/workflows/release.yml`.
 
 People install with `curl -fsSL https://ri.app/install | sh`. The website redirects that to the feed's `install.sh`.
 
@@ -51,7 +51,7 @@ The website (ri.app, its own repository) reads one file per channel, so it never
   "version": "0.2.0",
   "commit": "abc1234",
   "publishedAt": "2026-11-19T12:00:00Z",
-  "notesUrl": "https://github.com/dynamismlabs/ri/releases/tag/v0.2.0",
+  "notesUrl": "https://github.com/treyhuffine/ri/releases/tag/v0.2.0",
   "files": [
     { "platform": "mac", "arch": "arm64", "kind": "dmg", "name": "Ri-0.2.0-arm64.dmg", "url": "https://github.com/...", "sha256": "...", "size": 123, "commit": "abc1234", "builtAt": "2026-11-19T11:00:00Z" }
   ]
@@ -81,7 +81,7 @@ shasum -a 256 -c SHA256SUMS --ignore-missing    # sha256sum on Linux
 Each file also has a provenance attestation from the workflow run that built it, which says which commit and workflow made those exact bytes:
 
 ```sh
-gh attestation verify Ri-0.2.0-arm64.dmg --repo dynamismlabs/ri
+gh attestation verify Ri-0.2.0-arm64.dmg --repo treyhuffine/ri
 ```
 
 ## Signing keys
@@ -142,10 +142,10 @@ Moving to a new root means installing again everywhere. Move the old `desktop/re
 
 Nothing here can be undone cheaply once the first installation exists, so do it in this order.
 
-1. **Point releases.ri.app at the feed, and check it.** It must answer with a temporary redirect (302 or 307) to the same path under `https://github.com/dynamismlabs/ri/releases/download/feed/`. Before anything is published GitHub answers that with 404, which is fine. What matters is the `location`:
+1. **Point releases.ri.app at the feed, and check it.** It must answer with a temporary redirect (302 or 307) to the same path under `https://github.com/treyhuffine/ri/releases/download/feed/`. Before anything is published GitHub answers that with 404, which is fine. What matters is the `location`:
    ```sh
-   curl -sI https://releases.ri.app/install.sh | grep -i '^location: https://github.com/dynamismlabs/ri/releases/download/feed/install.sh'
-   curl -sI https://releases.ri.app/stable-darwin-arm64.json | grep -i '^location: https://github.com/dynamismlabs/ri/releases/download/feed/stable-darwin-arm64.json'
+   curl -sI https://releases.ri.app/install.sh | grep -i '^location: https://github.com/treyhuffine/ri/releases/download/feed/install.sh'
+   curl -sI https://releases.ri.app/stable-darwin-arm64.json | grep -i '^location: https://github.com/treyhuffine/ri/releases/download/feed/stable-darwin-arm64.json'
    curl -sI https://ri.app/install | grep -i '^location:'
    ```
 2. **Make the keys.** `pnpm release:keygen` writes the root key, its public half and the first online signing key to `~/.config/ri-release`, and keys version 1 to `desktop/release-keys.json` ("Signing keys" above). It prints these steps with the exact file names:
