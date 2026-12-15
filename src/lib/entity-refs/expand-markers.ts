@@ -23,11 +23,11 @@
  * rather than the reference silently disappearing.
  */
 import { getTask, getNote, getWorkspace, getTaskProjection, getNoteProjection, getTeamConnection } from '@/lib/db/queries';
+import { ENTITY_BODY_CHAR_CAP } from './limits';
 
 const MARKER_RE = /\[\[(?:(task|note|area):([A-Za-z0-9_-]+)\/([A-Za-z0-9_.-]+)|(task|note|agent|scratchpad)(?::([A-Za-z0-9_.-]+))?)\]\]/g;
 
 /** Truncate the body inlined into a turn so a 50k-char note doesn't blow context. */
-const ENTITY_BODY_CHAR_CAP = 20_000;
 
 function trim(s: string | null | undefined, cap = ENTITY_BODY_CHAR_CAP): string {
   if (!s) return '';

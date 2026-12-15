@@ -119,9 +119,30 @@ describe('the workstream pad in a real Home', () => {
     }
     // The way in is the person sending a message that mentions it.
     const { expandEntityMarkers } = await import('@/lib/entity-refs/expand-markers');
-    q.shareScratchpadWithMessage({ messageId: 'message-1', chatSessionId: session.id, content: 'Read [[scratchpad]]' });
+    q.shareScratchpadWithMessage({ messageId: 'message-1', chatSessionId: session.id, content: 'Read [[scratchpad]]', visible: 'Only for the person' });
     expect(expandEntityMarkers('Read [[scratchpad]]', q.sharedScratchpadFor('message-1'))).toBe('Read <scratchpad>\nOnly for the person\n</scratchpad>');
     // An agent naming it gets nothing.
     expect(expandEntityMarkers('Read [[scratchpad]]')).toBe('Read <scratchpad status="not shared" />');
+  });
+
+  it("refuses a copy taken from an out-of-date load, and never fills in the pad itself", async () => {
+    const { q, ws } = await setup();
+    const { session } = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Two screens' });
+    const content = 'Use [[scratchpad]]';
+    // Nothing stored yet: a window that loaded nothing is current.
+    expect(() => q.checkScratchpadCopy({ chatSessionId: session.id, content, version: '' })).not.toThrow();
+    const saved = q.saveExecutionScratchpad(session.executionId!, 'Saved on this screen', '').record;
+    expect(() => q.checkScratchpadCopy({ chatSessionId: session.id, content, version: saved.updatedAt })).not.toThrow();
+    expect(() => q.checkScratchpadCopy({ chatSessionId: session.id, content, version: '' })).toThrow(/changed somewhere else/);
+    // Saved again on another screen: the first window's load is out of date.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    q.saveExecutionScratchpad(session.executionId!, 'Saved on the other screen', 'Saved on this screen');
+    expect(() => q.checkScratchpadCopy({ chatSessionId: session.id, content, version: saved.updatedAt })).toThrow(/changed somewhere else/);
+    // A copy from the open pad (no version) and a message without the mention aren't checked.
+    expect(() => q.checkScratchpadCopy({ chatSessionId: session.id, content })).not.toThrow();
+    expect(() => q.checkScratchpadCopy({ chatSessionId: session.id, content: 'No mention', version: 'old' })).not.toThrow();
+    // Without a copy from the person's app, nothing is shared.
+    q.shareScratchpadWithMessage({ messageId: 'no-copy', chatSessionId: session.id, content });
+    expect(q.sharedScratchpadFor('no-copy')).toBeUndefined();
   });
 });

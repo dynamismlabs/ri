@@ -254,26 +254,39 @@ saved over the stored text, and two team members overwrote each other.
 when the person presses Send or Queue, and kept with the message from then on.
 
 - **Taken on the press,** before anything waits (`useScratchpadCopy`,
-  `padCopyForSend`): the open pad as their screen shows it, typing not yet
-  saved included, or typing kept in the browser from a pad closed before it
-  saved (a closed pad stays the source until its last save lands), or the pad
-  as that window loaded it. With none of those, the Home takes what's stored
-  as the message arrives.
+  `padCopyForSend`), from what this window has: the open pad as the screen
+  shows it, typing not yet saved included; or typing kept in the browser from
+  a pad closed before it saved (a closed pad stays the source until its last
+  save lands); or the pad as the window last loaded it. Only the person's app
+  knows which version they mean, so the Home never fills in the pad itself:
+  if the window hasn't loaded the pad yet, the message stays in the box
+  ("The scratchpad is still loading").
+- **Checked when it might be stale.** A copy from the last load carries that
+  load's version (the stored `updatedAt`, `scratchpadVersion`). If the pad has
+  been saved since (on another screen, by another member), the Home refuses
+  the send or queue before saving anything (`checkScratchpadCopy`,
+  `ScratchpadChangedError`, a 409), the pad reloads, and the person checks it
+  and sends again. A copy from the open pad, or from kept typing, is what the
+  person saw, and isn't checked.
 - **Kept with the message** (`message_scratchpads`, keyed by its id, written
-  in the same step as the message or the queued message). Nothing changes it:
-  a Retry sends the same copy (`sentCopyFor`), a resend of an earlier message
-  shares that message's copy (`resendOf`), and a queued or scheduled message
-  goes out with the copy taken when it was queued. Taking a message out of the
-  queue to edit drops its copy, and queuing it again takes a new one.
+  once in the same step as the message or the queued message). A Retry sends
+  the copy taken at the first press (`sentCopyFor`), or, when there was none
+  or the Home refused it, one taken as Retry is pressed. A resend of an earlier
+  message shares that message's copy (`resendOf`, team chats too). A queued
+  or scheduled message goes out with the copy taken when it was queued, and
+  its delivery makes none. Taking a message out of the queue to edit drops
+  its copy, and queuing it again takes a new one.
 - **Delivered only as kept.** The agent gets that copy, never the live pad. A
   message with no copy shares nothing and reads as
   `<scratchpad status="not shared" />`: one an agent wrote (`message_agent`,
   `delegate_work`), one queued before copies were kept, or one a schedule
   sends. A repeating message can't share the pad, since no one presses Send
   for each repeat: the message box says so and keeps the message.
-- **Shown as kept.** The transcript's scratchpad chip previews what that
-  message shared (`sharedScratchpadGet`), "Not shared" or "empty", so the
-  person sees what the agent saw.
+- **Shown as kept.** The transcript's scratchpad chip reads that message's
+  copy (`sharedScratchpadGet`): a hover shows its start, a click shows all of
+  it, says when the agent got only the first 20,000 characters, and opens the
+  live pad. "Not shared" is asked again each time it shows, so a message
+  still being saved never stays marked as sharing nothing.
 
 A team chat's agent gets what the member shared, kept with the message as
 the Home accepts it (`sendToTeamAi`), and a refused send keeps nothing (a team
@@ -286,9 +299,10 @@ pad is shared with everyone in the team, as before.
 does what's stored: a save that, merged with what another tab, device or
 member wrote meanwhile, would pass the limit is refused
 (`ScratchpadTooLongError`, a 409), the editor keeps its typing and says to
-shorten it. A save may start from up to four times the limit
-(`SCRATCHPAD_BASE_MAX_LENGTH`), so a pad an older version stored past it can
-still be cut down. The personal pad follows the same rules.
+shorten it. A save may start from a stored text of any real size
+(`SCRATCHPAD_BASE_MAX_LENGTH`, a sanity bound far above any pad), so a pad
+stored past the limit before (old chat pads joined at the update, or the
+personal pad's older merges) can still be cut down. The personal pad follows the same rules.
 
 **Moving the old pads.** Migration 0051 only creates the table, so the update
 skips the link check that touching existing rows costs: rehearsed on a copy

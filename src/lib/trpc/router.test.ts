@@ -226,6 +226,10 @@ describe('typed UI API over the authenticated HTTP adapter', () => {
     expect((await client.executions.scratchpadGet.query({ params: workstream }))!.body).toBe(first.record.body);
     expect((await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'desk note', base: start } })).record.body.length).toBeLessThanOrEqual(200_000);
     expect(await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'Trimmed', base: (await client.executions.scratchpadGet.query({ params: workstream }))!.body } })).toMatchObject({ merged: false, record: { body: 'Trimmed' } });
+    // A pad joined at the update from big old tab pads, far past the limit, can still be cut down.
+    const huge = 'z'.repeat(900_000);
+    (await import('@/lib/db')).getRawDb().prepare('UPDATE execution_scratchpads SET body = ? WHERE execution_id = ?').run(huge, session.executionId);
+    expect(await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'Short again', base: huge } })).toMatchObject({ merged: false, record: { body: 'Short again' } });
     // The transcript's chip reads what a message shared, only for messages in this chat.
     q.shareScratchpadWithMessage({ messageId: 'shared-1', chatSessionId: session.id, content: 'See [[scratchpad]]', visible: 'As sent' });
     expect(await client.sessions.sharedScratchpadGet.query({ params, query: { messageId: 'shared-1' } })).toEqual({ body: 'As sent' });

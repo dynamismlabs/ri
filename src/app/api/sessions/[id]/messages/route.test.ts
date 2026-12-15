@@ -87,6 +87,7 @@ vi.mock('@/lib/db/queries', () => ({
   // None of these sends mentions @scratchpad, so nothing is shared.
   shareScratchpadWithMessage: () => {},
   sharedScratchpadFor: () => undefined,
+  checkScratchpadCopy: () => {},
 }));
 
 // A local token, so the real session-credential module can mint and verify.

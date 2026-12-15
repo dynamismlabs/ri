@@ -276,14 +276,15 @@ describe('message queue', () => {
     // Written while they wait: none of it is shared.
     q.saveExecutionScratchpad(session.executionId!, 'Something private written later', 'Stored text');
     expect(q.sharedScratchpadFor(seen.id)).toBe('What I saw on screen');
-    expect(q.sharedScratchpadFor(stored.id)).toBe('Stored text');
+    // Queued without a copy from the person's app: nothing is shared, the Home never fills it in.
+    expect(q.sharedScratchpadFor(stored.id)).toBeUndefined();
     expect(q.sharedScratchpadFor(plain.id)).toBeUndefined();
     // Its turn coming sends it with nothing new: sendQueued passes no pad text.
     q.shareScratchpadWithMessage({ messageId: seen.id, chatSessionId: session.id, content: 'Use [[scratchpad]]' });
     expect(q.sharedScratchpadFor(seen.id)).toBe('What I saw on screen');
     // Taken back out (to edit), it shares the pad as it is when queued again.
-    queue.removeFromQueue(session.id, stored.id);
-    expect(q.sharedScratchpadFor(stored.id)).toBeUndefined();
+    queue.removeFromQueue(session.id, seen.id);
+    expect(q.sharedScratchpadFor(seen.id)).toBeUndefined();
   });
 
   it('sends a queued message as one from the queue, so its delivery makes no new scratchpad copy', async () => {

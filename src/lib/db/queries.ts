@@ -45,7 +45,7 @@ import { listEntityMarkers, remoteLinkTarget, splitRemoteId } from '@/lib/entity
 import { linksFromTexts } from '@/lib/entity-refs/derive-links';
 import { CHAT_PAGE_SIZE, MESSAGE_RECALL_LIMIT, TIMED_HISTORY_LIMIT } from '@/constants/chat';
 import { OUTCOME_SOURCES } from '@/db/types';
-import { mergeScratchpad, SCRATCHPAD_MAX_LENGTH, ScratchpadTooLongError } from '@/lib/scratchpad/merge';
+import { mergeScratchpad, SCRATCHPAD_MAX_LENGTH, ScratchpadChangedError, ScratchpadTooLongError } from '@/lib/scratchpad/merge';
 import { FILE_TOOL_NAMES, fileTargetPath, isSubagentTool } from '@/lib/executions/tool-display';
 import { isProgressNote, PROGRESS_NOTE_PHASE } from '@/lib/executions/progress-note';
 import { replyNamesTextFile } from '@/lib/sessions/reply-text';
@@ -12319,19 +12319,37 @@ export function saveExecutionScratchpad(executionId: string, body: string, base:
 }
 
 /**
+ * Refuse a message whose `@scratchpad` copy is out of date, before anything is
+ * saved. `version` is set when the person's app took the copy from the pad as
+ * that window last loaded it (its `updatedAt`, or '' when nothing was stored):
+ * if the stored pad has changed since, the app couldn't know which version the
+ * person means (docs/scratchpad.md). A copy from the open pad, or from typing
+ * kept in the browser, is what the person saw, and isn't checked.
+ */
+export function checkScratchpadCopy(input: { chatSessionId: string; content: string; version?: string | null }): void {
+  if (input.version == null || !input.content.includes('[[scratchpad]]')) return;
+  const stored = getDb()
+    .select({ updatedAt: executionScratchpads.updatedAt })
+    .from(chatSessions)
+    .innerJoin(executionScratchpads, eq(executionScratchpads.executionId, chatSessions.executionId))
+    .where(eq(chatSessions.id, input.chatSessionId))
+    .get();
+  if ((stored?.updatedAt ?? '') !== input.version) throw new ScratchpadChangedError();
+}
+
+/**
  * Record what a message that mentions `@scratchpad` shares, once, when the
  * person sends or queues it. Like an attachment, the copy belongs to the
  * message from then on: a retry, a delivery from the queue or a later
  * resend never changes it (docs/scratchpad.md, "A workstream's pad").
  *
- * - `visible`: the pad as the person's screen showed it when they pressed
- *   Send or Queue. What their app sends.
+ * - `visible`: the copy the person's app took as they pressed Send or Queue.
  * - `copyFrom`: a resend of an earlier message in the same chat shares that
  *   message's copy, or nothing if it had none.
- * - Neither: what's stored now, for a live send from a window that hadn't
- *   loaded the pad.
  *
- * A message without the mention records nothing.
+ * With neither, nothing is shared: the Home never fills in the pad itself,
+ * since only the person's app knows which version they meant. A message
+ * without the mention records nothing.
  */
 export function shareScratchpadWithMessage(input: { messageId: string; chatSessionId: string; content: string; visible?: string | null; copyFrom?: string | null }): void {
   if (!input.content.includes('[[scratchpad]]')) return;
@@ -12342,8 +12360,10 @@ export function shareScratchpadWithMessage(input: { messageId: string; chatSessi
       .where(and(eq(messageScratchpads.messageId, input.copyFrom), eq(messageScratchpads.chatSessionId, input.chatSessionId))).get();
     if (!original) return;
     body = original.body;
+  } else if (input.visible != null) {
+    body = input.visible;
   } else {
-    body = input.visible ?? getSessionScratchPad(input.chatSessionId) ?? '';
+    return;
   }
   const now = new Date().toISOString();
   db.insert(messageScratchpads)
@@ -12364,7 +12384,7 @@ export function sharedScratchpadFor(messageId: string, chatSessionId?: string): 
     .get()?.body;
 }
 
-/** The scratchpad of the workstream a chat belongs to, what a message shares when the pad isn't open in the sender's window. Null when the chat has no workstream or nothing was written. */
+/** The scratchpad of the workstream a chat belongs to. Null when the chat has no workstream or nothing was written. */
 export function getSessionScratchPad(sessionId: string): string | null {
   return getDb()
     .select({ body: executionScratchpads.body })

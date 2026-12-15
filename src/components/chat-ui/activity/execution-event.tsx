@@ -1472,7 +1472,9 @@ function RenderMessageSegments({
     ...trpc.sessions.sharedScratchpadGet.queryOptions(
       mentionsPad && sessionId && eventId ? { params: { id: sessionId }, query: { messageId: eventId } } : skipToken,
     ),
-    staleTime: Infinity,
+    // A copy never changes once kept. "Not shared" is asked again whenever
+    // the transcript shows it, since the message may only just have been saved.
+    staleTime: (query) => (query.state.data?.body == null ? 0 : Infinity),
   });
   // Agent chips draw from the rail's own list, already in the cache.
   const agentsQuery = useWorkspaces({ status: 'active' });

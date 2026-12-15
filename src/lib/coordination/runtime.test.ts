@@ -527,3 +527,20 @@ it('keeps a message\'s scratchpad copy through a retry and a resend, and shares 
   expect(received[2]).toContain('<scratchpad status="not shared" />');
   expect(received[2]).not.toContain('Written after sending');
 }, 20_000);
+
+it('refuses a send whose scratchpad copy came from an out-of-date load, saving nothing', async () => {
+  const { workspace, postMessage, messageInput, context } = await setupRuntime();
+  const chat = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  const first = q.saveExecutionScratchpad(chat.executionId!, 'What this screen loaded', '').record;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  q.saveExecutionScratchpad(chat.executionId!, 'Edited on another screen', 'What this screen loaded');
+  const url = `http://localhost:42241/api/sessions/${chat.id}/messages`;
+  const result = await postMessage(messageInput.parse({ params: { id: chat.id }, body: {
+    id: 'stale-copy-0001', content: 'Plan from [[scratchpad]]', scratchpad: 'What this screen loaded', scratchpadVersion: first.updatedAt,
+  } }), context(url));
+  const response = operationResponse(result);
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: expect.stringContaining('changed somewhere else') });
+  expect(q.getChatEventById('stale-copy-0001')).toBeFalsy();
+  expect(q.sharedScratchpadFor('stale-copy-0001')).toBeUndefined();
+}, 20_000);

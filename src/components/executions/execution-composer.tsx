@@ -117,6 +117,7 @@ import {
   type QueuedMessage,
 } from '@/hooks/use-message-queue';
 import { Button } from '@/components/ui/button';
+import { useScratchpadCopy } from '@/hooks/use-scratchpad';
 
 /**
  * What the box is for, and a pointer to the two menus. Each menu explains
@@ -292,6 +293,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const queueSnapshot = queueAvailable ? queuedData : undefined;
     const queued = queueSnapshot?.messages ?? [];
     const queueMessage = useQueueMessage(sessionId);
+    const copyPad = useScratchpadCopy(sessionId);
     const removeQueued = useRemoveQueuedMessage(sessionId);
     const sendQueuedNow = useSendQueuedNow(sessionId);
     const rescheduleQueued = useRescheduleQueued(sessionId);
@@ -695,6 +697,13 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         // catch it even before the disabled re-render lands. The voice
         // override path carries no editor chips, so let it through.
         if (!override && editor?.hasPendingUploads()) return;
+        // `@scratchpad` shares the pad as this window has it at the press.
+        // Until the pad has loaded there is nothing to take, so the message
+        // stays in the box (docs/scratchpad.md).
+        if (copyPad(text) === 'loading') {
+          toast('The scratchpad is still loading', { description: 'Send again in a moment.' });
+          return;
+        }
         // Send is an interaction — mark read even if the user pasted and
         // sent without ever focusing the editor (the focus handler would
         // have missed that path).
@@ -842,7 +851,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           setSending(false);
         }
       },
-      [sending, disabled, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
+      [sending, disabled, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**

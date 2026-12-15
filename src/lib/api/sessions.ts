@@ -513,7 +513,7 @@ export const sessionsApi = {
   sendMessage(
     id: string,
     content: string,
-    opts?: { attachments?: Attachment[]; eventId?: string; connectedAppContext?: {viewId: string; revision: number}[]; scratchpad?: string; resendOf?: string },
+    opts?: { attachments?: Attachment[]; eventId?: string; connectedAppContext?: {viewId: string; revision: number}[]; scratchpad?: string; scratchpadVersion?: string; resendOf?: string },
   ) {
     return trpcClient.sessions.messagesPost.mutate({params: {id: id}, body: {
       content,
@@ -521,6 +521,7 @@ export const sessionsApi = {
       id: opts?.eventId,
       connectedAppContext: opts?.connectedAppContext,
       scratchpad: opts?.scratchpad,
+      scratchpadVersion: opts?.scratchpadVersion,
       resendOf: opts?.resendOf,
     }});
   },

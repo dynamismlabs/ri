@@ -5,7 +5,7 @@ import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/reac
 import { trpc } from '@/lib/trpc/client';
 import { documentSaves } from '@/lib/client/document-saves';
 import { ScratchpadSaver, SCRATCHPAD_DRAFT_KEY, type ScratchpadSaveResult, type StoredScratchpad } from '@/lib/client/scratchpad-saver';
-import { padCopyForSend, registerWorkstreamPad } from '@/lib/client/workstream-pad-savers';
+import { padCopyForSend, registerWorkstreamPad, type PadCopy } from '@/lib/client/workstream-pad-savers';
 import { sessionKey } from '@/lib/query/session-keys';
 import { useHomeStorageScope } from '@/components/home/home-context';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
@@ -72,7 +72,7 @@ function workstreamPadDraftKey(executionId: string, scope: { homeId: string; vie
 export function useScratchpadCopy(sessionId: string) {
   const qc = useQueryClient();
   const scope = useHomeStorageScope();
-  return useCallback((content: string): string | undefined => {
+  return useCallback((content: string): PadCopy | 'loading' | undefined => {
     if (!content.includes('[[scratchpad]]')) return undefined;
     const executionId = qc.getQueryData<{ executionId?: string | null }>(sessionKey(sessionId))?.executionId ?? null;
     const loaded = executionId
@@ -81,7 +81,7 @@ export function useScratchpadCopy(sessionId: string) {
     return padCopyForSend(content, {
       executionId,
       draftKey: executionId ? workstreamPadDraftKey(executionId, scope) : null,
-      loaded: loaded === undefined ? undefined : loaded?.body ?? '',
+      loaded,
     });
   }, [qc, scope, sessionId]);
 }
