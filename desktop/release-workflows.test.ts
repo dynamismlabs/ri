@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { REPOSITORIES } from './aur-package.mjs';
 
 // The two workflows that publish (docs/publishing.md, docs/alpha-builds.md). They hold the
 // signing keys, so what they may run and write is pinned here.
@@ -242,7 +243,7 @@ describe('aur.yml', () => {
   it('publishes only from main, through the aur environment that holds the key', () => {
     const publish = aur.jobs.publish;
     expect(publish.environment).toBe('aur');
-    for (const guard of ["github.event_name != 'pull_request'", "github.repository == 'dynamismlabs/ri'", "github.ref == 'refs/heads/main'", "startsWith(needs.package.outputs.result, 'publish ')"]) expect(publish.if).toContain(guard);
+    for (const guard of ["github.event_name != 'pull_request'", "(github.repository == 'treyhuffine/ri' || github.repository == 'dynamismlabs/ri')", "github.ref == 'refs/heads/main'", "startsWith(needs.package.outputs.result, 'publish ')"]) expect(publish.if).toContain(guard);
     // The key reaches only the step that pushes, in the job that never builds or runs the package.
     expect(AUR.match(/secrets\.AUR_SSH_PRIVATE_KEY/g)).toHaveLength(1);
     expect(publish.steps.find(step => step.env?.AUR_SSH_PRIVATE_KEY)!.run).toContain('git push origin HEAD:master');
@@ -259,7 +260,10 @@ describe('aur.yml', () => {
 
   it("checks each deb against its signing certificate, not the attestation's own claims", () => {
     const download = runs(aur, 'package');
-    expect(download).toContain('--signer-workflow dynamismlabs/ri/.github/workflows/release.yml --source-ref "refs/tags/v$VERSION"');
+    expect(download).toContain('--repo "$2" --signer-workflow "$2/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION"');
+    // Only Ri's own repository, where it is now or was: if neither built the deb, the step fails.
+    expect([...download.matchAll(/built_by "\$deb" (\S+)/g)].map(match => match[1])).toEqual(REPOSITORIES);
+    expect(download).toContain(REPOSITORIES.map(repo => `built_by "$deb" ${repo}`).join(' || ') + '\n');
     expect(download).not.toContain('statement.predicate');
   });
 
