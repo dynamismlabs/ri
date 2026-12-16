@@ -1,0 +1,55 @@
+name: Diagnose Intel CLI startup
+on:
+  push:
+    branches: [codex/intel-cli-diagnostic]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1
+        with:
+          install: false
+          node-version-file: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '26.5.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the diagnostic source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/treyhuffine/ri/actions/runs/49841520989 --jq .head_sha)" = 840304335c2b1208a30dbe7dec42f42b3c2214e2
+          test "$(node -p process.arch)" = x64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ri-darwin-x64
+          run-id: 49841520989
+          github-token: ${{ github.token }}
+          path: release-build
+      - name: Unpack the existing release runtime
+        run: |
+          mkdir -p diagnostic-runtime
+          archive="$(find release-build -name ri-runtime-0.1.6-darwin-x64.tar.gz)"
+          test -n "$archive"
+          tar -xzf "$archive" -C diagnostic-runtime
+          mkdir -p release/qualification
+      - name: Measure cold and warm packaged CLI startup
+        run: node desktop/cli-startup-diagnostic.mjs diagnostic-runtime release/qualification
+      - name: Run the original lifecycle assertions
+        run: pnpm exec tsx desktop/service-lifecycle-smoke.ts diagnostic-runtime --report release/qualification/service-direct.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: intel-cli-diagnostic
+          path: |
+            release/qualification/**
+            ${{ runner.temp }}/ri-service-lifecycle-*/work/service.log
+            ${{ runner.temp }}/ri-service-lifecycle-*/work/service.log.previous
+          if-no-files-found: ignore
+          retention-days: 7
