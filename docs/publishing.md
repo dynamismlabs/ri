@@ -109,6 +109,8 @@ A key's id is the first 16 hex digits of the SHA-256 of its public key (SPKI, DE
 
 **Publishing checks the chain before it signs.** `desktop/publish-release.mjs` reads this checkout's keys file and the feed's, checks both against the root public key, and uses the newer one, so the feed's never goes back. It refuses to sign with an online key that file doesn't list. The release workflow runs the same check (`publish-release.mjs check`) as its first job, before any build, so an unlisted key fails in a minute instead of after hours. Each run also signs again any file on the feed whose key the keys file no longer lists, so the feed is whole after every run.
 
+To check the configured signing key without building or publishing, run **Verify release signing key** (`release-check.yml`) on `main`. It uses the existing `release` environment and its protections, checks both the checkout's and published feed's keys file, and uploads nothing. A full release still verifies the key before building.
+
 ### Rotating the signing key
 
 Whenever you like, and whenever the key might have been somewhere it shouldn't:
