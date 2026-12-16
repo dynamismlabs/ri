@@ -114,15 +114,24 @@ async function openPage() {
   return page;
 }
 
+/** Advance a paused browser clock through the frame that commits the scene. */
+async function renderWithClock(page: Page, scene: Scene) {
+  const committed = render(page, scene);
+  await page.clock.runFor(32);
+  return committed;
+}
+
 /** What a chat does in the moment after it opens: a card above fills in, a bar appears, a card below loads. */
-async function settle(page: Page, session: string) {
-  await page.waitForTimeout(80);
-  await render(page, { session, top: 90 });
-  await page.waitForTimeout(80);
-  await render(page, { session, top: 90, bar: 40 });
-  await page.waitForTimeout(80);
-  await render(page, { session, top: 90, bar: 40, bottom: 320 });
-  await page.waitForTimeout(500);
+async function settle(page: Page, session: string, clocked = false) {
+  const wait = (ms: number) => clocked ? page.clock.runFor(ms) : page.waitForTimeout(ms);
+  const draw = (scene: Scene) => clocked ? renderWithClock(page, scene) : render(page, scene);
+  await wait(80);
+  await draw({ session, top: 90 });
+  await wait(80);
+  await draw({ session, top: 90, bar: 40 });
+  await wait(80);
+  await draw({ session, top: 90, bar: 40, bottom: 320 });
+  await wait(500);
 }
 
 it('opens at the latest message and stays there while the chat settles', async () => {
@@ -146,16 +155,22 @@ it('opens at the latest message and stays there while the chat settles', async (
 it('opens the next chat at its latest message too, even after scrolling up in the last one', async () => {
   const page = await openPage();
   try {
-    await render(page, { session: 'a' });
-    await page.waitForTimeout(SETTLE_MS + 200);
+    // The hold is intentionally bounded. A busy Intel runner can spend over
+    // two wall-clock seconds rendering these cards, so advance browser time
+    // explicitly to keep this test's layout changes inside that window.
+    await page.clock.install({ time: new Date('2026-12-01T00:00:00Z') });
+    await page.clock.pauseAt(new Date('2026-12-01T00:00:01Z'));
+    await renderWithClock(page, { session: 'a' });
+    await page.clock.runFor(SETTLE_MS + 200);
     await page.mouse.move(450, 300);
     await page.mouse.wheel(0, -1_500);
-    await page.waitForTimeout(300);
+    await page.clock.runFor(300);
     // Straight to the next chat, its transcript already loaded.
     await mark(page);
-    const switched = await render(page, { session: 'b' });
-    await settle(page, 'b');
+    const switched = await renderWithClock(page, { session: 'b' });
+    await settle(page, 'b', true);
     const painted = (await frames(page)).filter((f) => f.t > switched);
+    expect(painted.at(-1)!.t - switched).toBeLessThan(SETTLE_MS);
     expect(painted.length).toBeGreaterThan(10);
     expect(worstGap(painted)).toBeLessThanOrEqual(1);
   } finally {
