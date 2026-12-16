@@ -3,11 +3,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { SendLaterPicker } from './send-later-picker';
 
 describe('SendLaterPicker', () => {
-  const pick = { onPick: vi.fn(), onRepeat: vi.fn(), history: { sessionId: 'chat', onShow: vi.fn() } };
+  const pick = { onPick: vi.fn(), onRepeat: vi.fn() };
 
-  it('starts simple: three times, a box, Repeat and History', () => {
+  it('offers three times, a box and Repeat, with History kept outside the picker', () => {
     const html = renderToStaticMarkup(<SendLaterPicker {...pick} autoFocus={false} />);
-    for (const text of ['In 1 hour', 'Tomorrow morning', 'Type a time', '>Repeat<', '>History<']) expect(html).toContain(text);
+    for (const text of ['In 1 hour', 'Tomorrow morning', 'Type a time', '>Repeat<']) expect(html).toContain(text);
+    expect(html).not.toContain('>History<');
     expect(html).not.toContain('hold the send button');
   });
 

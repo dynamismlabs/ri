@@ -26,16 +26,16 @@ Ways in, with no new permanent button:
 
 1. **The arrow beside send.** Send is split like Slack's and Gmail's: the
    button sends, and a small arrow beside it opens the menu. While the chat
-   works (or waits out a limit) the menu has Queue, Send now and Send later.
-   While it's idle, Send and Send later. Right-click on send (or press and
+   works (or waits out a limit) the menu has Queue, Send now, Send later and History.
+   While it's idle, Send, Send later and History. Right-click on send (or press and
    hold on a phone) opens the same menu. (Round 1 hid this behind hover and
    right-click. Trey, 2026-12-01: Slack's arrow is clearly there.)
-2. **A Send later row in the + menu.**
+2. **Separate Send later and History rows in the + menu.**
 3. **The limit line,** automatic, with its checkbox.
 
 The picker starts simple (three times and a box) and goes further only when
 asked: a Repeat row opens repeating presets, then Custom, then the Schedules
-window. A History row lists what already went by time. Everything a chat
+window. A separate History row in the send and + menus lists what already went by time. Everything a chat
 will receive, queued, sent later or repeating, shows in one **Up next** strip
 above the box.
 
@@ -73,13 +73,13 @@ Right-click and a held touch are shortcuts to the same menu.
 
 | Chat | Rows |
 | --- | --- |
-| Working, or waiting out a limit | Queue ↩ · Send now ⌘↩ · **Send later ›** |
-| Idle | Send ↩ · **Send later ›** |
+| Working, or waiting out a limit | Queue ↩ · Send now ⌘↩ · **Send later ›** · **History ›** |
+| Idle | Send ↩ · **Send later ›** · **History ›** |
 | Stop showing | No arrow |
 
 - The arrow opens with an empty box too. Its Send later then sets the box
-  to send at that time (the band), as the + menu does, so History and
-  Repeat are always one click away. Send, Queue and Send now stay disabled
+  to send at that time (the band), as the + menu does. History opens directly
+  from the menu, and Repeat lives in Send later. Send, Queue and Send now stay disabled
   until there's a message.
 - The split (`data-slot="send-split"`, styled in `chat-composer.css`) is a
   63×28 pill: send at 1.25× the control size, the arrow a square 1×, flat
@@ -143,7 +143,8 @@ the row and puts the message back in the box, chips and all).
 
 ### 3. The + menu
 
-`ChatAddMenu` gets a **Send later** row (icon `ClockArrowUp`). Round 2
+`ChatAddMenu` has separate **Send later** (icon `ClockArrowUp`) and **History**
+(icon `History`) rows. Round 2
 removed **Schedule this chat** from it: repeating lives in Send later's
 Repeat row. The row shows wherever the queue does
 (`ChatCapabilities.messageQueue !== false`), so not in team chats.
@@ -393,11 +394,9 @@ heading.
 
 ### History
 
-History is the last row of the Send later picker (Trey, 2026-12-01: it was
-first a toggle in Up next's heading, which only exists while something is
-pending, so it vanished just after things went). It's offered where the
-picker starts a message (the send button's menu and the + menu), not where it
-changes a row's time. It lists what already arrived by time, newest first:
+History is a separate row beside Send later in the send button's menu and
+the + menu. It stays available with an empty message box and nothing up next,
+and is not nested in the time picker. It lists what already arrived by time, newest first:
 messages sent later or after a usage limit (`raw.sentLater`), and messages a
 schedule sent (the `[from trigger NAME (ID)]` header). Each row says how it
 came ("Sent later", "After the usage limit", "From Check on progress") and
@@ -518,7 +517,7 @@ action: the agent surface doesn't schedule the person's messages.
 | Send menu, picker, armed band, limited box | `src/components/executions/execution-composer.tsx`, menu and picker in `src/components/chat-ui/queue/` |
 | Routing | `composerSendRoute` gains the limited wait |
 | Up next: rows with a time, schedule rows, fold | `src/components/chat-ui/queue/message-queue-strip.tsx` |
-| History in the picker | `src/components/chat-ui/queue/send-later-history.tsx`, `src/lib/sessions/timed-history.ts` |
+| History beside Send later | `src/components/chat-ui/queue/send-later-history.tsx`, `src/lib/sessions/timed-history.ts` |
 | Repeat presets, Custom, typed repeats, wording | `src/components/chat-ui/queue/send-later-repeat.ts` |
 | A schedule's message in the transcript | `src/lib/sessions/schedule-message.ts`, `src/components/chat-ui/activity/execution-event.tsx` |
 | + menu row | `src/components/chat-ui/add-menu/chat-add-menu.tsx` |
@@ -558,7 +557,7 @@ semicolons.
   chat, and Up next lists only this chat's schedules.
 - History: the query (kinds, order, the newest 30 past a long transcript,
   others' and agents' rows left out, the index plan), the procedure, and in
-  a browser: History opens from Send later with nothing up next, and a pick
+  a browser: History opens beside Send later with nothing up next, and a pick
   scrolls to its message.
 
 ## Out of scope

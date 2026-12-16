@@ -9,9 +9,10 @@
 
 import { useRef, useState, type ComponentProps, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ClockArrowUp, FolderPlus, Plug } from 'lucide-react';
+import { ClockArrowUp, FolderPlus, History, Plug } from 'lucide-react';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/system/popover';
 import { SendLaterPicker } from '@/components/chat-ui/queue/send-later-picker';
+import { SendLaterHistory } from '@/components/chat-ui/queue/send-later-history';
 import type { SendLaterChoice } from '@/components/chat-ui/queue/send-later-repeat';
 import { useMessageQueue } from '@/hooks/use-message-queue';
 import { useTouchFirst } from '@/hooks/use-touch-first';
@@ -39,24 +40,25 @@ export function ChatAddMenu({ sessionId, onSendLater, history, ...menu }: Omit<C
    * Without it, the row doesn't show.
    */
   onSendLater?: (choice: SendLaterChoice) => void;
-  /** This chat's History in the picker, and how to show one of its messages. */
+  /** This chat's History in the menu, and how to show one of its messages. */
   history?: { sessionId: string; onShow: (eventId: string) => void };
 }) {
   const [opened, setOpened] = useState<Opened>(null);
-  const [pickingTime, setPickingTime] = useState(false);
+  const [page, setPage] = useState<'time' | 'history' | null>(null);
   const afterCloseRef = useRef<(() => void) | null>(null);
   const touch = useTouchFirst();
   const { data: queue } = useMessageQueue(sessionId, !!onSendLater);
   return (
     <>
-      <Popover open={pickingTime} onOpenChange={setPickingTime}>
+      <Popover open={page !== null} onOpenChange={(open) => { if (!open) setPage(null); }}>
         <PopoverAnchor asChild>
           <span className="inline-flex">
             <ComposerAddMenu {...menu} afterCloseRef={afterCloseRef} mentions={<MentionRows sessionId={sessionId} editor={menu.editor} />}>
               <ChatRows
                 sessionId={sessionId}
                 onOpen={setOpened}
-                onSendLater={onSendLater ? () => { afterCloseRef.current = () => setPickingTime(true); } : undefined}
+                onSendLater={onSendLater ? () => { afterCloseRef.current = () => setPage('time'); } : undefined}
+                onHistory={history ? () => { afterCloseRef.current = () => setPage('history'); } : undefined}
               />
             </ComposerAddMenu>
           </span>
@@ -69,21 +71,24 @@ export function ChatAddMenu({ sessionId, onSendLater, history, ...menu }: Omit<C
           // A touch screen has no keyboard to move: nothing to focus, and no ring.
           onOpenAutoFocus={touch ? (event) => event.preventDefault() : undefined}
         >
-          <SendLaterPicker
+          {page === 'history' && history ? <SendLaterHistory
+            sessionId={history.sessionId}
+            touch={touch}
+            onShow={(eventId) => { setPage(null); history.onShow(eventId); }}
+          /> : <SendLaterPicker
             limit={queue?.limit}
             touch={touch}
             holdTip={touch}
             autoFocus={!touch}
             onPick={(at) => {
-              setPickingTime(false);
+              setPage(null);
               onSendLater?.({ kind: 'once', at });
             }}
             onRepeat={(repeat) => {
-              setPickingTime(false);
+              setPage(null);
               onSendLater?.({ kind: 'repeat', repeat });
             }}
-            history={history && { sessionId: history.sessionId, onShow: (eventId) => { setPickingTime(false); history.onShow(eventId); } }}
-          />
+          />}
         </PopoverContent>
       </Popover>
       {opened === 'folder' && <LinkFolderDialog sessionId={sessionId} onClose={() => setOpened(null)} />}
@@ -107,11 +112,12 @@ function MentionRows({ sessionId, editor }: {
   return <ComposerMentionRows editor={editor} agents={agents.length > 0} connectors={(connectors?.total ?? 0) > 0} />;
 }
 
-function ChatRows({ sessionId, onOpen, onSendLater }: {
+function ChatRows({ sessionId, onOpen, onSendLater, onHistory }: {
   sessionId: string;
   onOpen: (opened: Opened) => void;
   /** The Send later row: once the menu closes, its time picker opens. */
   onSendLater?: () => void;
+  onHistory?: () => void;
 }) {
   const { data: chat } = useSession(sessionId);
   const personalServices = usePersonalServices();
@@ -125,6 +131,7 @@ function ChatRows({ sessionId, onOpen, onSendLater }: {
     <>
       <DropdownMenuSeparator />
       {onSendLater && <AddMenuRow icon={ClockArrowUp} onSelect={onSendLater}>Send later</AddMenuRow>}
+      {onHistory && <AddMenuRow icon={History} onSelect={onHistory}>History</AddMenuRow>}
       {folderAgentId && <AddMenuRow icon={FolderPlus} onSelect={() => onOpen('folder')}>Link a folder</AddMenuRow>}
       <ChatAppToolsRow chatId={chat.id} onOpen={() => onOpen('apps')} />
       <AppCompanionRows chatId={chat.id} />

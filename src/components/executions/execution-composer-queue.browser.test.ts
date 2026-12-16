@@ -24,6 +24,7 @@ beforeAll(async () => {
     import {ExecutionComposer} from './src/components/executions/execution-composer';
     const params=new URLSearchParams(location.search);
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+    client.setQueryData(['session','chat-queue'],{id:'chat-queue',label:'Deployment review',status:'active',type:'execution',harness:params.get('harness'),workspaceId:null});
     const queued=JSON.parse(params.get('queued')??'[]');
     const limit=JSON.parse(params.get('limit')??'null');
     client.setQueryData(trpc.messageQueue.list.queryKey({sessionId:'chat-queue'}),{messages:queued,limit});
@@ -35,7 +36,7 @@ beforeAll(async () => {
     const activity={activeSessionId:null,streamingSessionIds:new Set(),backgroundSessionIds:new Set(),pendingInputSessionIds:new Set(),setActiveExecutionId(){},setSessionStreaming(){}};
     createRoot(document.getElementById('root')).render(
       <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}>
-        <main className="bg-background text-foreground p-4" style={{paddingTop:200}}><div style={{width:720}}>
+        <main className="bg-background text-foreground p-4" style={{paddingTop:200}}><div style={{width:'100%',maxWidth:720}}>
           <div data-event-id="sent-schedule">Check on progress</div>
           <ExecutionComposer sessionId="chat-queue" autoFocus={false} permissionMode="auto_all" harness={params.get('harness')} model={null} effort={null}
             isRunning={params.get('running')==='1'} onStop={()=>{}} onSend={(text)=>{window.__sends.push(text);}}/>
@@ -50,7 +51,7 @@ interface Home { adds: Record<string, unknown>[]; removes: Record<string, unknow
 
 /** Open the composer with the home's queue procedures answered, recording what was asked. */
 async function open(options: { harness: string; running: boolean; queued?: unknown[]; limit?: unknown; triggers?: unknown[]; phone?: boolean }): Promise<{ page: Page; home: Home }> {
-  const page = await fixture.browser.newPage(options.phone ? { viewport: { width: 800, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1000, height: 700 } });
+  const page = await fixture.browser.newPage(options.phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1000, height: 700 } });
   const home: Home = { adds: [], removes: [], schedules: [] };
   const body = (request: Request) => JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
   await page.route('**/api/trpc/messageQueue.add**', async (route) => {
@@ -64,7 +65,7 @@ async function open(options: { harness: string; running: boolean; queued?: unkno
     const message = (options.queued as { id: string }[] | undefined)?.find((item) => item.id === input.id) ?? null;
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: message } }) });
   });
-  // What already arrived by time, for Send later's History.
+  // What already arrived by time, for History beside Send later.
   await page.route('**/api/trpc/messageQueue.history**', async (route) => {
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: [
       { eventId: 'sent-schedule', content: 'Check on progress and keep going.', how: 'schedule', scheduleName: 'Check on progress', at: new Date(Date.now() - 30 * 60_000).toISOString() },
@@ -309,21 +310,49 @@ it("lists this chat's schedules in Up next, and only this chat's", async () => {
   } finally { await page.close(); }
 });
 
-it("shows what already went by time in Send later's History, with nothing up next, and brings a pick into view", async () => {
+it('opens History beside Send later with an empty box, and brings a pick into view', async () => {
   const { page } = await open({ harness: 'claude', running: false });
   try {
     expect(await page.locator('[data-slot="message-queue"]').count()).toBe(0);
-    await type(page, 'one more thing');
-    await page.getByRole('button', { name: 'Send message' }).click({ button: 'right' });
-    await page.getByRole('button', { name: /^Send later/ }).click();
+    await page.getByRole('button', { name: 'More ways to send' }).click();
+    expect(await page.getByRole('button', { name: /^Send later/ }).isVisible()).toBe(true);
+    if (process.env.RI_HISTORY_SCREENSHOT) await page.screenshot({ path: `${process.env.RI_HISTORY_SCREENSHOT}-desktop.png` });
     await page.getByRole('button', { name: /^History/ }).click();
     const list = page.locator('[data-slot="send-later-history"]');
     await list.waitFor();
     expect(await list.textContent()).toContain('From Check on progress');
     expect(await list.textContent()).toContain('Sent later');
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.getByRole('button', { name: /^Send later/ }).click();
+    expect(await page.getByRole('button', { name: /^History/ }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.getByRole('button', { name: /^History/ }).click();
     await page.getByRole('button', { name: /Check on progress and keep going/ }).click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __shown: string[] }).__shown)).toEqual(['sent-schedule']);
-    expect(await page.locator('[data-slot="send-later-picker"]').count()).toBe(0);
+    await page.locator('[data-slot="popover-content"]').waitFor({ state: 'detached' });
+    expect(await sends(page)).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it('opens History directly from the phone + menu without a draft or scheduling a message', async () => {
+  const { page, home } = await open({ harness: 'claude', running: false, phone: true });
+  try {
+    await page.getByRole('button', { name: 'Add to this chat' }).click();
+    const menu = page.getByRole('menu');
+    expect(await menu.getByRole('menuitem', { name: 'Send later', exact: true }).isVisible()).toBe(true);
+    const history = menu.getByRole('menuitem', { name: 'History', exact: true });
+    expect(await history.isVisible()).toBe(true);
+    if (process.env.RI_HISTORY_SCREENSHOT) {
+      await expect.poll(() => menu.evaluate(el => Number(getComputedStyle(el).opacity))).toBe(1);
+      await page.screenshot({ path: `${process.env.RI_HISTORY_SCREENSHOT}-phone.png` });
+    }
+    await history.click();
+    await page.locator('[data-slot="send-later-history"]').waitFor();
+    await page.getByRole('button', { name: /Check on progress and keep going/ }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __shown: string[] }).__shown)).toEqual(['sent-schedule']);
+    expect(await sends(page)).toEqual([]);
+    expect(home.adds).toEqual([]);
+    expect(home.schedules).toEqual([]);
   } finally { await page.close(); }
 });
 

@@ -1,12 +1,13 @@
 'use client';
 /**
- * Send later's History (docs/send-later.md): what already arrived in this
+ * Message History (docs/send-later.md): what already arrived in this
  * chat by time, newest first. A message sent later, one that waited out a
  * usage limit, and a schedule's message. Picking one shows it in the chat.
- * It lives in the picker, so it's there whether or not anything is up next.
+ * It opens beside Send later, whether or not anything is up next.
  */
 import type { ReactNode } from 'react';
-import { ClockArrowUp, Gauge, Loader2, Repeat, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ClockArrowUp, Gauge, Loader2, Repeat, type LucideIcon } from 'lucide-react';
+import { IconButton } from '@/components/system/icon-button';
 import { MenuAction } from '@/components/system/menu-action';
 import { useTimedHistory } from '@/hooks/use-message-queue';
 import { apiErrorText } from '@/lib/api/client';
@@ -22,17 +23,17 @@ export function timedHistoryHow(item: TimedHistoryItem): string {
   return item.how === 'limit' ? 'After the usage limit' : 'Sent later';
 }
 
-export function SendLaterHistory({ sessionId, onShow, touch }: {
+export function SendLaterHistory({ sessionId, onShow, touch, onBack }: {
   sessionId: string;
   onShow: (eventId: string) => void;
   touch: boolean;
+  onBack?: () => void;
 }) {
   const { data, isPending, error } = useTimedHistory(sessionId);
   const note = (text: ReactNode) => <p role="status" className="flex items-center gap-1.5 px-2 pt-0.5 pb-1.5 text-[12px] text-muted-foreground">{text}</p>;
-  if (isPending) return note(<><Loader2 size={12} className="animate-spin" aria-hidden />Loading</>);
-  if (error) return note(`Couldn't load History. ${apiErrorText(error)}`);
-  if (data.length === 0) return note('Nothing has been sent later or by a schedule in this chat yet.');
-  return (
+  const content = isPending ? note(<><Loader2 size={12} className="animate-spin" aria-hidden />Loading</>)
+    : error ? note(`Couldn't load History. ${apiErrorText(error)}`)
+    : data.length === 0 ? note('Nothing has been sent later or by a schedule in this chat yet.') : (
     <div className="flex max-h-72 flex-col overflow-y-auto" data-slot="send-later-history">
       {data.map((item) => {
         const Icon = ICONS[item.how];
@@ -48,6 +49,15 @@ export function SendLaterHistory({ sessionId, onShow, touch }: {
           />
         );
       })}
+    </div>
+  );
+  return (
+    <div className="flex flex-col">
+      <div className="flex items-center gap-1 px-1 pt-0.5 pb-1.5">
+        {onBack && <IconButton type="button" size={touch ? 'touch' : 'xs'} variant="ghost" label="Back" onClick={onBack}><ChevronLeft size={14} aria-hidden /></IconButton>}
+        <span className={onBack ? 'text-[12.5px] font-semibold' : 'px-1.5 text-[12.5px] font-semibold'}>History</span>
+      </div>
+      {content}
     </div>
   );
 }

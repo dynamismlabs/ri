@@ -6,13 +6,13 @@
  * does this message go?":
  *
  * - While the chat works, or waits out a usage limit: Queue, Send now and
- *   Send later.
- * - While it's idle: Send and Send later.
+ *   Send later, followed by History.
+ * - While it's idle: Send, Send later and History.
  *
  * Right-click on the button opens the same menu. A touch screen has no
  * arrow, as Slack's phone app has none: pressing and holding the button is
- * the phone's way in, and every target there stays 40px. Send later turns it into the time picker in place, with Repeat
- * and History. Picking a time sends the message then (`onSendLater`), or,
+ * the phone's way in, and every target there stays 40px. Send later turns it into the time picker in place, with Repeat.
+ * History opens past timed messages directly. Picking a time sends the message then (`onSendLater`), or,
  * with nothing written yet, sets the box to send then.
  */
 import { useRef, useState, type ReactNode } from 'react';
@@ -23,6 +23,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/compon
 import { Kbd } from '@/components/ui/kbd';
 import { Tip } from '@/components/ui/tip';
 import { SendLaterPicker } from '@/components/chat-ui/queue/send-later-picker';
+import { SendLaterHistory } from '@/components/chat-ui/queue/send-later-history';
 import { sendNowHint } from '@/components/chat-ui/queue/message-queue-strip';
 import { whenAt } from '@/components/chat-ui/queue/send-later-time';
 import type { SendLaterChoice } from '@/components/chat-ui/queue/send-later-repeat';
@@ -32,7 +33,7 @@ import type { HarnessId } from '@/lib/harness/registry';
 /** How long a touch holds the button before its menu opens instead of sending. */
 const HOLD_MS = 450;
 
-type Page = 'menu' | 'picker';
+type Page = 'menu' | 'picker' | 'history';
 
 export function ComposerSendControl({
   state,
@@ -59,9 +60,9 @@ export function ComposerSendControl({
   /** When a waiting chat's queued message goes. */
   waitUntil?: string | null;
   onSend: (mode: 'auto' | 'queue' | 'now') => void;
-  /** Send later, once or on repeat. Without it the menu has no Send later, and an idle button has no arrow. */
+  /** Send later, once or on repeat. Without it the menu has no Send later. */
   onSendLater?: (choice: SendLaterChoice) => void;
-  /** This chat's History in the picker, and how to show one of its messages. */
+  /** This chat's History in the menu, and how to show one of its messages. */
   history?: { sessionId: string; onShow: (eventId: string) => void };
 }) {
   const [page, setPage] = useState<Page | null>(null);
@@ -69,11 +70,11 @@ export function ComposerSendControl({
   const held = useRef(false);
   const queues = state !== 'idle';
   // The arrow shows whenever the menu has something in it.
-  const hasMenu = queues || !!onSendLater;
+  const hasMenu = queues || !!onSendLater || !!history;
 
   /** Right-click or a held touch: the menu for the message written. */
   const openMenu = () => {
-    if (!canSend || !hasMenu) return;
+    if (!hasMenu) return;
     setPage('menu');
   };
   const close = () => setPage(null);
@@ -173,7 +174,7 @@ export function ComposerSendControl({
             openMenu();
           }}
           onPointerDown={(event) => {
-            if (event.pointerType === 'mouse' || !canSend || !hasMenu) return;
+            if (event.pointerType === 'mouse' || !hasMenu) return;
             cancelHold();
             held.current = false;
             holdTimer.current = setTimeout(() => {
@@ -211,7 +212,7 @@ export function ComposerSendControl({
         align="end"
         sideOffset={6}
         padding="xs"
-        className={page === 'picker' ? 'w-72' : 'w-64'}
+        className={page === 'menu' ? 'w-64' : 'w-72'}
         // A held touch has no keyboard to move: nothing to focus, and no ring.
         onOpenAutoFocus={touch ? (event) => event.preventDefault() : undefined}
       >
@@ -229,12 +230,26 @@ export function ComposerSendControl({
               close();
               onSendLater?.({ kind: 'repeat', repeat });
             }}
-            history={history && { sessionId: history.sessionId, onShow: (eventId) => { close(); history.onShow(eventId); } }}
+          />
+        ) : page === 'history' && history ? (
+          <SendLaterHistory
+            sessionId={history.sessionId}
+            touch={touch}
+            onBack={() => setPage('menu')}
+            onShow={(eventId) => { close(); history.onShow(eventId); }}
           />
         ) : (
           <>
             {queues ? <>{queueRow}{sendNowRow}</> : sendRow}
             {laterRow}
+            {history && <MenuAction
+              density="compact"
+              size={touch ? 'touch' : undefined}
+              onClick={() => setPage('history')}
+              label="History"
+              description="Messages sent later or by a schedule"
+              trailing={<ChevronRight size={14} aria-hidden className="text-muted-foreground" />}
+            />}
           </>
         )}
       </PopoverContent>
