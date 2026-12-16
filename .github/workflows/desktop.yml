@@ -4,9 +4,10 @@ name: Desktop and headless runtime
 # so pull requests wait on the quick checks in checks.yml instead. This runs
 # nightly on main, and by hand on any branch (Actions > Desktop and headless
 # runtime > Run workflow, or `gh workflow run desktop.yml --ref <branch>`).
-# Before tagging a release, run it on main and wait for it to pass
+# The release workflow calls this same suite and waits for it before publishing
 # (docs/publishing.md).
 on:
+  workflow_call:
   workflow_dispatch:
   schedule:
     - cron: '23 7 * * *'

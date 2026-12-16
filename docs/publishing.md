@@ -191,7 +191,11 @@ Nothing here can be undone cheaply once the first installation exists, so do it 
 
 ## Publishing a version
 
-First run **Desktop and headless runtime** on main and wait for it to pass.
+The release workflow runs **Desktop and headless runtime** on the exact tagged
+source, alongside the five platform builds. Publication waits for both the
+four-platform native qualification suite and every release build to pass.
+You can also run the qualification workflow on main before tagging to catch
+failures earlier.
 
 ```sh
 npm version 0.2.0 --no-git-tag-version
@@ -203,7 +207,7 @@ git push origin main v0.2.0
 
 CI builds all five platforms (Mac arm64 and x64, Linux x64 and arm64 as an AppImage and a deb, Windows x64). A Mac build with a Developer ID is signed, notarized, stapled and checked by Gatekeeper before anything uploads. Then the publish job writes `SHA256SUMS`, attests every file, signs the feed for `latest`, creates the version's release, writes `downloads-latest.json` and rebuilds the website. The notes come from `desktop/release-notes/<version>.txt` when the release commit adds one: plain lines written for people, with no Markdown, the most important three first since the update card shows three. Without one, they are the `feat:` and `fix:` commit subjects since the previous tag. Everyone on `latest` updates at their next quiet moment.
 
-Each platform builds on its own, and the publish job waits for all five, so nothing publishes until every platform passes. When one fails, the others keep going: **Re-run failed jobs** rebuilds only that platform, then publishes. Two failures have come and gone on a re-run. On Windows, Node sometimes aborts while exiting after packaging is done (libuv's `UV_HANDLE_CLOSING` assertion, nodejs/node#56645), which `desktop/windows-package.sh` lets through once packaging printed its last lines, with a warning. And GitHub sometimes can't find a Mac arm64 runner ("not acquired by Runner"), which cancels that job.
+Each platform builds on its own, and the publish job waits for all five builds and all four native qualification jobs. Qualification reports are kept as Actions artifacts, separate from the release downloads. Nothing publishes until every platform passes. When one fails, the others keep going: **Re-run failed jobs** rebuilds only that platform, then publishes. Two failures have come and gone on a re-run. On Windows, Node sometimes aborts while exiting after packaging is done (libuv's `UV_HANDLE_CLOSING` assertion, nodejs/node#56645), which `desktop/windows-package.sh` lets through once packaging printed its last lines, with a warning. And GitHub sometimes can't find a Mac arm64 runner ("not acquired by Runner"), which cancels that job.
 
 Notarizing rides out the network drops GitHub's Mac runners have (`desktop/notarize.mjs`). Packaging uploads the app again if an upload fails before Apple returns a submission id, prints that id, then checks on that one submission for up to an hour, retrying timeouts and lost connections, and staples the ticket. If Apple finds the app Invalid, the build fails with the reasons from Apple's log. If a run stops anyway, `xcrun notarytool info <id>` with the same Apple credentials says what became of it.
 
