@@ -81,6 +81,8 @@ If an update fails, you’ll see a warning and the events Ri already knows. Othe
 
 When you turn off **Show in Ri's Calendar** for an account, its events disappear from every date, including dates you’ve already opened.
 
+In a narrow window, the top bar shortens budget warnings to keep your next event’s time visible. Click the event to see its full title and the rest of your day.
+
 In **Report**, changing dates loads the report for that range. Copying and saving become available when that report arrives.
 
 When you join a Google Meet from Calendar, Ri asks Google to use the email of the connected calendar account. Sign in to that Google account in the browser that opens the link. Google may still ask you to choose an account or sign in.
