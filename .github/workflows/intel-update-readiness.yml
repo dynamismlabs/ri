@@ -1,0 +1,91 @@
+name: Verify packaged startup readiness
+on:
+  push:
+    branches: [codex/intel-update-readiness]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    env:
+      RI_SEARCH_MODEL_DOWNLOAD: 'off'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1
+        with:
+          install: false
+          node-version-file: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '26.5.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the retained release source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/treyhuffine/ri/actions/runs/49990153623 --jq .head_sha)" = 389179c5fcb73d0ab5850254489fe903f28efa2c
+          test "$(node -p process.platform)" = darwin
+          test "$(node -p process.arch)" = x64
+          git fetch --no-tags --depth=1 origin 389179c5fcb73d0ab5850254489fe903f28efa2c
+          git diff --exit-code 389179c5fcb73d0ab5850254489fe903f28efa2c -- src packages desktop/main.ts desktop/preload.ts desktop/viewer-readiness.ts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ri-darwin-x64
+          run-id: 49990153623
+          github-token: ${{ github.token }}
+          path: release-build
+      - name: Unpack the unchanged signed app and runtime
+        run: |
+          python3 - <<'PYTHON'
+          import pathlib, subprocess, tarfile, os, hashlib, json
+          files = pathlib.Path('release-build')
+          zips = list(files.rglob('*.zip'))
+          archives = list(files.rglob('ri-runtime-0.1.9-darwin-x64.tar.gz'))
+          assert len(zips) == 1 and len(archives) == 1
+          pathlib.Path('diagnostic-app').mkdir()
+          subprocess.run(['ditto', '-x', '-k', str(zips[0]), 'diagnostic-app'], check=True)
+          application = pathlib.Path('diagnostic-app/Ri.app').resolve()
+          subprocess.run(['codesign', '--verify', '--deep', '--strict', str(application)], check=True)
+          pathlib.Path('diagnostic-runtime').mkdir()
+          with tarfile.open(archives[0]) as package:
+              package.extractall('diagnostic-runtime', filter='data')
+          reports = pathlib.Path('release/qualification')
+          reports.mkdir(parents=True, exist_ok=True)
+          (reports / 'retained-artifacts.json').write_text(json.dumps({str(p): hashlib.file_digest(p.open('rb'), 'sha256').hexdigest() for p in [zips[0], archives[0]]}, indent=2))
+          temporary = pathlib.Path(os.environ['RUNNER_TEMP'])
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              env.write(f'RI_DESKTOP_PACKAGE={application}\nRI_RUNTIME_PACKAGE={pathlib.Path("diagnostic-runtime").resolve()}\nRI_ACCEPTANCE_INSTALL_ROOT={temporary}/ri-intel-readiness-install\nTMPDIR={temporary}/ri-acceptance\n')
+          PYTHON
+      - name: Run the focused TLS readiness tests
+        run: pnpm desktop:test desktop/acceptance-readiness.test.ts
+      - name: Stage the retained release once
+        run: |
+          mkdir -p "$TMPDIR"
+          pnpm exec tsx desktop/stage-acceptance-release.ts
+      - name: Verify native features with the existing startup budget
+        run: pnpm exec tsx desktop/native-features-smoke.ts
+      - name: Repeat the complete signed updater and migration assertions
+        run: |
+          set -o pipefail
+          for attempt in 1 2; do
+            echo "Full updater readiness attempt $attempt"
+            pnpm exec tsx desktop/update-smoke.ts "$RI_RUNTIME_PACKAGE" | tee "release/qualification/updater-${attempt}.jsonl"
+          done
+      - name: Verify the remaining phone manifest and private-cache checks
+        run: |
+          pnpm exec playwright-core install chromium
+          pnpm exec tsx scripts/smoke-phone-web-app.ts | tee release/qualification/phone.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: intel-update-readiness-proof
+          path: |
+            release/qualification/*.json
+            release/qualification/*.jsonl
+            ${{ runner.temp }}/ri-acceptance/ri-native-features-smoke-*/report.json
+            ${{ runner.temp }}/ri-acceptance/ri-native-features-smoke-*/*.png
+          if-no-files-found: ignore
+          retention-days: 14
