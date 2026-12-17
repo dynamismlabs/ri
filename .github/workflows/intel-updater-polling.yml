@@ -1,0 +1,86 @@
+name: Verify Intel updater polling
+on:
+  push:
+    branches: [codex/intel-updater-polling]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    name: Updater trial ${{ matrix.trial }}
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2]
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    env:
+      RI_SEARCH_MODEL_DOWNLOAD: 'off'
+      TRIAL: ${{ matrix.trial }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1
+        with:
+          install: false
+          node-version-file: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '26.5.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the retained release source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/treyhuffine/ri/actions/runs/49990153623 --jq .head_sha)" = 389179c5fcb73d0ab5850254489fe903f28efa2c
+          test "$(node -p process.platform)" = darwin
+          test "$(node -p process.arch)" = x64
+          git fetch --no-tags --depth=1 origin 389179c5fcb73d0ab5850254489fe903f28efa2c
+          git diff --exit-code 389179c5fcb73d0ab5850254489fe903f28efa2c -- src packages desktop/main.ts desktop/preload.ts desktop/viewer-readiness.ts
+      - name: Run the focused HTTPS and read-only polling tests
+        run: pnpm desktop:test desktop/acceptance-readiness.test.ts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ri-darwin-x64
+          run-id: 49990153623
+          github-token: ${{ github.token }}
+          path: release-build
+      - name: Verify and unpack the unchanged runtime
+        run: |
+          python3 - <<'PYTHON'
+          import pathlib, tarfile, os, hashlib, json
+          archives = list(pathlib.Path('release-build').rglob('ri-runtime-0.1.9-darwin-x64.tar.gz'))
+          assert len(archives) == 1
+          with archives[0].open('rb') as handle:
+              digest = hashlib.file_digest(handle, 'sha256').hexdigest()
+          assert digest == '0965b259fe080e559019508278a5acdb930ad3076f4cc30fc8c2d0027acded94'
+          pathlib.Path('diagnostic-runtime').mkdir()
+          with tarfile.open(archives[0]) as package:
+              package.extractall('diagnostic-runtime', filter='data')
+          runtime = pathlib.Path('diagnostic-runtime').resolve()
+          assert json.loads((runtime / 'server/ri-release.json').read_text())['commit'] == '389179c5fcb73d0ab5850254489fe903f28efa2c'
+          reports = pathlib.Path('release/qualification')
+          reports.mkdir(parents=True, exist_ok=True)
+          (reports / 'retained-runtime.json').write_text(json.dumps({'sha256': digest, 'source': '389179c5fcb73d0ab5850254489fe903f28efa2c'}))
+          temporary = pathlib.Path(os.environ['RUNNER_TEMP']) / 'ri-updater-polling'
+          temporary.mkdir()
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              env.write(f'RI_RUNTIME_PACKAGE={runtime}\nTMPDIR={temporary}\n')
+          PYTHON
+      - name: Verify the full signed download, migration and controller handoff
+        run: |
+          set -o pipefail
+          pnpm exec tsx desktop/update-smoke.ts "$RI_RUNTIME_PACKAGE" | tee "release/qualification/updater-${TRIAL}.jsonl"
+      - name: Verify the remaining phone manifest and private-cache checks
+        if: matrix.trial == 1
+        run: |
+          set -o pipefail
+          pnpm exec playwright-core install chromium
+          pnpm exec tsx scripts/smoke-phone-web-app.ts | tee release/qualification/phone.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: intel-updater-polling-${{ matrix.trial }}
+          path: release/qualification/*
+          if-no-files-found: ignore
+          retention-days: 14
