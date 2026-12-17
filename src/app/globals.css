@@ -121,13 +121,14 @@ html[data-ri-desktop='darwin'] [data-slot='sheet-content']:is([data-side='left']
 
 @container top-hud (width < 72rem) {
   .top-hud-row { gap: 0.5rem; }
-  .hud-work-detail { display: none; }
+  /* Keep the calendar countdown visible beside a long budget warning. */
+  .hud-work-detail, .hud-budget-label { display: none; }
+  .hud-budget-short { display: inline; }
 }
 
 @container top-hud (width < 56rem) {
   .hud-view-label, .hud-work-label, .hud-create-label,
-  .hud-budget-label, .hud-calendar-overlap, .hud-calendar-invite-detail { display: none; }
-  .hud-budget-short { display: inline; }
+  .hud-calendar-overlap, .hud-calendar-invite-detail { display: none; }
 }
 
 @theme inline {

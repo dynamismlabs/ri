@@ -71,4 +71,18 @@ In a team, search has **Chats** in place of **Stream**.
 
 Calendar includes all 24 hours, so you can scroll to early or late events. It usually opens around 7 AM, or just before an earlier event. When today is shown, the opening position keeps now and the next two hours in view. The number of hours you see at once depends on the space available. Scrolling by hand keeps your place while you read.
 
+You can see dates and hours as soon as you open Calendar. **Loading events** means Ri is still waiting for your calendars. Task deadlines and agent work can appear while you wait.
+
+Day and Week share events, so you can switch views while Ri checks for updates. Ri also loads the previous and next day or week in the background. On a phone, it loads just the neighboring days. Visited dates stay in memory for 30 minutes after you leave them.
+
+Ri checks the dates on screen every five minutes. When you return to Ri, it checks again if the last update was over a minute ago. Choose **Refresh calendar** to check now.
+
+If an update fails, you’ll see a warning and the events Ri already knows. Other calendars still update, including canceled meetings. Ri shows free time once it has checked every calendar that can block your time.
+
+When you turn off **Show in Ri's Calendar** for an account, its events disappear from every date, including dates you’ve already opened.
+
+In a narrow window, the top bar shortens budget warnings to keep your next event’s time visible. Click the event to see its full title and the rest of your day.
+
+In **Report**, changing dates loads the report for that range. Copying and saving become available when that report arrives.
+
 When you join a Google Meet from Calendar, Ri asks Google to use the email of the connected calendar account. Sign in to that Google account in the browser that opens the link. Google may still ask you to choose an account or sign in.
