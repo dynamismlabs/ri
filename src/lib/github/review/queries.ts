@@ -98,6 +98,9 @@ export function recordCreatedPull(row: ChatEventRecord) {
 type Handoff = Pick<WorkResultRecord, 'id' | 'sourceChatSessionId' | 'links' | 'body' | 'walkthrough'>;
 export function recordHandoffPulls(result: Handoff) {
   if (!result.sourceChatSessionId) return;
+  for (const change of result.walkthrough?.changes ?? []) {
+    if (change.number) link({ repo: change.repo, number: change.number }, result.sourceChatSessionId, 'handoff', result.id);
+  }
   const text = [result.body, result.walkthrough?.details,
     ...[...result.links, ...result.walkthrough?.tryIt ?? []].map(l => l.kind === 'url' ? l.url : '')].join('\n');
   for (const ref of pullRequestRefs(text)) link(ref, result.sourceChatSessionId, 'handoff', result.id);
@@ -112,6 +115,37 @@ export function indexHandoffPage(before?: string) {
     .orderBy(desc(workResults.id)).limit(50).all();
   getDb().transaction(() => { for (const row of rows) recordHandoffPulls(row); });
   return rows.length === 50 ? rows[49].id : undefined;
+}
+
+// Only indexed session rows. A URL in prose is useful for navigation but
+// cannot supersede a verified handoff or establish ownership of a change.
+export function chatChanges(sessionId: string) {
+  const results = getDb().select({ id: workResults.id, walkthrough: workResults.walkthrough })
+    .from(workResults).where(eq(workResults.sourceChatSessionId, sessionId))
+    .orderBy(desc(workResults.createdAt), desc(workResults.id)).limit(50).all();
+  const created = getDb().select({ repo: links.repo, number: links.number })
+    .from(links).where(and(eq(links.sessionId, sessionId), eq(links.source, 'created')))
+    .orderBy(desc(links.createdAt)).limit(50).all();
+  const seen = new Set<string>();
+  const rows = [];
+  for (const result of results) {
+    for (const change of result.walkthrough?.changes ?? []) {
+      const repo = change.repo.toLowerCase();
+      const branch = repo + ':' + change.branch;
+      const key = change.number ? repo + '#' + change.number : branch;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      seen.add(branch);
+      rows.push({ repo, number: change.number, snapshot: { ...change, resultId: result.id } });
+    }
+  }
+  for (const row of created) {
+    const key = row.repo + '#' + row.number;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({ ...row, snapshot: null });
+  }
+  return rows;
 }
 
 export function reviewFolders() {

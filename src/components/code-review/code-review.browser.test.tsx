@@ -7,6 +7,8 @@ beforeAll(async () => {
     import React from 'react';
     import { createRoot } from 'react-dom/client';
     import { TipProvider } from '@/components/ui/tip';
+    import { AttachedChanges } from '@/components/chat-ui/references/attached-changes';
+    import { ChatComposer } from '@/components/chat-ui/chat-composer';
     import { CodeReview } from '@/components/code-review/code-review';
     import { QueryClientProvider } from '@tanstack/react-query';
     import { getQueryClient } from '@/lib/query/client';
@@ -16,12 +18,22 @@ beforeAll(async () => {
     document.addEventListener('click', e => {
       const ref = chatPullLink(e);
       if (ref) requestPull('home', ref);
-      if (e.target.closest('[data-chat-links]')) e.preventDefault();
+      if (e.target.closest('[data-chat-links] a')) e.preventDefault();
     }, true);
     window.addEventListener('push', () => refreshCodeReview(getQueryClient()));
     document.documentElement.classList.toggle('dark',location.search.includes('dark'));
+    const attached = location.search.includes('attached');
+    const editor = { current: { insertPrChip: pr => document.body.dataset.insert = pr.url, insertTextAtCursor: text => document.body.dataset.insert = text } };
+    const changes = [
+      {repo:'acme/planner', number:1, snapshot:{headSha:'a'.repeat(40),baseSha:'b'.repeat(40),base:'main',number:1}},
+      {repo:'acme/site', number:1, snapshot:null},
+      {repo:'acme/tool', snapshot:{branch:'local',fileName:'123.patch',headSha:'a'.repeat(40),baseSha:'b'.repeat(40)}},
+    ];
+    const mentions = [{number:1, title:'Keep the selected day', state:'OPEN', url:'https://github.com/acme/planner/pull/1'}];
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={getQueryClient()}>
-      <TipProvider><div style={{height:'100vh'}}><CodeReview active onAsk={url => document.body.dataset.draft=url} /></div></TipProvider>
+      <TipProvider>
+        {attached && <ChatComposer><AttachedChanges editor={editor} touch={innerWidth<500} changes={changes} mentions={mentions} /></ChatComposer>}
+        <div style={{height:attached?'80vh':'100vh'}}><CodeReview active onAsk={url => document.body.dataset.draft=url} /></div></TipProvider>
     </QueryClientProvider>);
   `, [{
     name: 'isolated-review',
@@ -89,6 +101,7 @@ async function screen(width: number, theme: string) {
         patch: '@@ -1 +1 @@\n-const day = today;\n+const day = selected;' } : { ok: true };
     await route.fulfill({ json: { result: { data } } });
   });
+  await page.route('**/api/attachments/123.patch', route => route.fulfill({body:'diff --git a/task b/task\n+Saved local change'}));
   await page.goto(fixture.url + '/?' + theme);
   return { page, submitted, errors, push: async () => {
     pushed = true;
@@ -139,7 +152,7 @@ for (const [width, theme] of [[1360, 'light'], [850, 'dark'], [375, 'dark']] as 
 it('puts the URL in the current chat draft without sending or navigating to the author', async () => {
   const { page } = await screen(1280, 'dark');
   try {
-    await page.getByRole('button', { name: 'Ask the current agent' }).click();
+    await page.getByRole('button', { name: 'Insert pull request in message' }).click();
     expect(await page.locator('body').getAttribute('data-chat')).toBeNull();
     expect(await page.locator('body').getAttribute('data-draft')).toBe(pr(1).url);
     expect(await page.getByText('Ask in Keep the selected day').count()).toBe(0);
@@ -226,3 +239,31 @@ it('opens chat permalinks in the active panel and keeps drafts separate across P
     expect(await draft.inputValue()).toBe('Keep my draft');
   } finally { await page.close(); }
 });
+
+for (const width of [375, 1180]) {
+  it('keeps same-number PRs distinct, inserts drafts and guards a moved handoff at ' + width, async () => {
+    const { page, push, errors, submitted } = await screen(width, 'attached');
+    try {
+      const row = page.getByRole('group', { name: 'Attached changes', exact: true });
+      await row.getByRole('button', { name: 'Insert acme/planner #1 in message' }).click();
+      expect(await page.locator('body').getAttribute('data-insert')).toBe(pr(1).url);
+      await row.getByRole('link', { name: 'Open acme/planner #1' }).click();
+      await page.getByRole('heading', { name: titles[0] }).waitFor();
+      await push();
+      await page.getByText('The changes differ from the handoff', { exact: false }).waitFor();
+      const merge = page.getByRole('button', { name: 'Merge', exact: true });
+      expect(await merge.isDisabled()).toBe(true);
+      await page.getByText('Review current changes').click();
+      expect(await merge.isEnabled()).toBe(true);
+      await row.getByRole('button', { name: 'All attached changes' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Insert acme/site #1 in message' }).click();
+      expect(await page.locator('body').getAttribute('data-insert')).toBe('https://github.com/acme/site/pull/1 ');
+      await row.getByRole('button', { name: 'All attached changes' }).click();
+      await page.getByRole('dialog').getByRole('link', { name: 'Open acme/tool · local' }).click();
+      await page.getByText('+Saved local change').waitFor();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+      expect(submitted).toEqual([]);
+    } finally { await page.close(); }
+  });
+}

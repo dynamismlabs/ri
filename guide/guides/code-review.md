@@ -17,9 +17,17 @@ A chat with a known pull request can open it directly. Use the back arrow in a n
 
 Ri shows a saved copy while it checks GitHub. Use **Refresh pull requests** to check the list again. The three dots on a pull request let you refresh it, copy its link or open it on GitHub.
 
+## Work on several changes
+
+A chat shows its linked pull request, the ones it creates and changes the agent hands off above the message box. Open one to inspect it or use the plus beside it to put it in your draft. Choose the count or the three dots to see the rest. Hiding one lasts until you reopen the chat.
+
+A handoff can save changes from several repositories. Each has a short commit ID. **Local** opens a saved diff for a commit on your computer. You can have it reviewed without publishing anything. A review of the handoff covers those saved diffs, including after a branch moves. Uncommitted edits are outside that review.
+
+Open a pull request from the handoff to see its current status. If the changes differ, Ri pauses GitHub actions until you choose **Review current changes**. Check the new diff before you approve or merge.
+
 ## Ask the agent privately
 
-Choose the speech bubble to add the pull request link to the current chat. You can ask a question or give instructions. You decide when to send the message. It stays in Ri.
+Choose the plus in Code review to add the pull request link to the current chat. You can ask a question or give instructions. You decide when to send the message. It stays in Ri.
 
 To start a separate chat, choose **New chat with this pull request** under the three dots. To see the work behind the change, open a linked [chat or handoff](/docs/concepts/chats) under **In Ri** on the summary.
 

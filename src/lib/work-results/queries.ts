@@ -161,6 +161,7 @@ export interface ReportWorkResultInput {
 export interface WorkResultOrigin {
   sourceChatSessionId?: string | null;
   sourceEventId?: string | null;
+  snapshots?: { change: NonNullable<WorkResultWalkthrough['changes']>[number]; file: Attachment }[];
   /** Trusted execution-computer observation, never a caller assertion. */
   codeRevision?: WorkResultCodeRevision | null;
   /** Server-owned policy preparation, committed atomically with a new primary snapshot. */
@@ -256,7 +257,9 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
       ? hydrateRow(selectedSourceEvent).attachments ?? [] : [];
     // Details can name an attached file inline like the body does.
     const markdown = input.walkthrough?.details ? `${input.body}\n\n${input.walkthrough.details}` : input.body;
-    const attachments = validateAttachments(markdown, input.attachments ?? sourceAttachments, actor.userId);
+    const attachments = validateAttachments(markdown, [
+      ...input.attachments ?? sourceAttachments, ...origin.snapshots?.map(s => s.file) ?? [],
+    ], actor.userId);
     if (actor.source === 'human' && origin.sourceEventId && input.attachments !== undefined) {
       const original = validateAttachments(input.body, sourceAttachments, actor.userId);
       const manifest = (files: Attachment[]) => [...files].sort((a, b) => a.fileName.localeCompare(b.fileName));
@@ -267,7 +270,9 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
     const links = input.links ?? [];
     validateLinks(links, actor.userId);
     validateLinks(input.walkthrough?.tryIt ?? [], actor.userId);
-    const walkthrough = input.walkthrough ?? null;
+    const walkthrough = origin.snapshots
+      ? { ...input.walkthrough, changes: origin.snapshots.map(s => s.change) }
+      : input.walkthrough ?? null;
     const codeIdentity = (revision: WorkResultCodeRevision | null | undefined) => revision?.checkpointRef
       ? ['checkpoint', revision.commitSha, revision.checkpointRef]
       : revision?.workingTreeState === 'clean' && revision.commitSha ? ['commit', revision.commitSha] : null;

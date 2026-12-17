@@ -85,6 +85,9 @@ import type {
 } from '@/components/chat/editor/mention-menu/types';
 import { ENTITY_PREVIEW_LIMIT } from '@/components/chat/editor/mention-menu/ranking';
 import type { IssueMentionItem, PrMentionItem } from '@/components/chat/editor/github-refs/types';
+import { AttachedChanges } from '@/components/chat-ui/references/attached-changes';
+import { useAttachedChanges } from '@/hooks/use-code-review';
+import { useOpenablePr } from '@/hooks/use-execution-actions';
 import { usePrList } from '@/hooks/use-prs';
 import { useIssueList } from '@/hooks/use-issues';
 import { useHarnessModels } from '@/hooks/use-harness-models';
@@ -467,7 +470,10 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // chats can reach each other: a team chat has no coordination.
     const mentionAgents = useMentionAgents(chatCapabilities.coordination !== false);
     // `@scratchpad` names the workstream's pad, so only a chat in one offers it.
-    const executionId = useSession(sessionId || null).data?.executionId ?? null;
+    const session = useSession(sessionId || null).data;
+    const executionId = session?.executionId ?? null;
+    const attached = useAttachedChanges(!storageScope && !externalConversation ? sessionId : null);
+    const linked = useOpenablePr(!storageScope && session?.prNumber ? session : undefined);
     const inWorkstream = !!executionId;
     // The pad `@scratchpad` shares is taken from what this window has loaded,
     // so the message box loads it wherever it is (a chat beside its agent shows
@@ -1047,6 +1053,10 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         {/* No top padding: a band of solid background above the card would
             cut scrolling transcript text off short of the card's edge. */}
         <ChatComposer disabled={disabled && !showStopButton} hint="⇧⇥ to cycle modes" status={statusLine} statusIsError={statusIsError} reserveStatus={voiceActive}>
+            {sessionId && !storageScope && !externalConversation && (
+              <AttachedChanges key={sessionId} changes={attached.data} linked={linked?.url} mentions={prMentions}
+                touch={touchFirst} editor={editorRef} disabled={disabled} />
+            )}
             {externalConversation && <p className="break-words px-3 pt-2 text-xs text-muted-foreground" role="status">
               {externalConversation.provider === 'slack' ? 'Slack' : 'Buzz'} · {externalConversation.name} · {externalConversation.enabled ? `Shared with ${externalConversation.channelId}. Messages and replies return there.` : 'External delivery is paused.'}
               {externalConversation.team && ' Visible to the Ri team.'}

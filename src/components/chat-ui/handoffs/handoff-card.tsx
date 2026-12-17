@@ -2,6 +2,8 @@
 
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowRight, Check, ChevronDown, ChevronUp, ExternalLink, GitPullRequest, Globe, Loader2, Monitor, ScanSearch, Signpost, Square, User } from 'lucide-react';
+import { changeAttributes } from '@/lib/client/pull-navigation';
+import { attachmentUrl } from '@/lib/attachments/view';
 import { HomeLink } from '@/components/home/home-link';
 import { Button } from '@/components/system/button';
 import { ChoiceRow } from '@/components/system/choice-row';
@@ -58,14 +60,27 @@ export function HandoffLinks({ result }: { result: WorkResultRecord }) {
   const onHost = useOnHost();
   const pr = useBoundPr(result);
   const { open, localOnly } = handoffOpenLinks(result.walkthrough?.tryIt ?? [], onHost);
-  const references = [...result.links];
+  const changes = result.walkthrough?.changes ?? [];
+  const targets = changes.map(change => ({
+    change, url: change.number ? 'https://github.com/' + change.repo + '/pull/' + change.number : attachmentUrl(change.fileName),
+  }));
+  const references = result.links.filter(link => link.kind !== 'url' || !targets.some(t => sameUrl(t.url, link.url)));
   if (pr && !references.some((link) => link.kind === 'url' && sameUrl(link.url, pr.url))) {
     const number = prNumberFromUrl(pr.url);
     references.unshift({ kind: 'url', label: number ? `PR #${number}` : 'Pull request', url: pr.url });
   }
-  if (!open.length && !references.length && !localOnly) return null;
+  if (!targets.length && !open.length && !references.length && !localOnly) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2" aria-label="Links">
+    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2" aria-label="Links" data-handoff="links">
+      {targets.map(({ change, url }) => (
+        <Button asChild data-handoff="action" key={url} size="sm">
+          <a href={url} {...changeAttributes(change)} target="_blank" rel="noopener noreferrer">
+            {change.number && <GitPullRequest />}
+            <span className="min-w-0 truncate">{change.number ? change.repo + ' #' + change.number : 'Local · ' + change.branch}</span>
+            <code>{change.headSha.slice(0, 8)}</code>
+          </a>
+        </Button>
+      ))}
       {(open.length > 0 || localOnly) && (
         <div className="flex flex-wrap gap-2">
           {open.map((link, index) => <HandoffLink key={`o${index}`} resultId={result.id} link={link} open />)}
@@ -104,7 +119,8 @@ function HandoffLink({ resultId, link, open, checks }: { resultId: string; link:
 
 /** Pictures and PDFs as thumbnails that open and page through, other files as chips. */
 export function HandoffFiles({ result }: { result: WorkResultRecord }) {
-  const { pictures, others } = splitHandoffFiles(result.attachments ?? []);
+  const files = (result.attachments ?? []).filter(file => !result.walkthrough?.changes?.some(c => c.fileName === file.fileName));
+  const { pictures, others } = splitHandoffFiles(files);
   if (!pictures.length && !others.length) return null;
   return (
     <div className="space-y-2">

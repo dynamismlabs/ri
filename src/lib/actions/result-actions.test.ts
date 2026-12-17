@@ -39,6 +39,51 @@ describe('signed handoff action surface', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  it('reviews the delivered commits independently of the chat folder, retries, and later pushes', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const q = await import('@/lib/db/queries');
+    const { runAction } = await import('./dispatch');
+    const { captureWorkResultReviewScope, buildWorkResultReviewBrief } = await import('@/lib/work-results/runtime');
+    const repo = path.join(root, 'project');
+    fs.mkdirSync(repo);
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+      '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' }).trim();
+    git('init', '-q', '-b', 'main');
+    git('commit', '--allow-empty', '-qm', 'Base');
+    const base_sha = git('rev-parse', 'HEAD');
+    git('checkout', '-qb', 'feature');
+    fs.writeFileSync(path.join(repo, 'change.txt'), 'delivered');
+    git('add', 'change.txt');
+    git('commit', '-qm', 'Feature');
+    const head_sha = git('rev-parse', 'HEAD');
+    git('checkout', '-q', 'main');
+    fs.writeFileSync(path.join(repo, 'unrelated'), 'another chat');
+    const ws = q.createWorkspace({ name: 'Project', cwd: repo, isGit: true });
+    const session = q.createChatSession({ harness: 'codex', type: 'coordinator', userId: 'local', workspaceId: ws.id });
+    const ctx = { remote: true, actor: { source: 'ai' as const, sessionId: session.id } };
+    const change = { repo: 'project', branch: 'feature', head_sha, base_sha };
+    const input = { request_id: 'pin', body: 'Delivered', details: 'Check the feature', changes: [change] };
+    const first = await runAction('report_result', input, ctx);
+    expect(first.error).toBeUndefined();
+    const id = (first.result as { result_id: string }).result_id;
+    const detail = q.getWorkResult(id)!;
+    expect(detail.result.codeRevision).toBeNull();
+    expect(detail.result.walkthrough?.changes).toMatchObject([{ headSha: head_sha, baseSha: base_sha }]);
+    const name = path.join(root, 'attachments', detail.result.attachments![0].fileName);
+    expect(fs.readFileSync(name, 'utf8')).toContain('+delivered');
+    git('branch', '-f', 'feature', base_sha);
+    expect((await runAction('report_result', input, ctx)).result).toMatchObject({ idempotent_replay: true });
+    expect((await runAction('report_result', { ...input, request_id: 'stale' }, ctx)).error?.code).toBe('conflict');
+    const scope = await captureWorkResultReviewScope(detail);
+    expect(scope.requested.repository).toBeNull();
+    expect(scope.observed?.drift).toBe(false);
+    const brief = buildWorkResultReviewBrief(detail, scope);
+    expect(brief).toContain(head_sha);
+    expect(brief).toContain('Check the feature');
+    fs.writeFileSync(name, Buffer.alloc(fs.statSync(name).size));
+    expect((await captureWorkResultReviewScope(detail)).observed?.drift).toBe(true);
+  }, 30000);
+
   it('gates discovery and rejects stale calls, but keeps reads and committed retries available', async () => {
     const { discoverableResultActions } = await import('./result-actions');
     const { runAction } = await import('./dispatch');
