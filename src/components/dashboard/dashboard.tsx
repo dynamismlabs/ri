@@ -175,7 +175,6 @@ export function DashboardShell() {
       const ref = chatPullLink(event);
       if (!ref || (activeView.kind === 'execution' && activeView.history)) return;
       event.preventDefault();
-      event.stopPropagation();
       requestPull(activeView.kind === 'execution' ? activeView.id : activeView.kind === 'agent' ? 'agent:' + activeView.id : 'home', ref);
       open();
     };
