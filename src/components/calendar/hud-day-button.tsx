@@ -34,7 +34,7 @@ const TICK_MS = 30_000;
 
 export function HudDayButton() {
   const today = todayLocalDate();
-  const { data } = useDayShape(today, 1);
+  const { data, isError } = useDayShape(today, 1);
   const prefetch = usePrefetchDayShape();
   const [open, setOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -109,7 +109,7 @@ export function HudDayButton() {
   const { text, tone, event } = hudLabel(data.days[0], data.status, now);
   const fullLabel = event ? [event.title, event.timing, event.overlap].filter(Boolean).join(' ') : text;
   const stale = now.getTime() - Date.parse(data.asOf) > STALE_MS;
-  const degraded = data.status === 'degraded' || data.status === 'error';
+  const degraded = isError || data.status === 'degraded';
 
   const openDay = () => {
     setOpen(false);
