@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTypedDate, parseTypedMoment } from './date-input';
+import { durationFromNow, parseTypedDate, parseTypedMoment } from './date-input';
 
 // A Wednesday.
 const now = new Date(2026, 10, 4, 12, 0);
@@ -53,6 +53,18 @@ describe('parseTypedDate', () => {
   });
 });
 
+describe('durationFromNow', () => {
+  it('adds the chosen unit as elapsed time', () => {
+    expect(durationFromNow(45, 'minutes', now)).toEqual(new Date(2026, 10, 4, 12, 45));
+    expect(durationFromNow(15, 'hours', now)).toEqual(new Date(2026, 10, 5, 3));
+    expect(durationFromNow(2, 'days', now)).toEqual(new Date(2026, 10, 6, 12));
+  });
+
+  it.each([0, -1, NaN, Infinity, 1e15])('rejects %s instead of saving an invalid date', (amount) => {
+    expect(durationFromNow(amount, 'days', now)).toBeNull();
+  });
+});
+
 describe('parseTypedMoment', () => {
   // Tuesday, Dec 15 2026, 4:30 PM local.
   const at = new Date(2026, 11, 15, 16, 30);
@@ -74,7 +86,7 @@ describe('parseTypedMoment', () => {
     expect(parseTypedMoment(text, at)).toEqual(expected);
   });
 
-  it.each(['', '   ', 'soon-ish', '0h', 'today', 'yesterday'])('refuses %j, which is not a time ahead', (text) => {
+  it.each(['', '   ', 'soon-ish', '0h', '9999999999999d', 'today', 'yesterday'])('refuses %j, which is not a time ahead', (text) => {
     expect(parseTypedMoment(text, at)).toBeNull();
   });
 });

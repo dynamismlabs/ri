@@ -1,7 +1,7 @@
 'use client';
 
 import { IconButton } from '@/components/system/icon-button';
-import { StatusBadge } from '@/components/system/status-badge';
+import { HideBadgeControl } from '@/components/deck/deadline-badge-picker';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/core';
@@ -320,8 +320,8 @@ export function ScratchpadButton({ variant = 'hud' }: { variant?: 'hud' | 'phone
  * the deck as a tab of its own.
  *
  * It carries the Deck badge (docs/deck-layout.md, "Deadlines badge"): the
- * tasks overdue or due today, red when any is overdue. With a count the
- * button widens so the badge sits on its corner, clear of the icon.
+ * tasks overdue or due today, red when any is overdue. The count and Deck
+ * are sibling buttons with separate click targets and keyboard stops.
  */
 export function DeckBesideButton() {
   const available = useScratchpadAvailable();
@@ -329,15 +329,18 @@ export function DeckBesideButton() {
   const columnOpen = useScratchpadColumnOpen();
   const view = useBesideView();
   const { goHome, showPanelTab } = useDashboard();
-  const { badge } = useDeadlineBadge({ enabled: available });
+  const { badge, hide } = useDeadlineBadge({ enabled: available });
+  const deckButton = useRef<HTMLButtonElement>(null);
   if (!available || tier === null || tier === 'phone') return null;
   const wide = tier === 'desktop';
   const open = wide && columnOpen && view === 'deck';
   const summary = badge.count > 0 ? deadlineBadgeSummary(badge) : '';
   const purpose = wide ? 'Deck beside this screen' : 'Open the deck';
   return (
+    <div className="inline-flex shrink-0 items-center">
       <IconButton
         type="button"
+        ref={deckButton}
         aria-pressed={wide ? open : undefined}
         onClick={() => {
           if (!wide) {
@@ -347,35 +350,17 @@ export function DeckBesideButton() {
           else showDeckBeside();
         }}
         label={summary ? `Deck, ${summary}` : 'Deck'}
-        tooltip={summary ? `${purpose}. ${summary}` : purpose}
+        tipAlign="end"
+        tooltip={summary ? `${purpose}. ${summary}.\nSelect the number to hide it.`
+          : badge.hidden ? `${purpose}.\nShow the badge under Deadlines.` : purpose}
         variant="ghost"
         size="sm"
         data-deadline-count={badge.count || undefined}
         className="relative flex items-center justify-center"
-        style={badge.count > 0 ? { width: 40, minWidth: 40, justifyContent: 'flex-start', paddingLeft: 7 } : undefined}
       >
         <Layers3 size={14} />
-        {badge.count > 0 && <DeadlineCountBadge count={badge.count} tone={badge.tone} />}
       </IconButton>
-  );
-}
-
-/** The count on the Deck button's corner: the system's solid count badge,
- *  red when anything is overdue. Inline type and ink: the button family
- *  resets its spans' color and size. */
-function DeadlineCountBadge({ count, tone }: { count: number; tone: 'late' | 'today' | null }) {
-  return (
-    <StatusBadge
-      data-slot="deadline-count"
-      data-tone={tone ?? undefined}
-      aria-hidden
-      appearance="solid"
-      size="count"
-      tone={tone === 'late' ? 'danger' : 'warning'}
-      className="pointer-events-none absolute -right-1 -top-1"
-      style={{ color: 'var(--pane)', fontSize: 10, lineHeight: '14px', fontWeight: 600, boxShadow: '0 0 0 2px var(--background)' }}
-    >
-      {count}
-    </StatusBadge>
+      {badge.count > 0 && <HideBadgeControl badge={badge} hide={hide} deckButton={deckButton} />}
+    </div>
   );
 }

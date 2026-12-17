@@ -39,6 +39,14 @@ Each deadline in the deck can be dealt with right where it is:
 - **Snooze it.** Point at a task and select the timer to pick a day. The task keeps its deadline but leaves your deck and the count until that day. It stays in the list, dimmed, saying when it comes back. Select the timer again to change the day or clear it.
 - **Open it.** Select anywhere else on the task.
 
-Sometimes you've seen what's due and you'll get to it later. Select **Hide badge** in the deadlines heading to quiet the count for a while: **1 hour**, **Until tomorrow**, or type a time like "3pm" or "2h". Hiding changes no task and only applies on that device. The count comes back when the time is up, or sooner if another task comes due. While it's hidden, the same button shows until when. Select it to change the time or to **Show now**.
+## Hide the Deck badge
+
+Once you've seen what's due, you can hide the number on the **Deck** button in the top bar or on the **Deck** tab. Your tasks stay visible and their dates stay the same.
+
+Point at the number in the top bar. It turns into a crossed-out eye. Select it to choose how long to hide the count. The **Deck** icon still opens the deck. On any device, you can also select **Hide Deck badge** beside **Deadlines** in the deck.
+
+Pick **30 min**, **1 hour** or **Until tomorrow**. The last option lasts until midnight. For a custom duration, enter a number and choose minutes, hours or days. You'll see when the count will return before you select **Hide**. If you already know the time, select **Type a time** and enter something like "3pm" or "tomorrow at 9am".
+
+This only affects the device you're using. The count comes back when the time is up, or sooner if another task comes due. To change the time or **Show now**, select the return time beside **Deadlines**.
 
 The deck is part of your own Ri. A team has no deck.

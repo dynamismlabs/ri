@@ -16,6 +16,16 @@ export function parseTypedDate(text: string, now: Date = new Date()): string | n
 
 const DURATION = /^(?:in\s+)?(\d+(?:\.\d+)?)\s*(m|mins?|minutes?|h|hrs?|hours?|d|days?)$/i;
 
+export const DURATION_UNITS = ['minutes', 'hours', 'days'] as const;
+export type DurationUnit = (typeof DURATION_UNITS)[number];
+const UNIT_MS = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
+
+/** A duration is elapsed time. "1 day" is 24 hours, distinct from "until tomorrow". */
+export function durationFromNow(amount: number, unit: DurationUnit, now: Date = new Date()): Date | null {
+  const at = new Date(now.getTime() + amount * UNIT_MS[unit]);
+  return at > now ? at : null;
+}
+
 /**
  * Read typed text as a moment to wait until ("3pm", "2h", "in 90 min",
  * "tomorrow 9am", "fri", "tonight"), or null when nothing in it reads as a
@@ -30,8 +40,7 @@ export function parseTypedMoment(text: string, now: Date = new Date()): Date | n
   if (duration) {
     const amount = Number(duration[1]);
     const unit = duration[2][0].toLowerCase();
-    const ms = unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : 86_400_000;
-    return amount > 0 ? new Date(now.getTime() + amount * ms) : null;
+    return durationFromNow(amount, unit === 'm' ? 'minutes' : unit === 'h' ? 'hours' : 'days', now);
   }
   const start = casual.parse(trimmed, now, { forwardDate: true })[0]?.start;
   if (!start) return null;
