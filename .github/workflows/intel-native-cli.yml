@@ -57,7 +57,9 @@ jobs:
               env.write(f'RI_DESKTOP_PACKAGE={application}\nRI_ACCEPTANCE_INSTALL_ROOT={temporary}/ri-intel-cli-install\nTMPDIR={temporary}/ri-acceptance\n')
           PYTHON
       - name: Measure cold and warm packaged CLI startup
-        run: node desktop/cli-startup-diagnostic.mjs diagnostic-runtime release/qualification
+        run: |
+          mkdir -p "$TMPDIR"
+          node desktop/cli-startup-diagnostic.mjs diagnostic-runtime release/qualification
       - name: Stage the retained release once
         run: |
           mkdir -p "$TMPDIR"
