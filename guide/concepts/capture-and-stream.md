@@ -12,6 +12,8 @@ A thought you don't write down keeps nagging at you. Capture is the fastest way 
 - **Any app on your computer:** in the desktop app, turn on **Global Quick Capture** in **Settings**, under **This computer**. It's off until you turn it on, and then ⌘⇧K (Ctrl+Shift+K) opens Quick Capture from any app. You can change the keys there.
 - **Other agents and automations:** agents you connect from Claude, ChatGPT and other tools can add to your Stream, but never read it. See [Use Ri from other agents](/docs/guides/other-agents). An iPhone Shortcut or a script can post text (JSON with a `text` field), a voice memo or an image to `/api/capture` at your Ri's address, with a device key from `ri pair` (the token in the pairing link it prints) as a bearer token.
 
+To change the desktop controls while a note is open, choose **Desktop Settings** from Ri's application menu. Returning to Quick Capture keeps your note and saved capture draft.
+
 When you capture an image, Ri saves it and reads it for you, so a photo of a whiteboard becomes text you can search. Add a line with it to say what you want, like "just the phone numbers".
 
 ## The Stream
