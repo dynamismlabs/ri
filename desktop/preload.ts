@@ -5,7 +5,9 @@ import type { DesktopConnectionAction, DesktopConnectionState } from '../src/lib
 // No Node, filesystem, arbitrary IPC, or credentials cross this bridge.
 if (process.isMainFrame) {
   if (typeof document !== 'undefined') observeDesktopTheme(document, theme => ipcRenderer.send('desktop:appearance', theme));
-  const local = ipcRenderer.sendSync('desktop:bridge-mode') === 'local';
+  const binding = ipcRenderer.sendSync('desktop:bridge-mode') as { mode?: unknown; document?: unknown };
+  const local = binding?.mode === 'local';
+  const viewerDocument = typeof binding?.document === 'string' ? binding.document : undefined;
   contextBridge.exposeInMainWorld('riDesktop', Object.freeze({
     platform: process.platform,
     openExternal: (url: string): Promise<void> => ipcRenderer.invoke('desktop:open-external', url),
@@ -18,8 +20,8 @@ if (process.isMainFrame) {
     onOpenSettings: (callback: () => void) => {
       const listener = () => callback();
       ipcRenderer.on('desktop:open-settings', listener);
-      ipcRenderer.send('desktop:settings-ready');
-      return () => { ipcRenderer.removeListener('desktop:open-settings', listener); ipcRenderer.send('desktop:settings-closed'); };
+      ipcRenderer.send('desktop:settings-ready', viewerDocument);
+      return () => { ipcRenderer.removeListener('desktop:open-settings', listener); ipcRenderer.send('desktop:settings-closed', viewerDocument); };
     },
     onConnectionChange: (callback: (state: DesktopConnectionState) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, state: DesktopConnectionState) => callback(state);
@@ -34,7 +36,7 @@ if (process.isMainFrame) {
     onQuickCapture: (callback: () => void) => {
       const listener = () => callback();
       ipcRenderer.on('desktop:quick-capture', listener);
-      ipcRenderer.send('desktop:capture-ready');
+      ipcRenderer.send('desktop:capture-ready', viewerDocument);
       return () => ipcRenderer.removeListener('desktop:quick-capture', listener);
     },
     onPrepareBackground: (callback: () => boolean) => {

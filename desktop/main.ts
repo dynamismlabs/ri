@@ -53,6 +53,7 @@ import { hasLoginSupervision } from '../src/lib/service/supervision-state';
 import { localDeviceMenu } from './local-device-menu';
 import { isLocalViewer, isViewerReload, trustedViewerFrame, viewerPermission, viewerNotificationAction } from './viewer-trust';
 import { ViewerTransitions } from './viewer-transitions';
+import { createViewerReadiness } from './viewer-readiness';
 import { signInDesktopSession } from './session-auth';
 import { automatedFailure, connectionFailure } from './connection-failure';
 import { CLOSE_ANSWER_MS, closeDialogDetail, closeHold, closeHoldLog, type CloseHold } from './close-guard';
@@ -184,8 +185,7 @@ let tray: ReturnType<typeof createDesktopTray>;
 let updatingShell = false;
 const desktopLogin = createDesktopLogin({ app });
 let captureShortcut: CaptureShortcut | undefined;
-let captureReady = false;
-let settingsReady = false;
+const viewerReadiness = createViewerReadiness();
 let capturePending = false;
 let activity: DesktopActivity | undefined;
 let activityState: DesktopActivitySnapshot = { connection: 'connecting' };
@@ -282,7 +282,7 @@ function requestQuickCapture() {
 }
 
 function deliverCapture() {
-  if (!capturePending || !captureReady || !window || window.isDestroyed() || quitting || preparation || preparingClose || navigating || updatingShell) return;
+  if (!capturePending || !viewerReadiness.has('capture') || !window || window.isDestroyed() || quitting || preparation || preparingClose || navigating || updatingShell) return;
   capturePending = false;
   window.webContents.send('desktop:quick-capture');
 }
@@ -1198,7 +1198,7 @@ async function start() {
     else void quit(true);
   });
   window.on('close', event => { if (!quitting) { event.preventDefault(); if (process.platform === 'win32') void quit(); else void hideWindow(); } });
-  window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { captureReady = false; settingsReady = false; } });
+  window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) viewerReadiness.reset(); });
   ipcMain.on('desktop:appearance', (event, theme: unknown) => {
     if (!trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id,
       mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin })) return;
@@ -1207,16 +1207,17 @@ async function start() {
       sendLocalTheme();
     }
   });
-  ipcMain.on('desktop:capture-ready', event => {
+  ipcMain.on('desktop:capture-ready', (event, document: unknown) => {
     if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame || !appOrigin || !sameOrigin(event.senderFrame.url, appOrigin)) return;
-    captureReady = true; deliverCapture();
+    if (viewerReadiness.update(document, 'capture', true)) deliverCapture();
   });
   ipcMain.on('desktop:bridge-mode', event => {
-    event.returnValue = localViewer && trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id, mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin }) ? 'local' : 'viewer';
+    const trusted = trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id, mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin });
+    event.returnValue = trusted ? { mode: localViewer ? 'local' : 'viewer', document: viewerReadiness.begin(randomUUID()) } : { mode: 'viewer' };
   });
-  for (const channel of ['desktop:settings-ready', 'desktop:settings-closed']) ipcMain.on(channel, event => {
+  for (const channel of ['desktop:settings-ready', 'desktop:settings-closed']) ipcMain.on(channel, (event, document: unknown) => {
     if (!trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id, mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin })) return;
-    settingsReady = channel === 'desktop:settings-ready';
+    viewerReadiness.update(document, 'settings', channel === 'desktop:settings-ready');
   });
   ipcMain.handle('desktop:device-settings', (event, raw: unknown) => {
     if (!trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id, mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin })) throw new Error('Untrusted window');
@@ -1295,7 +1296,7 @@ async function start() {
     show: showWindow, hide: hideWindow, quit: () => { void quit(); },
     capture: requestQuickCapture,
     preferences: () => {
-      if (settingsReady && window && !window.isDestroyed()) { showAppWindow(); window.webContents.send('desktop:open-settings'); }
+      if (viewerReadiness.has('settings') && window && !window.isDestroyed()) { showAppWindow(); window.webContents.send('desktop:open-settings'); }
       else void showSetup('settings');
     },
     notifications: () => { if (appOrigin) showAppWindow(); else showWindow(); if (appOrigin) void navigateSafely(`${appOrigin}/?settings=notifications`); },

@@ -30,6 +30,7 @@ interface NativeState {
   dialogs: { message: string; buttons: string[] }[];
   preventedReloads: number;
   settingsTrace: { at: number; event: string; detail?: unknown; stack?: string }[];
+  previousSettingsDocument: { received: boolean; value?: unknown };
 }
 type NativeGlobal = typeof globalThis & { riNativeAcceptance: NativeState };
 
@@ -77,7 +78,7 @@ void acceptance('native-features-smoke', async fixture => {
   await app.evaluate(({ app, globalShortcut, BrowserWindow, dialog }) => {
     const state: NativeState = { shortcuts: new Map(), conflict: null, shortcutCalls: [],
       login: { openAtLogin: false, status: 'not-registered', wasOpenedAtLogin: false }, loginApproval: false, loginCalls: [],
-      activity: null, activityRequests: 0, dialogResponse: 1, dialogs: [], preventedReloads: 0, settingsTrace: [] };
+      activity: null, activityRequests: 0, dialogResponse: 1, dialogs: [], preventedReloads: 0, settingsTrace: [], previousSettingsDocument: { received: false } };
     (globalThis as NativeGlobal).riNativeAcceptance = state;
     globalShortcut.register = (accelerator, callback) => {
       state.shortcutCalls.push({ action: 'register', accelerator });
@@ -142,6 +143,15 @@ void acceptance('native-features-smoke', async fixture => {
   try {
     const defaults = await settings({ type: 'status' }); assert.equal(defaults.shortcut.enabled, false);
     assert.equal(defaults.login.enabled, false);
+    // Capture a real registration from the dashboard before navigation, then
+    // replay its queued IPC after the note has replaced that document.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.once('desktop:settings-ready', (_event, value: unknown) => {
+        (globalThis as NativeGlobal).riNativeAcceptance.previousSettingsDocument = { received: true, value };
+      });
+    });
+    await page.evaluate(() => { window.riDesktop!.onOpenSettings!(() => void 0); });
+    await eventually(async () => app.evaluate(() => (globalThis as NativeGlobal).riNativeAcceptance.previousSettingsDocument.received), 'dashboard settings registration observed');
     await fixture.navigate(`/note/${note.id}`);
     const title = noteTitleField(page); await title.waitFor();
     const url = page.url(); const timeOrigin = await page.evaluate(() => performance.timeOrigin);
@@ -221,6 +231,11 @@ void acceptance('native-features-smoke', async fixture => {
     await capture.getByText('Draft saved on this device.', { exact: true }).waitFor();
     await app.evaluate(() => { const state = (globalThis as NativeGlobal).riNativeAcceptance; state.dialogs = []; });
     const beforeSettings = await settledWindowSnapshot(app);
+    await app.evaluate(({ ipcMain, BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      const previous = (globalThis as NativeGlobal).riNativeAcceptance.previousSettingsDocument;
+      ipcMain.emit('desktop:settings-ready', { sender: contents, senderFrame: contents.mainFrame }, previous.value);
+    });
     await menu('ri-desktop-preferences');
     fixture.report.settingsTrace = await app.evaluate(() => (globalThis as NativeGlobal).riNativeAcceptance.settingsTrace);
     const desktopControls = await localPage(app, 'companion');
@@ -241,6 +256,7 @@ void acceptance('native-features-smoke', async fixture => {
     assert.equal(await page.evaluate(() => performance.timeOrigin), timeOrigin);
     await assertSameNativeWindow(app, beforeSettings);
     fixture.check('Desktop Settings and capture share the identical native window, bounds and title bar while preserving the authenticated document, draft and local privilege boundary');
+    fixture.check('A delayed settings registration from the previous dashboard cannot swallow Desktop Settings on a note');
 
     // A genuine navigation still exercises the durable draft recovery path.
     // Settings opens from the address once the page loads. A capture opened
