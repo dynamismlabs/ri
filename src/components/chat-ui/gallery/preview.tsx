@@ -377,7 +377,7 @@ function ArtifactCollection() {
  */
 function Handoffs() {
   if (config.state === 'page') return <ResultRenderer resultId={RECORD_ID} exact />;
-  // The final message stands on its own, so the card leaves its summary to Show details.
+  // The final message stands on its own, so the card folds its summary into the details.
   const answer = config.state === 'findings'
     ? 'Hold today\'s release for one bug. A coupon applied at checkout still charges the full price, so a member using FRIDAY10 pays $20 instead of $18. The other eleven changes are ready to ship. I\'ll fix the coupon price once you say go.'
     : config.state === 'decision'

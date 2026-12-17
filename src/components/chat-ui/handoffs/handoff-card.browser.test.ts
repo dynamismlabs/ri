@@ -11,6 +11,7 @@ beforeAll(async () => {
     import { createRoot } from 'react-dom/client';
     import { ResultRenderer } from './src/components/chat-ui/handoffs/result-renderer';
     const params = new URLSearchParams(location.search);
+    document.documentElement.classList.toggle('dark', params.has('dark'));
     createRoot(document.getElementById('root')).render(
       <main style={{ width: params.has('panel') ? 360 : '100%', maxWidth: '100%', padding: 12 }}>
         <ResultRenderer resultId="saved" sessionId="chat" placement={{ replaced: false, actionable: true, summarized: true, answerLength: 1000 }} />
@@ -23,12 +24,17 @@ beforeAll(async () => {
         '@/hooks/use-results': `
           const params = new URLSearchParams(location.search);
           const long = params.has('long');
+          const decision = params.has('decision');
           const result = {
             id: 'saved', title: 'The mobile preview is ready', body: 'The mobile preview is ready to check.',
             createdAt: '2026-12-12T12:00:00Z', links: long ? [{ kind: 'url', label: 'Open the full mobile preview and check the shared link fallback on your phone', url: 'https://example.com/preview' }] : [], attachments: [],
             sourceChatSessionId: 'chat', codeRevision: { commitSha: 'abc123', workingTreeState: 'clean' },
             walkthrough: {
               checked: ['Ran the preview checks', 'Read the report', 'Checked the fallback'],
+              decision: decision ? { question: 'Publish the preview?', options: [
+                { label: 'Publish now', detail: 'Use this preview.', message: 'Publish it.', recommended: true },
+                { label: 'Wait', detail: 'Keep it private.', message: 'Wait.' },
+              ] } : undefined,
               nextStep: { label: long ? 'Fix the temporary shared-link range and verify the fallback on a phone' : 'Fix the temporary shared-link range', message: 'Fix the shared-link range and check it again.' },
             },
           };
@@ -37,8 +43,8 @@ beforeAll(async () => {
             report: { id: 'report', body: 'The prior reviewer passed the market-reference logic and requested screenshots and a manual fallback label.' },
           };
           const mutation = { isPending: false, mutate() {}, async mutateAsync() {} };
-          export const useResult = () => ({ data: { result, aiReviews: long ? [] : [review], reviews: [], successorId: null, reviewTargetId: null } });
-          export const useResultCapabilities = () => ({ data: { handoffsEnabled: true, aiReviewEnabled: long } });
+          export const useResult = () => ({ data: { result, aiReviews: long || decision ? [] : [review], reviews: [], successorId: null, reviewTargetId: null } });
+          export const useResultCapabilities = () => ({ data: { handoffsEnabled: true, aiReviewEnabled: long || decision } });
           export const useRequestResultReview = () => mutation;
           export const useCancelResultReview = () => mutation;
           export const useRetryResultFeedback = () => mutation;
@@ -97,7 +103,7 @@ for (const { width, query } of [{ width: 320, query: '' }, { width: 393, query: 
       expect(action!.y).toBeGreaterThanOrEqual(review!.y + review!.height);
       await expectContainedActions(page);
       if (process.env.RI_HANDOFF_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.RI_HANDOFF_SCREENSHOTS, `handoff-${query || 'phone'}-${width}.png`) });
-      await page.getByRole('button', { name: 'Show details' }).click();
+      await page.getByRole('button', { name: '3 checks', exact: true }).click();
       expect(await page.getByText('Ran the preview checks', { exact: true }).isVisible()).toBe(true);
       await next.click();
       expect(await page.evaluate(() => (window as unknown as { __sent: string }).__sent)).toBe('Fix the shared-link range and check it again.');
@@ -110,10 +116,41 @@ for (const width of [320, 393, 1000]) {
     const page = await open(width, 'long');
     try {
       await expectContainedActions(page);
-      expect(await page.getByRole('button', { name: 'Have another agent review the code', exact: true }).isVisible()).toBe(true);
+      const footer = page.locator('footer');
+      const review = await footer.getByRole('button', { name: 'Have another agent review the code' }).boundingBox();
+      const action = await footer.getByRole('button', { name: /^Fix the temporary/ }).boundingBox();
+      expect(review).not.toBeNull();
+      if (width < 470) expect(action!.y).toBeGreaterThanOrEqual(review!.y + review!.height);
       if (process.env.RI_HANDOFF_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.RI_HANDOFF_SCREENSHOTS, `handoff-long-labels-${width}.png`) });
       await page.getByRole('button', { name: 'Fix the temporary shared-link range and verify the fallback on a phone', exact: true }).click();
       expect(await page.evaluate(() => (window as unknown as { __sent: string }).__sent)).toBe('Fix the shared-link range and check it again.');
+    } finally { await page.close(); }
+  });
+}
+
+for (const theme of ['light', 'dark']) {
+  it(`keeps a visible decision heading and a subtle fill until hover in ${theme} mode`, async () => {
+    const page = await open(760, 'decision&' + theme);
+    try {
+      expect(await page.getByRole('heading', { name: 'Your decision' }).isVisible()).toBe(true);
+      const choice = page.getByRole('button', { name: /^Publish now/ });
+      const read = () => choice.evaluate(el => {
+        const style = getComputedStyle(el);
+        return {
+          fill: style.backgroundColor, padding: style.paddingBlockStart,
+          subtle: style.getPropertyValue('--track-subtle').trim(), hover: style.getPropertyValue('--selected').trim(),
+        };
+      });
+      const rest = await read();
+      expect(rest.padding).toBe('8px');
+      expect(rest.fill).toBe(rest.subtle);
+      expect(rest.subtle).not.toBe(rest.hover);
+      await choice.hover();
+      expect((await read()).fill).toBe(rest.hover);
+      await page.mouse.move(0, 0);
+      expect((await read()).fill).toBe(rest.fill);
+      await choice.click();
+      expect(await page.evaluate(() => (window as unknown as { __sent: string }).__sent)).toBe('Publish it.');
     } finally { await page.close(); }
   });
 }
