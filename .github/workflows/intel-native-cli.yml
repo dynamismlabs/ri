@@ -29,6 +29,7 @@ jobs:
           test "$(gh api repos/treyhuffine/ri/actions/runs/49990153623 --jq .head_sha)" = 389179c5fcb73d0ab5850254489fe903f28efa2c
           test "$(node -p process.platform)" = darwin
           test "$(node -p process.arch)" = x64
+          git fetch --no-tags --depth=1 origin 389179c5fcb73d0ab5850254489fe903f28efa2c
           git diff --exit-code 389179c5fcb73d0ab5850254489fe903f28efa2c -- desktop/native-features-smoke.ts
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
