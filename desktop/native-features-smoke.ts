@@ -16,6 +16,7 @@ import { serviceStatus } from '../src/lib/service/client';
 import { acceptance, api, bounded, eventually } from './acceptance-fixture';
 import { assertLocalIsolation, assertSameNativeWindow, localPage, settledWindowSnapshot } from './acceptance-surfaces';
 import { noteTitleField } from './renderer-locators';
+import { PACKAGED_STARTUP_MS } from './acceptance-readiness';
 
 interface NativeState {
   shortcuts: Map<string, () => void>;
@@ -330,9 +331,14 @@ void acceptance('native-features-smoke', async fixture => {
     assert.equal(await awakeSwitch.getAttribute('aria-checked'), 'false');
     const runtime = installedRuntime(); assert(runtime);
     const cliEnv: NodeJS.ProcessEnv = { ...fixture.env, NODE_ENV: 'production' };
-    const cliState = JSON.parse(execFileSync(runtime.launcher, ['cli', 'service', 'awake', 'status'], { env: cliEnv, encoding: 'utf8', timeout: 30_000 }));
+    const cliStatusStarted = Date.now();
+    const cliState = JSON.parse(execFileSync(runtime.launcher, ['cli', 'service', 'awake', 'status'], { env: cliEnv, encoding: 'utf8', timeout: PACKAGED_STARTUP_MS }));
+    const cliStatusMs = Date.now() - cliStatusStarted;
     assert.equal(cliState.awake.enabled, false); assert.equal(cliState.awake.phase, 'off');
-    const cliOff = JSON.parse(execFileSync(runtime.launcher, ['cli', 'service', 'awake', 'off'], { env: cliEnv, encoding: 'utf8', timeout: 30_000 }));
+    const cliOffStarted = Date.now();
+    const cliOff = JSON.parse(execFileSync(runtime.launcher, ['cli', 'service', 'awake', 'off'], { env: cliEnv, encoding: 'utf8', timeout: PACKAGED_STARTUP_MS }));
+    fixture.report.packagedCliMs = { awakeStatus: cliStatusMs, awakeOff: Date.now() - cliOffStarted };
+    console.info('Packaged CLI host availability timing:', fixture.report.packagedCliMs);
     assert.equal(cliOff.awake.enabled, false); assert.equal(cliOff.awake.phase, 'off');
     await page.screenshot({ path: path.join(fixture.base, 'native-host-availability.png') });
     fixture.check('Owner host-availability API, Devices control and packaged CLI agree on off, reject an untrusted request, and disabling never acquires a sleep assertion');
