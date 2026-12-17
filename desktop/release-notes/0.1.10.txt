@@ -6,3 +6,4 @@ Nightly backups can save to several places, and chats keep their worktrees when 
 Source links and release downloads now work from the personal GitHub repository.
 Desktop Settings keeps working after you open a note, without losing your capture draft.
 Calendar shows known meetings while refreshing and keeps Day and Week in sync.
+Chat handoffs make decisions and review actions easier to find.
