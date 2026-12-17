@@ -4,7 +4,7 @@ import type { RequestListener } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { generateCaPair, generateLeafPair } from '../src/lib/config/tls-x509';
-import { waitForHttpsReady } from './acceptance-readiness';
+import { waitForAcceptance, waitForHttpsReady } from './acceptance-readiness';
 
 let ca: Awaited<ReturnType<typeof generateCaPair>>;
 let otherCa: Awaited<ReturnType<typeof generateCaPair>>;
@@ -71,4 +71,29 @@ it('bounds startup when a local endpoint never responds', async () => {
   await withServer(() => { /* Deliberately leave the fixture request unanswered. */ }, async origin => {
     await expect(waitForHttpsReady({ origin, ca: ca.certPem, requestMs: 100, timeoutMs: 350, pollMs: 10 })).rejects.toMatchObject({ code: 'ETIMEDOUT' });
   });
+});
+
+it('continues read-only status polling after a short controller timeout', async () => {
+  let observations = 0;
+  const result = await waitForAcceptance(async () => {
+    if (++observations === 1) throw Object.assign(new Error('Service control request timed out'), { code: 'ETIMEDOUT' });
+    return { phase: 'ready' };
+  }, value => value.phase === 'ready', 'verified download', { timeoutMs: 1_000, pollMs: 1 });
+  expect(result).toEqual({ phase: 'ready' });
+  expect(observations).toBe(2);
+});
+
+it('fails permanent observation errors without retrying them', async () => {
+  let observations = 0;
+  await expect(waitForAcceptance(async () => {
+    observations++;
+    throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+  }, () => false, 'verified download', { timeoutMs: 1_000, pollMs: 1 })).rejects.toMatchObject({ code: 'EACCES' });
+  expect(observations).toBe(1);
+});
+
+it('keeps the overall operation budget when every status poll times out', async () => {
+  await expect(waitForAcceptance(async () => {
+    throw Object.assign(new Error('Service control request timed out'), { code: 'ETIMEDOUT' });
+  }, () => false, 'verified download', { timeoutMs: 40, pollMs: 5 })).rejects.toThrow(/Timed out.*verified download.*ETIMEDOUT/);
 });
