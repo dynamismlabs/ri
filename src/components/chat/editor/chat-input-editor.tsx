@@ -141,7 +141,7 @@ export interface ChatInputEditorHandle {
    * Used by the references pane and scratchpad's promote-then-mention
    * flow so they don't have to know about Tiptap commands.
    */
-  insertPrChip(attrs: PrChipAttrs): void;
+  insertChange(value: PrChipAttrs | string): void;
   insertEntityChip(attrs: EntityChipAttrs): void;
   /**
    * Capture the current document shape (text + chips + selection) as
@@ -1142,9 +1142,17 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           if (content.length) editor.chain().focus().insertContent(content).run();
           else editor.commands.focus();
         },
-        insertPrChip: (attrs) => {
-          if (!editor || editor.isDestroyed) return;
-          editor.chain().focus().insertPrChip(attrs).insertContent(' ').run();
+        insertChange: (value) => {
+          if (!editor || editor.isDestroyed || !editor.isEditable) return;
+          // Focus synchronously. A deferred focus leaves the + button receiving
+          // the next Space key, which inserts another chip and loses typed text.
+          editor.view.focus();
+          const prev = editor.state.selection.$from.nodeBefore;
+          const chain = editor.chain();
+          if (prev && (!prev.isText || !/\s$/.test(prev.text ?? ''))) chain.insertContent(' ');
+          if (typeof value === 'string') chain.insertContent({ type: 'text', text: value });
+          else chain.insertPrChip(value);
+          chain.insertContent(' ').run();
         },
         insertEntityChip: (attrs) => {
           if (!editor) return;

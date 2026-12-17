@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
+import { AttachedChanges } from '@/components/chat-ui/references/attached-changes';
 import { ExecutionComposer } from '@/components/executions/execution-composer';
 import type { SlashCommand } from '@/components/chat/editor/slash-menu/types';
 import type { MentionEntitySearch, MentionEntityResults } from '@/components/chat/editor/mention-menu/types';
@@ -72,6 +73,10 @@ function Fixture() {
               />
             </section>
             <section aria-label="Editor" style={{ border: '1px solid #ccc', padding: 8 }}>
+              {location.search === '?changes' && <AttachedChanges editor={editor} touch={false}
+                changes={[{ repo: 'example/calendar', number: 7, snapshot: null }]}
+                mentions={[{ number: 7, title: 'Preserve selection', state: 'OPEN', isDraft: false,
+                  headRefName: 'selection', baseRefName: 'main', url: 'https://github.com/example/calendar/pull/7', updatedAt: '' }]} />}
               <ChatInputEditor
                 ref={editor} ariaLabel="Editor" attachmentsEnabled={false} onSubmit={record('editor')}
                 slashCommands={slashCommands} searchMentionEntities={searchMentionEntities}

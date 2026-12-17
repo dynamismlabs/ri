@@ -23,7 +23,7 @@ beforeAll(async () => {
     window.addEventListener('push', () => refreshCodeReview(getQueryClient()));
     document.documentElement.classList.toggle('dark',location.search.includes('dark'));
     const attached = location.search.includes('attached');
-    const editor = { current: { insertPrChip: pr => document.body.dataset.insert = pr.url, insertTextAtCursor: text => document.body.dataset.insert = text } };
+    const editor = { current: { insertChange: value => document.body.dataset.insert = value.url ?? value } };
     const changes = [
       {repo:'acme/planner', number:1, snapshot:{headSha:'a'.repeat(40),baseSha:'b'.repeat(40),base:'main',number:1}},
       {repo:'acme/site', number:1, snapshot:null},
@@ -257,7 +257,7 @@ for (const width of [375, 1180]) {
       expect(await merge.isEnabled()).toBe(true);
       await row.getByRole('button', { name: 'All attached changes' }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Insert acme/site #1 in message' }).click();
-      expect(await page.locator('body').getAttribute('data-insert')).toBe('https://github.com/acme/site/pull/1 ');
+      expect(await page.locator('body').getAttribute('data-insert')).toBe('https://github.com/acme/site/pull/1');
       await row.getByRole('button', { name: 'All attached changes' }).click();
       await page.getByRole('dialog').getByRole('link', { name: 'Open acme/tool · local' }).click();
       await page.getByText('+Saved local change').waitFor();

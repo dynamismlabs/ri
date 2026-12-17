@@ -41,13 +41,13 @@ beforeAll(async () => {
 
 afterAll(async () => { await new Promise<void>(resolve => server?.close(() => resolve())); });
 
-async function open(browser: Browser, options: BrowserContextOptions) {
+async function open(browser: Browser, options: BrowserContextOptions, search = '') {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', error => { errors.push(error.message); });
   testTimeouts(page, 6000);
-  await page.goto(origin);
+  await page.goto(origin + search);
   await page.waitForFunction(() => 'touchComposer' in window);
   return { context, page, errors };
 }
@@ -75,6 +75,21 @@ describe.each(engines)('Enter in a chat composer in %s', (_engine, browserType) 
   let browser: Browser;
   beforeAll(async () => { browser = await browserType.launch({ headless: true }); }, 60_000);
   afterAll(async () => { await browser?.close(); });
+
+  it('keeps typing in the draft immediately after inserting a pull request', async () => {
+    const { context, page, errors } = await open(browser, {}, '?changes');
+    try {
+      const ui = boxes(page, false);
+      await ui.editor.click();
+      await page.keyboard.type('Check');
+      await page.getByRole('button', { name: 'Insert example/calendar #7 in message' }).click();
+      await page.keyboard.type('before we merge.');
+      expect(await ui.text('editor')).toMatch(/^Check PR #7 .*https:\/\/github\.com\/example\/calendar\/pull\/7 before we merge\.$/);
+      expect(await ui.editor.getByRole('button', { name: /Remove PR/ }).count()).toBe(1);
+      expect(await ui.sent()).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally { await context.close(); }
+  });
 
   it.each(devices.filter(device => device.touch))('adds a line on $name, and Send sends', async ({ options }) => {
     const { context, page, errors } = await open(browser, options);

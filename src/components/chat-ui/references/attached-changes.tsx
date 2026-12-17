@@ -42,7 +42,8 @@ export function AttachedChanges({ changes: data, linked, mentions, touch, editor
     return { url, snapshot, label, name, title, mention };
   }).filter(item => !hidden.includes(item.url));
   if (!items.length) return null;
-  const visible = items.slice(0, (width ?? 0) >= (touch ? 350 : 305) ? 2 : 1);
+  const wideLabels = items.slice(0, 2).some(item => item.label.length > 7);
+  const visible = items.slice(0, (width ?? 0) >= (wideLabels ? 465 : 305) ? 2 : 1);
   const overflow = items.length - visible.length;
   const short = (width ?? 0) < (visible.length === 2 ? 460 : 310);
   const size = touch ? 'touch' : 'xs';
@@ -50,10 +51,10 @@ export function AttachedChanges({ changes: data, linked, mentions, touch, editor
     const { url, label, mention, name, snapshot, title } = item;
     const insert = () => {
       setMenu(false);
-      if (mention) editor.current?.insertPrChip(mention);
+      if (mention) editor.current?.insertChange(mention);
       else if (snapshot && !snapshot.number) {
-        editor.current?.insertTextAtCursor(snapshot.repo + ' ' + snapshot.branch + ' ' + snapshot.baseSha + '...' + snapshot.headSha + ' ');
-      } else editor.current?.insertTextAtCursor(url + ' ');
+        editor.current?.insertChange(snapshot.repo + ' ' + snapshot.branch + ' ' + snapshot.baseSha + '...' + snapshot.headSha);
+      } else editor.current?.insertChange(url);
     };
     return <ButtonGroup variant="toolbar" key={url} className={cn('min-w-0 items-center', expanded && 'w-full')}>
       <Tip label={name + (mention ? ' · ' + title : '')}>
@@ -61,7 +62,7 @@ export function AttachedChanges({ changes: data, linked, mentions, touch, editor
           className={cn('min-w-0 shrink', expanded && 'flex-1 justify-start')}>
           <a href={url} onClick={() => setMenu(false)} {...snapshot && changeAttributes(snapshot)} target="_blank" rel="noopener noreferrer" aria-label={'Open ' + name}>
             {mention ? <PrStateIcon {...mention} /> : snapshot && !snapshot.number ? <GitBranch /> : <GitPullRequest />}
-            <span className="truncate">{label}</span>
+            <span className="max-w-32 shrink-0 truncate">{label}</span>
             {(expanded || !short) && <span className="min-w-0 truncate">{title}</span>}
           </a>
         </Button>
