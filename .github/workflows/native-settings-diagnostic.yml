@@ -7,8 +7,31 @@ permissions:
   actions: read
 jobs:
   diagnose:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 35
+    name: Settings regression ${{ matrix.platform }} / ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            platform: linux
+            arch: arm64
+            run: 49971747943
+            source: d142c6cbc418ad61064547d107d319841af09664
+            repeats: 5
+          - os: macos-15
+            platform: darwin
+            arch: arm64
+            run: 49971747943
+            source: d142c6cbc418ad61064547d107d319841af09664
+            repeats: 3
+          - os: macos-15-intel
+            platform: darwin
+            arch: x64
+            run: 49971747943
+            source: d142c6cbc418ad61064547d107d319841af09664
+            repeats: 3
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
     env:
       RI_SEARCH_MODEL_DOWNLOAD: 'off'
     steps:
@@ -22,59 +45,121 @@ jobs:
           node-version: '26.5.0'
           cache: pnpm
       - name: Install disposable Linux display dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y xvfb xauth openbox libgtk-3-0 libnss3 libasound2t64
       - run: pnpm install --frozen-lockfile
-      - name: Verify the retained source and native target
+      - name: Verify the retained build and native target
         env:
           GH_TOKEN: ${{ github.token }}
+          RETAINED_RUN: ${{ matrix.run }}
+          RETAINED_SOURCE: ${{ matrix.source }}
+          EXPECTED_PLATFORM: ${{ matrix.platform }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
         run: |
-          test "$(gh api repos/treyhuffine/ri/actions/runs/49971747943 --jq .head_sha)" = d142c6cbc418ad61064547d107d319841af09664
-          test "$(node -p process.platform)" = linux
-          test "$(node -p process.arch)" = arm64
+          test "$(gh api "repos/treyhuffine/ri/actions/runs/$RETAINED_RUN" --jq .head_sha)" = "$RETAINED_SOURCE"
+          node -e 'const a=require("node:assert/strict");a.equal(process.platform,process.env.EXPECTED_PLATFORM);a.equal(process.arch,process.env.EXPECTED_ARCH)'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ri-linux-arm64
-          run-id: 49971747943
+          name: ri-${{ matrix.platform }}-${{ matrix.arch }}
+          run-id: ${{ matrix.run }}
           github-token: ${{ github.token }}
           path: release-build
       - name: Unpack the already built application
         run: |
-          mapfile -t images < <(find release-build -type f -name '*.AppImage')
-          test "${#images[@]}" = 1
-          chmod +x "${images[0]}"
-          image="$GITHUB_WORKSPACE/${images[0]}"
-          mkdir -p diagnostic-app
-          (cd diagnostic-app && "$image" --appimage-extract)
-          test -x diagnostic-app/squashfs-root/ri
-          test -f diagnostic-app/squashfs-root/resources/app.asar
-          echo "RI_DESKTOP_PACKAGE=$GITHUB_WORKSPACE/diagnostic-app/squashfs-root" >> "$GITHUB_ENV"
-          echo "RI_ACCEPTANCE_INSTALL_ROOT=$RUNNER_TEMP/ri-diagnostic-install" >> "$GITHUB_ENV"
-          echo "TMPDIR=$RUNNER_TEMP/ri-acceptance" >> "$GITHUB_ENV"
-      - name: Stage the existing release once
+          python3 - <<'PYTHON'
+          import os, pathlib, subprocess, sys
+          destination = pathlib.Path('diagnostic-app').resolve()
+          destination.mkdir()
+          if sys.platform == 'darwin':
+              archives = list(pathlib.Path('release-build').rglob('*.zip'))
+              assert len(archives) == 1
+              subprocess.run(['ditto', '-x', '-k', str(archives[0]), str(destination)], check=True)
+              application = destination / 'Ri.app'
+              subprocess.run(['codesign', '--verify', '--deep', '--strict', str(application)], check=True)
+          else:
+              archives = list(pathlib.Path('release-build').rglob('*.AppImage'))
+              assert len(archives) == 1
+              image = archives[0].resolve()
+              image.chmod(image.stat().st_mode | 0o111)
+              subprocess.run([str(image), '--appimage-extract'], cwd=destination, check=True, stdout=subprocess.DEVNULL)
+              application = destination / 'squashfs-root'
+          assert application.is_dir()
+          temporary = pathlib.Path(os.environ['RUNNER_TEMP'])
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              env.write(f'RI_DESKTOP_PACKAGE={application}\nRI_ACCEPTANCE_INSTALL_ROOT={temporary}/ri-diagnostic-install\nTMPDIR={temporary}/ri-acceptance\n')
+          PYTHON
+      - name: Stage the existing runtime once
         run: |
-          mkdir -p "$TMPDIR"
+          mkdir -p "$TMPDIR" release/qualification
           pnpm exec tsx desktop/stage-acceptance-release.ts
-      - name: Repeat the original native feature checks with event tracing
+      - name: Prove the regression fails on the original application
         run: |
-          xvfb-run --auto-servernum bash -c '
-            openbox --sm-disable >/dev/null 2>&1 &
-            manager_pid=$!
-            trap "kill $manager_pid 2>/dev/null || true" EXIT
+          set +e
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run --auto-servernum bash -c '
+              openbox --sm-disable >/dev/null 2>&1 &
+              manager_pid=$!
+              trap "kill $manager_pid 2>/dev/null || true" EXIT
+              pnpm exec tsx desktop/native-features-smoke.ts
+            '
+          else
+            pnpm exec tsx desktop/native-features-smoke.ts
+          fi
+          result=$?
+          set -e
+          test "$result" -ne 0
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import assert from 'node:assert/strict';
+          const homes = fs.readdirSync(process.env.TMPDIR).filter(name => name.startsWith('ri-native-features-smoke-'));
+          assert.equal(homes.length, 1);
+          const record = JSON.parse(fs.readFileSync(path.join(process.env.TMPDIR, homes[0], 'report.json'), 'utf8'));
+          assert.equal(record.passed, false);
+          assert.equal(record.serviceStopped, true);
+          assert.equal(record.checks.length, 5);
+          assert.match(record.error, /Timed out finding companion renderer/);
+          fs.writeFileSync('release/qualification/before-fix-native.json', JSON.stringify(record, null, 2));
+          console.log('Original application reproduced the exact missing Settings panel regression.');
+          JS
+      - name: Compile only the candidate desktop entry points
+        run: pnpm exec tsup --config desktop/tsup.config.ts
+      - name: Patch only the disposable app main and preload
+        run: node desktop/patch-diagnostic-shell.mjs
+      - name: Repeat all native feature assertions with the fix
+        env:
+          REPEATS: ${{ matrix.repeats }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run --auto-servernum bash -c '
+              openbox --sm-disable >/dev/null 2>&1 &
+              manager_pid=$!
+              trap "kill $manager_pid 2>/dev/null || true" EXIT
+              failures=0
+              for attempt in $(seq 1 "$REPEATS"); do
+                echo "Fixed native feature attempt $attempt"
+                if ! pnpm exec tsx desktop/native-features-smoke.ts; then failures=$((failures + 1)); fi
+              done
+              echo "Fixed native feature failures: $failures/$REPEATS"
+              test "$failures" = 0
+            '
+          else
             failures=0
-            for attempt in 1 2 3 4 5; do
-              echo "Native feature attempt $attempt"
+            for attempt in $(seq 1 "$REPEATS"); do
+              echo "Fixed native feature attempt $attempt"
               if ! pnpm exec tsx desktop/native-features-smoke.ts; then failures=$((failures + 1)); fi
             done
-            echo "Native feature failures: $failures/5"
+            echo "Fixed native feature failures: $failures/$REPEATS"
             test "$failures" = 0
-          '
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: native-settings-diagnostic
+          name: native-settings-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
+            release/qualification/*.json
             ${{ runner.temp }}/ri-acceptance/ri-native-features-smoke-*/report.json
             ${{ runner.temp }}/ri-acceptance/ri-native-features-smoke-*/*.png
           if-no-files-found: ignore
