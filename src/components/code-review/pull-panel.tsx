@@ -1,7 +1,8 @@
 'use client';
 
+import type { PrMentionItem } from '@/components/chat/editor/github-refs/types';
 import { useState } from 'react';
-import { ArrowLeft, Ellipsis, ArrowRight, CheckCircle2, CircleDashed, CircleX, ExternalLink, FileCheck2, Link2, MessageCircle, Plus, RefreshCw, MessageSquarePlus } from 'lucide-react';
+import { ArrowLeft, Ellipsis, ArrowRight, CheckCircle2, CircleDashed, CircleX, ExternalLink, FileCheck2, Link2, MessageCircle, RefreshCw, MessageSquarePlus } from 'lucide-react';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { useElementWidth } from '@/hooks/use-element-width';
 import { cn } from '@/lib/utils';
@@ -11,6 +12,7 @@ import { toast } from 'sonner';
 import { useWorkNavigation } from '@/contexts/work-context';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/system/menu';
 import { MenuAction } from '@/components/system/menu-action';
+import { Button } from '@/components/system/button';
 import { IconButton } from '@/components/system/icon-button';
 import { InlineAction } from '@/components/system/inline-action';
 import { StatusBadge } from '@/components/system/status-badge';
@@ -26,10 +28,10 @@ import { ReviewActions } from './review-actions';
 import { Totals } from './totals';
 import { Changes } from './changes';
 
-type Props = { viewer?: string; back: () => void; address: PullTarget; compact: boolean; active: boolean; onAsk: (url: string) => void };
+type Props = { viewer?: string; back: () => void; address: PullTarget; compact: boolean; active: boolean; onAddToChat: (pull: PrMentionItem) => void };
 type Tab = 'summary' | 'changes' | 'comments';
 
-export function PullPanel({ viewer, address, compact, active, onAsk, back }: Props) {
+export function PullPanel({ viewer, address, compact, active, onAddToChat, back }: Props) {
   const request = usePullDetail(address, active && !!viewer, viewer);
   const detail = request.data;
   const pin = address.pinned;
@@ -54,9 +56,15 @@ export function PullPanel({ viewer, address, compact, active, onAsk, back }: Pro
         <SegmentedList ariaLabel="Pull request" size={touch ? 'touch' : 'compact'} grow
           options={[{ value: 'summary', label: 'Summary' }, { value: 'changes', label: 'Changes', disabled: !detail },
             { value: 'comments', label: 'Comments', disabled: !detail }]} />
-        <IconButton label="Insert pull request in message" variant="secondary"
-          size={touch ? 'touch' : 'md'} onClick={() => onAsk(address.url)}><Plus /></IconButton>
         <div className={cn('ml-auto flex flex-wrap items-center gap-1', narrow && 'w-full')}>
+          <Button size={touch ? 'touch' : 'sm'} onClick={() => {
+            const pull = detail?.pull;
+            onAddToChat({
+              number: address.number, url: address.url, title: pull?.title ?? 'Pull request',
+              state: pull?.state ?? 'UNKNOWN', isDraft: !!pull?.draft, updatedAt: pull?.updatedAt ?? '',
+              headRefName: pull?.head ?? '', baseRefName: pull?.base ?? '',
+            });
+          }}>Add to chat</Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <IconButton label="Pull request options" size={touch ? 'touch' : 'sm'}><Ellipsis /></IconButton>
@@ -70,8 +78,11 @@ export function PullPanel({ viewer, address, compact, active, onAsk, back }: Pro
               </MenuAction>}
             </DropdownMenuContent>
           </DropdownMenu>
-          <span className="mr-auto" />
-          {detail && detail.pull.state === 'OPEN' && <ReviewActions detail={detail} phone={touch} disabled={disabled} />}
+          {detail && detail.pull.state === 'OPEN' && (
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+              <ReviewActions detail={detail} phone={touch} disabled={disabled} />
+            </div>
+          )}
         </div>
       </header>
       {blocked && pin && <Callout tone="warning" role="status" className="m-3">

@@ -35,7 +35,7 @@ import { PlanBox } from '@/components/chat-ui/activity/plan-box';
 import { useSessionEvents } from '@/hooks/use-execution';
 import { ChatTranscript } from '@/components/chat-ui/chat-transcript';
 import { ChatCapabilities } from '@/components/chat-ui/chat-capabilities';
-import { AttachedChanges } from '@/components/chat-ui/references/attached-changes';
+import { MessagePullLinks } from '@/components/chat-ui/references/message-pull-links';
 import { ChatComposer } from '@/components/chat-ui/chat-composer';
 import { ChatAddMenu } from '@/components/chat-ui/add-menu/chat-add-menu';
 import { ComposerAddMenu } from '@/components/chat-ui/add-menu/composer-add-menu';
@@ -393,22 +393,29 @@ function Handoffs() {
   </div>;
 }
 
-function AttachedExample() {
+function PullExample() {
   const editor = useRef<ChatInputEditorHandle | null>(null);
   const mentions = ['Keep the selected day', 'Restore scroll position', 'Preserve focus'].map((title, i) => ({
-    number: i + 7, title, state: 'OPEN' as const, isDraft: i === 1, headRefName: 'fix-' + i,
+    chatRepo: 'example/calendar', number: i + 7, title, state: 'OPEN' as const, isDraft: i === 1, headRefName: 'fix-' + i,
     baseRefName: 'main', url: 'https://github.com/example/calendar/pull/' + (i + 7), updatedAt: NOW,
   }));
+  const [message, setMessage] = useState('Compare ' + mentions[0].url + ' with ' + mentions[1].url);
+  const send = () => {
+    const text = editor.current?.getMarkerOutput().text.trim();
+    if (!text) return;
+    setMessage(text);
+    editor.current?.clear();
+  };
   const [opened, setOpened] = useState('');
   return <div onClick={event => {
     const link = event.target instanceof Element && event.target.closest('a');
     if (link) { event.preventDefault(); setOpened(mentions.find(m => m.url === link.href)?.title ?? ''); }
   }}>
     {opened && <p className="mb-3 text-sm">{opened}</p>}
+    <div className="mb-4"><MessagePullLinks text={message} /></div>
     <ChatComposer>
-      <AttachedChanges editor={editor} touch={false} mentions={mentions}
-        changes={mentions.map(({ number }) => ({ repo: 'example/calendar', number, snapshot: null }))} />
-      <ChatInputEditor ref={editor} ariaLabel="Example message" placeholder="Ask about these changes" attachmentsEnabled={false} onContentChange={() => {}} onSubmit={() => {}} />
+      <ChatInputEditor ref={editor} prs={mentions} ariaLabel="Example message" placeholder="Type @ to pick a pull request" attachmentsEnabled={false} onSubmit={send} />
+      <div className="flex justify-end px-2 pb-2"><Button type="button" onClick={send} variant="primary" size="xs">Send example</Button></div>
     </ChatComposer>
   </div>;
 }
@@ -700,7 +707,7 @@ function Example() {
     <p className="mb-5 text-xs leading-relaxed text-muted-foreground">{example.tryThis}</p>
     {__GALLERY_EXAMPLE__ === 'text-files' && <TextFiles />}
     {__GALLERY_EXAMPLE__ === 'file-previews' && <RichFiles />}
-    {__GALLERY_EXAMPLE__ === 'attached-changes' && <AttachedExample />}
+    {__GALLERY_EXAMPLE__ === 'pull-requests' && <PullExample />}
     {__GALLERY_EXAMPLE__ === 'artifact-list' && <ArtifactCollection />}
     {__GALLERY_EXAMPLE__ === 'links' && <AgentResponse text={config.state === 'paths'
       ? 'Review [the notes](./notes/review.md), [the source](/tmp/example/src/app.tsx), or [README](README.md).'

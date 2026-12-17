@@ -51,7 +51,7 @@ function Section({ title, rows, selected, onSelect }: {
   );
 }
 
-export function CodeReview({ active, initialUrl, onAsk, scope = 'home' }: ReviewToolProps) {
+export function CodeReview({ active, initialUrl, onAddToChat, scope = 'home' }: ReviewToolProps) {
   const [measure, width] = useElementWidth<HTMLDivElement>();
   const compact = (width ?? 0) < 900;
   const [query, setQuery] = useState('');
@@ -115,7 +115,7 @@ export function CodeReview({ active, initialUrl, onAsk, scope = 'home' }: Review
       </aside>
       {(!compact || picked) && <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {selected && 'local' in selected ? <SavedDiff key={selected.url} target={selected} back={() => setPicked(null)} /> :
-          selected ? <PullPanel key={inbox.data?.viewer + selected.url + JSON.stringify('pinned' in selected && selected.pinned)} viewer={inbox.data?.viewer} address={selected} compact={compact} active={active} onAsk={onAsk} back={() => setPicked(null)} /> :
+          selected ? <PullPanel key={inbox.data?.viewer + selected.url + JSON.stringify('pinned' in selected && selected.pinned)} viewer={inbox.data?.viewer} address={selected} compact={compact} active={active} onAddToChat={onAddToChat} back={() => setPicked(null)} /> :
             <div className="m-auto flex flex-col items-center gap-2 text-sm text-muted-foreground">
               <GitPullRequest size={22} />
               {loading ? 'Loading pull requests…' : 'Choose a pull request or paste its GitHub link.'}

@@ -39,6 +39,20 @@ describe('signed handoff action surface', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  it('makes handoff links available to the originating chat picker even without a saved diff', async () => {
+    const q = await import('@/lib/db/queries');
+    const { runAction } = await import('./dispatch');
+    const session = q.createChatSession({ harness: 'codex', type: 'coordinator', userId: 'local' });
+    const ctx = { remote: true, actor: { source: 'ai' as const, sessionId: session.id } };
+    const report = await runAction('report_result', {
+      request_id: 'pull-links', body: 'Review both changes.',
+      links: ['Calendar', 'Web'].map(label => ({ kind: 'url', label, url: 'https://github.com/example/' + label + '/pull/7' })),
+    }, ctx);
+    expect(report.error).toBeUndefined();
+    expect(q.chatChanges(session.id).map(row => row.repo).sort()).toEqual(['example/calendar', 'example/web']);
+    expect(q.chatChanges('unrelated')).toEqual([]);
+  });
+
   it('reviews the delivered commits independently of the chat folder, retries, and later pushes', async () => {
     const { execFileSync } = await import('node:child_process');
     const q = await import('@/lib/db/queries');

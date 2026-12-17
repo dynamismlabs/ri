@@ -141,7 +141,6 @@ export interface ChatInputEditorHandle {
    * Used by the references pane and scratchpad's promote-then-mention
    * flow so they don't have to know about Tiptap commands.
    */
-  insertChange(value: PrChipAttrs | string): void;
   insertEntityChip(attrs: EntityChipAttrs): void;
   /**
    * Capture the current document shape (text + chips + selection) as
@@ -1063,6 +1062,22 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       const entry: ComposerEntry = {
         el: editor.view.dom,
         focus: () => editor.chain().focus('end').run(),
+        insertPull: (pull) => {
+          if (editor.isDestroyed || !editor.isEditable) return;
+          // Focus immediately so the next space types in the draft.
+          editor.view.focus();
+          let present = false;
+          editor.state.doc.descendants(node => {
+            if (node.type.name === PR_CHIP_NAME && node.attrs.url?.toLowerCase() === pull.url.toLowerCase()) present = true;
+          });
+          if (present) return;
+          const { selection } = editor.state;
+          if (!selection.empty) editor.commands.setTextSelection(selection.to);
+          const prev = editor.state.selection.$from.nodeBefore;
+          const chain = editor.chain();
+          if (prev && (!prev.isText || !/\s$/.test(prev.text ?? ''))) chain.insertContent(' ');
+          chain.insertPrChip(pull).insertContent(' ').run();
+        },
         insert: (text) => editor.chain().focus('end').insertContent(text).run(),
       };
       const unregister = registerComposer(entry);
@@ -1141,18 +1156,6 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           ];
           if (content.length) editor.chain().focus().insertContent(content).run();
           else editor.commands.focus();
-        },
-        insertChange: (value) => {
-          if (!editor || editor.isDestroyed || !editor.isEditable) return;
-          // Focus synchronously. A deferred focus leaves the + button receiving
-          // the next Space key, which inserts another chip and loses typed text.
-          editor.view.focus();
-          const prev = editor.state.selection.$from.nodeBefore;
-          const chain = editor.chain();
-          if (prev && (!prev.isText || !/\s$/.test(prev.text ?? ''))) chain.insertContent(' ');
-          if (typeof value === 'string') chain.insertContent({ type: 'text', text: value });
-          else chain.insertPrChip(value);
-          chain.insertContent(' ').run();
         },
         insertEntityChip: (attrs) => {
           if (!editor) return;

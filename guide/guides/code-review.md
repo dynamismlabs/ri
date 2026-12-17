@@ -19,7 +19,9 @@ Ri shows a saved copy while it checks GitHub. Use **Refresh pull requests** to c
 
 ## Work on several changes
 
-A chat shows its linked pull request, the ones it creates and changes the agent hands off above the message box. Open one to inspect it or use the plus beside it to put it in your draft. Choose the count or the three dots to see the rest. Hiding one lasts until you reopen the chat.
+Open a pull request from a message or a handoff. To bring it up again, type `@` in your message. **Pull requests in this chat** suggests up to three. Search by number, title, branch or repository. Type `@#` for the full list, including issues and finished work.
+
+Pick more than one to ask the agent to compare them. Each reference includes the repository, so even two pull requests with the same number stay distinct.
 
 A handoff can save changes from several repositories. Each has a short commit ID. **Local** opens a saved diff for a commit on your computer. You can have it reviewed without publishing anything. A review of the handoff covers those saved diffs, including after a branch moves. Uncommitted edits are outside that review.
 
@@ -27,7 +29,7 @@ Open a pull request from the handoff to see its current status. If the changes d
 
 ## Ask the agent privately
 
-Choose the plus in Code review to add the pull request link to the current chat. You can ask a question or give instructions. You decide when to send the message. It stays in Ri.
+Choose **Add to chat** in Code review to put the pull request in your current draft. You can ask a question or give instructions. You decide when to send the message. It stays in Ri.
 
 To start a separate chat, choose **New chat with this pull request** under the three dots. To see the work behind the change, open a linked [chat or handoff](/docs/concepts/chats) under **In Ri** on the summary.
 
@@ -41,4 +43,4 @@ Ri compares committed code without switching branches or touching your edits. Wi
 
 ## Review and merge
 
-**Review** opens a form for a review comment or a request for changes. You can also **Approve** someone else's work. **Mark ready** takes a draft out of draft, and **Merge** lets you choose a method the repository allows. Each action asks you to confirm. If the code changed while you were reviewing it, refresh and check the changes again.
+**Review** opens a form for a review comment or a request for changes. You can also **Approve** someone else's work. On a phone, choose **Approve** under **Review**. **Mark ready** takes a draft out of draft, and **Merge** lets you choose a method the repository allows. Each action asks you to confirm. If the code changed while you were reviewing it, refresh and check the changes again.

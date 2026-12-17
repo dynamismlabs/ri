@@ -85,7 +85,8 @@ import type {
 } from '@/components/chat/editor/mention-menu/types';
 import { ENTITY_PREVIEW_LIMIT } from '@/components/chat/editor/mention-menu/ranking';
 import type { IssueMentionItem, PrMentionItem } from '@/components/chat/editor/github-refs/types';
-import { AttachedChanges } from '@/components/chat-ui/references/attached-changes';
+import { recentPrCandidates } from '@/lib/executions/pr-candidates';
+import { chatPullMentions } from '@/components/chat/editor/github-refs/chat-pulls';
 import { useAttachedChanges } from '@/hooks/use-code-review';
 import { useOpenablePr } from '@/hooks/use-execution-actions';
 import { usePrList } from '@/hooks/use-prs';
@@ -473,30 +474,26 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const session = useSession(sessionId || null).data;
     const executionId = session?.executionId ?? null;
     const attached = useAttachedChanges(!storageScope && !externalConversation ? sessionId : null);
-    const linked = useOpenablePr(!storageScope && session?.prNumber ? session : undefined);
+    const linked = useOpenablePr(!storageScope && !externalConversation && session?.prNumber ? session : undefined);
     const inWorkstream = !!executionId;
     // The pad `@scratchpad` shares is taken from what this window has loaded,
     // so the message box loads it wherever it is (a chat beside its agent shows
     // no pad, so nothing else would).
     useWorkstreamScratchpadText(executionId);
 
-    // GitHub PRs and issues → items in the `@`-picker's `#` filter (`@#193`).
-    // Empty when gh is missing / unauthenticated or the workspace is non-git;
-    // the picker just shows its empty state in those cases.
+    // Reuse the GitHub list already loaded for @#. Other repositories and
+    // offline handoffs can still be referenced by their canonical URL.
+    const { data: sessionEvents, isSuccess: transcriptReady } = useSessionEvents(sessionId || null);
+    const recent = useMemo(() => {
+      if (storageScope || externalConversation) return [];
+      // Only explicit GitHub links identify a repository. A bare # could be an issue.
+      return recentPrCandidates(sessionEvents ?? []).flatMap(({ repo, number }) =>
+        repo ? [{ repo, number }] : []);
+    }, [sessionEvents, storageScope, externalConversation]);
     const prListQuery = usePrList(sessionId);
     const prMentions = useMemo<PrMentionItem[]>(
-      () =>
-        (prListQuery.data?.prs ?? []).map((p) => ({
-          number: p.number,
-          title: p.title,
-          state: p.state,
-          isDraft: p.isDraft,
-          headRefName: p.headRefName,
-          baseRefName: p.baseRefName,
-          url: p.url,
-          updatedAt: p.updatedAt,
-        })),
-      [prListQuery.data?.prs],
+      () => chatPullMentions(prListQuery.data?.prs ?? [], [...recent, ...(attached.data ?? [])], linked?.url),
+      [prListQuery.data?.prs, attached.data, recent, linked?.url],
     );
     const issueListQuery = useIssueList(sessionId);
     const issueMentions = useMemo<IssueMentionItem[]>(
@@ -513,7 +510,6 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 
     // Recall has its own small, deferred query so tool activity cannot push
     // the person's messages out of reach. Live sends merge in without a fetch.
-    const { data: sessionEvents, isSuccess: transcriptReady } = useSessionEvents(sessionId || null);
     const messageHistory = useMessageRecall(sessionId || null, sessionEvents, transcriptReady);
     // Send later's History picks a message to show. One further back than the
     // transcript has loaded brings in earlier pages first, a few at most,
@@ -1053,10 +1049,6 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         {/* No top padding: a band of solid background above the card would
             cut scrolling transcript text off short of the card's edge. */}
         <ChatComposer disabled={disabled && !showStopButton} hint="⇧⇥ to cycle modes" status={statusLine} statusIsError={statusIsError} reserveStatus={voiceActive}>
-            {sessionId && !storageScope && !externalConversation && (
-              <AttachedChanges key={sessionId} changes={attached.data} linked={linked?.url} mentions={prMentions}
-                touch={touchFirst} editor={editorRef} disabled={disabled} />
-            )}
             {externalConversation && <p className="break-words px-3 pt-2 text-xs text-muted-foreground" role="status">
               {externalConversation.provider === 'slack' ? 'Slack' : 'Buzz'} · {externalConversation.name} · {externalConversation.enabled ? `Shared with ${externalConversation.channelId}. Messages and replies return there.` : 'External delivery is paused.'}
               {externalConversation.team && ' Visible to the Ri team.'}

@@ -117,35 +117,12 @@ export function indexHandoffPage(before?: string) {
   return rows.length === 50 ? rows[49].id : undefined;
 }
 
-// Only indexed session rows. A URL in prose is useful for navigation but
-// cannot supersede a verified handoff or establish ownership of a change.
+// Picker suggestions only. The handoff owns the pinned patch and revision.
+// Both handoffs and created pulls already have indexed chat associations.
 export function chatChanges(sessionId: string) {
-  const results = getDb().select({ id: workResults.id, walkthrough: workResults.walkthrough })
-    .from(workResults).where(eq(workResults.sourceChatSessionId, sessionId))
-    .orderBy(desc(workResults.createdAt), desc(workResults.id)).limit(50).all();
-  const created = getDb().select({ repo: links.repo, number: links.number })
-    .from(links).where(and(eq(links.sessionId, sessionId), eq(links.source, 'created')))
-    .orderBy(desc(links.createdAt)).limit(50).all();
-  const seen = new Set<string>();
-  const rows = [];
-  for (const result of results) {
-    for (const change of result.walkthrough?.changes ?? []) {
-      const repo = change.repo.toLowerCase();
-      const branch = repo + ':' + change.branch;
-      const key = change.number ? repo + '#' + change.number : branch;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      seen.add(branch);
-      rows.push({ repo, number: change.number, snapshot: { ...change, resultId: result.id } });
-    }
-  }
-  for (const row of created) {
-    const key = row.repo + '#' + row.number;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    rows.push({ ...row, snapshot: null });
-  }
-  return rows;
+  return getDb().select({ repo: links.repo, number: links.number })
+    .from(links).where(eq(links.sessionId, sessionId))
+    .orderBy(desc(links.createdAt), desc(links.id)).limit(50).all();
 }
 
 export function reviewFolders() {

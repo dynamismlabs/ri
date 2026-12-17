@@ -71,7 +71,7 @@ export function HandoffLinks({ result }: { result: WorkResultRecord }) {
   }
   if (!open.length && !references.length && !localOnly) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2" aria-label="Links">
+    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2" data-handoff="links" aria-label="Links">
       {(open.length > 0 || localOnly) && (
         <div className="flex flex-wrap gap-2">
           {open.map((link, index) => <HandoffLink key={`o${index}`} resultId={result.id} link={link} open />)}

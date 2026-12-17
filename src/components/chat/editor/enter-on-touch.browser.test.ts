@@ -82,10 +82,34 @@ describe.each(engines)('Enter in a chat composer in %s', (_engine, browserType) 
       const ui = boxes(page, false);
       await ui.editor.click();
       await page.keyboard.type('Check');
-      await page.getByRole('button', { name: 'Insert example/calendar #7 in message' }).click();
+      const add = page.getByRole('button', { name: 'Add to chat' });
+      await add.click();
+      await add.click();
       await page.keyboard.type('before we merge.');
       expect(await ui.text('editor')).toMatch(/^Check PR #7 .*https:\/\/github\.com\/example\/calendar\/pull\/7 before we merge\.$/);
       expect(await ui.editor.getByRole('button', { name: /Remove PR/ }).count()).toBe(1);
+      expect(await ui.sent()).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally { await context.close(); }
+  });
+
+  it('finds recent pulls at @, distinguishes repositories and keeps merged work under @#', async () => {
+    const { context, page, errors } = await open(browser, {}, '?changes');
+    try {
+      const ui = boxes(page, false);
+      await ui.editor.click();
+      const heading = page.getByText('Pull requests in this chat', { exact: true });
+      expect(await heading.count()).toBe(0);
+      await page.keyboard.type('Compare @');
+      await heading.waitFor({ timeout: 4000 });
+      expect(await page.getByText('Old edit').count()).toBe(0);
+      await page.getByText('example/web', { exact: true }).click({ timeout: 4000 });
+      await page.keyboard.type('with @#');
+      await page.getByText('Old edit', { exact: true }).waitFor({ timeout: 4000 });
+      await page.getByText('Preserve selection', { exact: true }).click({ timeout: 4000 });
+      await expect.poll(() => ui.editor.innerText()).toContain('example/web#7');
+      expect(await ui.editor.innerText()).toContain('example/calendar#7');
+      expect(await ui.text('editor')).toMatch(/Compare https:.*example\/web\/pull\/7 with PR #7 .*example\/calendar\/pull\/7/);
       expect(await ui.sent()).toEqual([]);
       expect(errors).toEqual([]);
     } finally { await context.close(); }

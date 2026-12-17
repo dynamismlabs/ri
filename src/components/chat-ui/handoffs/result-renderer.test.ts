@@ -68,6 +68,7 @@ describe('a handoff in the chat', () => {
     expect(html).not.toContain('href="http://localhost:3000/tasks"');
     expect(html).toContain('href="https://repeat.beamd.run/"');
     expect(html).toContain('Open on any device');
+    expect(html).toContain('data-handoff="links"');
     expect(html).toContain('PR #81');
     expect(html).toContain('Thumbnail Repeat menu.png');
     expect(html).not.toContain('Thumbnail Test log.txt');
