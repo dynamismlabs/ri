@@ -29,6 +29,7 @@ interface NativeState {
   dialogResponse: number;
   dialogs: { message: string; buttons: string[] }[];
   preventedReloads: number;
+  settingsTrace: { at: number; event: string; detail?: unknown; stack?: string }[];
 }
 type NativeGlobal = typeof globalThis & { riNativeAcceptance: NativeState };
 
@@ -76,7 +77,7 @@ void acceptance('native-features-smoke', async fixture => {
   await app.evaluate(({ app, globalShortcut, BrowserWindow, dialog }) => {
     const state: NativeState = { shortcuts: new Map(), conflict: null, shortcutCalls: [],
       login: { openAtLogin: false, status: 'not-registered', wasOpenedAtLogin: false }, loginApproval: false, loginCalls: [],
-      activity: null, activityRequests: 0, dialogResponse: 1, dialogs: [], preventedReloads: 0 };
+      activity: null, activityRequests: 0, dialogResponse: 1, dialogs: [], preventedReloads: 0, settingsTrace: [] };
     (globalThis as NativeGlobal).riNativeAcceptance = state;
     globalShortcut.register = (accelerator, callback) => {
       state.shortcutCalls.push({ action: 'register', accelerator });
@@ -112,6 +113,32 @@ void acceptance('native-features-smoke', async fixture => {
   const profile = await app.evaluate(({ app }) => app.getPath('userData'));
   assert(profile.startsWith(fixture.root + path.sep), 'Desktop preferences must stay inside the fixture home');
   const shortcutFile = path.join(profile, 'capture-shortcut.json');
+
+  // Diagnostic branch only: observe the original packaged main process.
+  // No guard, reply, assertion or timeout is changed.
+  await app.evaluate(({ BrowserWindow, ipcMain, app }) => {
+    const rows = (globalThis as NativeGlobal).riNativeAcceptance.settingsTrace;
+    const record = (event: string, detail?: unknown, stack?: string) => rows.push({ at: Date.now(), event, detail, stack });
+    const viewer = BrowserWindow.getAllWindows()[0];
+    const send = viewer.webContents.send.bind(viewer.webContents);
+    viewer.webContents.send = (channel, ...args) => {
+      if (['desktop:prepare-background', 'desktop:open-settings', 'desktop:quick-capture', 'desktop:resume'].includes(channel)) {
+        record(channel, args, new Error('main send').stack);
+      }
+      return send(channel, ...args);
+    };
+    for (const channel of ['desktop:background-ready', 'desktop:settings-ready', 'desktop:settings-closed']) {
+      ipcMain.on(channel, (_event, detail: unknown) => record(channel, detail));
+    }
+    for (const name of ['show', 'restore', 'focus'] as const) {
+      const original = viewer[name].bind(viewer);
+      viewer[name] = () => { record(`window.${name}`, undefined, new Error('window request').stack); return original(); };
+    }
+    for (const event of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
+      viewer.on(event, () => record(`window event:${event}`));
+    }
+    app.on('activate', () => record('app activate'));
+  });
 
   try {
     const defaults = await settings({ type: 'status' }); assert.equal(defaults.shortcut.enabled, false);
@@ -196,6 +223,7 @@ void acceptance('native-features-smoke', async fixture => {
     await app.evaluate(() => { const state = (globalThis as NativeGlobal).riNativeAcceptance; state.dialogs = []; });
     const beforeSettings = await settledWindowSnapshot(app);
     await menu('ri-desktop-preferences');
+    fixture.report.settingsTrace = await app.evaluate(() => (globalThis as NativeGlobal).riNativeAcceptance.settingsTrace);
     const desktopControls = await localPage(app, 'companion');
     await desktopControls.locator('#settings:not([hidden])').waitFor();
     await assertSameNativeWindow(app, beforeSettings);
@@ -341,6 +369,10 @@ void acceptance('native-features-smoke', async fixture => {
     ];
   } finally {
     fixture.report.runtimeErrors = runtimeErrors;
+    if (fixture.app) {
+      const trace = await bounded(fixture.app.evaluate(() => (globalThis as Partial<NativeGlobal>).riNativeAcceptance?.settingsTrace), 'collect settings trace', 5000).catch(() => undefined);
+      if (trace) fixture.report.settingsTrace = trace;
+    }
     if (fixture.app) await bounded(fixture.app.evaluate(() => {
       const state = (globalThis as Partial<NativeGlobal>).riNativeAcceptance;
       if (state) state.dialogResponse = 1;

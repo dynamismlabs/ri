@@ -1,0 +1,81 @@
+name: Diagnose native settings
+on:
+  push:
+    branches: [codex/native-settings-diagnostic]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    env:
+      RI_SEARCH_MODEL_DOWNLOAD: 'off'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1
+        with:
+          install: false
+          node-version-file: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '26.5.0'
+          cache: pnpm
+      - name: Install disposable Linux display dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y xvfb xauth openbox libgtk-3-0 libnss3 libasound2t64
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the retained source and native target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/treyhuffine/ri/actions/runs/49971747943 --jq .head_sha)" = d142c6cbc418ad61064547d107d319841af09664
+          test "$(node -p process.platform)" = linux
+          test "$(node -p process.arch)" = arm64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ri-linux-arm64
+          run-id: 49971747943
+          github-token: ${{ github.token }}
+          path: release-build
+      - name: Unpack the already built application
+        run: |
+          mapfile -t images < <(find release-build -type f -name '*.AppImage')
+          test "${#images[@]}" = 1
+          chmod +x "${images[0]}"
+          image="$GITHUB_WORKSPACE/${images[0]}"
+          mkdir -p diagnostic-app
+          (cd diagnostic-app && "$image" --appimage-extract)
+          test -x diagnostic-app/squashfs-root/ri
+          test -f diagnostic-app/squashfs-root/resources/app.asar
+          echo "RI_DESKTOP_PACKAGE=$GITHUB_WORKSPACE/diagnostic-app/squashfs-root" >> "$GITHUB_ENV"
+          echo "RI_ACCEPTANCE_INSTALL_ROOT=$RUNNER_TEMP/ri-diagnostic-install" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP/ri-acceptance" >> "$GITHUB_ENV"
+      - name: Stage the existing release once
+        run: |
+          mkdir -p "$TMPDIR"
+          pnpm exec tsx desktop/stage-acceptance-release.ts
+      - name: Repeat the original native feature checks with event tracing
+        run: |
+          xvfb-run --auto-servernum bash -c '
+            openbox --sm-disable >/dev/null 2>&1 &
+            manager_pid=$!
+            trap "kill $manager_pid 2>/dev/null || true" EXIT
+            failures=0
+            for attempt in 1 2 3 4 5; do
+              echo "Native feature attempt $attempt"
+              if ! pnpm exec tsx desktop/native-features-smoke.ts; then failures=$((failures + 1)); fi
+            done
+            echo "Native feature failures: $failures/5"
+            test "$failures" = 0
+          '
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-settings-diagnostic
+          path: |
+            ${{ runner.temp }}/ri-acceptance/ri-native-features-smoke-*/report.json
+            ${{ runner.temp }}/ri-acceptance/ri-native-features-smoke-*/*.png
+          if-no-files-found: ignore
+          retention-days: 7
