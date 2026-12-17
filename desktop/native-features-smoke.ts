@@ -118,26 +118,25 @@ void acceptance('native-features-smoke', async fixture => {
   // No guard, reply, assertion or timeout is changed.
   await app.evaluate(({ BrowserWindow, ipcMain, app }) => {
     const rows = (globalThis as NativeGlobal).riNativeAcceptance.settingsTrace;
-    const record = (event: string, detail?: unknown, stack?: string) => rows.push({ at: Date.now(), event, detail, stack });
     const viewer = BrowserWindow.getAllWindows()[0];
     const send = viewer.webContents.send.bind(viewer.webContents);
     viewer.webContents.send = (channel, ...args) => {
       if (['desktop:prepare-background', 'desktop:open-settings', 'desktop:quick-capture', 'desktop:resume'].includes(channel)) {
-        record(channel, args, new Error('main send').stack);
+        rows.push({ at: Date.now(), event: channel, detail: args, stack: new Error('main send').stack });
       }
       return send(channel, ...args);
     };
     for (const channel of ['desktop:background-ready', 'desktop:settings-ready', 'desktop:settings-closed']) {
-      ipcMain.on(channel, (_event, detail: unknown) => record(channel, detail));
+      ipcMain.on(channel, (_event, detail: unknown) => rows.push({ at: Date.now(), event: channel, detail }));
     }
     for (const name of ['show', 'restore', 'focus'] as const) {
       const original = viewer[name].bind(viewer);
-      viewer[name] = () => { record(`window.${name}`, undefined, new Error('window request').stack); return original(); };
+      viewer[name] = () => { rows.push({ at: Date.now(), event: `window.${name}`, stack: new Error('window request').stack }); return original(); };
     }
     for (const event of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
-      viewer.on(event, () => record(`window event:${event}`));
+      viewer.on(event, () => rows.push({ at: Date.now(), event: `window event:${event}` }));
     }
-    app.on('activate', () => record('app activate'));
+    app.on('activate', () => rows.push({ at: Date.now(), event: 'app activate' }));
   });
 
   try {
