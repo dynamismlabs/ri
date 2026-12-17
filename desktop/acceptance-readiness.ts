@@ -55,3 +55,35 @@ export async function waitForHttpsReady(options: HttpsReadinessOptions) {
   }
   throw Object.assign(new Error(`HTTPS did not become ready within ${timeoutMs} ms: ${last}`), { code: 'ETIMEDOUT' });
 }
+
+interface AcceptanceWaitOptions {
+  timeoutMs?: number;
+  pollMs?: number;
+  diagnostics?: string;
+}
+
+/** Poll read-only state within its operation's existing budget. The controller
+ * may miss one short request while verifying a large runtime. Never use this
+ * to retry an action that might already have been admitted. */
+export async function waitForAcceptance<T>(read: () => Promise<T>, ready: (value: T) => boolean, label: string, options: AcceptanceWaitOptions = {}): Promise<T> {
+  const timeoutMs = options.timeoutMs ?? 240_000;
+  const deadline = Date.now() + timeoutMs;
+  let last: T | undefined;
+  let transient: string | undefined;
+  while (Date.now() < deadline) {
+    try {
+      const value = last = await read();
+      if (ready(value)) return value;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!['ENOENT', 'ECONNREFUSED', 'ETIMEDOUT'].includes(code ?? '')) throw error;
+      transient = code;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining > 0) await delay(Math.min(options.pollMs ?? 300, remaining));
+  }
+  const phase = last && typeof last === 'object' && 'phase' in last ? ` (still ${String(last.phase)})` : '';
+  const reason = transient ? ` (last observation: ${transient})` : '';
+  const diagnostics = options.diagnostics ? `. See ${options.diagnostics}` : '';
+  throw new Error(`Timed out after ${Math.round(timeoutMs / 1000)} s: ${label}${phase}${reason}${diagnostics}`);
+}
