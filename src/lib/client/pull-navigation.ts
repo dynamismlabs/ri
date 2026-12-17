@@ -51,7 +51,7 @@ export function changeAttributes(change: Snapshot) {
 export function chatPullLink(event: MouseEvent): ReviewTarget | null {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
   const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href]');
-  if (!link || link.hasAttribute('download') || !link.closest('[data-chat-links], [data-handoff="links"]')
+  if (!link || link.hasAttribute('download') || !link.closest('[data-chat-links], [data-handoff="links"], [data-handoff="action"]')
     || link.closest('[data-code-review], [contenteditable=true]')) return null;
   const { localChange, reviewHead, reviewBase, reviewBranch, reviewLabel } = link.dataset;
   if (localChange && reviewLabel && reviewHead && /^[a-f0-9-]+\.patch$/.test(localChange)) {

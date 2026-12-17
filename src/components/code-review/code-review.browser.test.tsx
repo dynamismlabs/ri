@@ -17,7 +17,7 @@ beforeAll(async () => {
     document.addEventListener('click', e => {
       const ref = chatPullLink(e);
       if (ref) requestPull('home', ref);
-      if (e.target.closest('[data-chat-links] a')) e.preventDefault();
+      if (e.target.closest('[data-chat-links] a, [data-handoff="links"] a, a[data-handoff="action"]')) e.preventDefault();
     }, true);
     window.addEventListener('push', () => refreshCodeReview(getQueryClient()));
     document.documentElement.classList.toggle('dark',location.search.includes('dark'));
@@ -210,12 +210,13 @@ it('opens chat permalinks in the active panel and keeps drafts separate across P
   try {
     await page.evaluate(() => {
       const links = document.createElement('div');
-      links.dataset.chatLinks = '';
+      links.dataset.handoff = 'links';
       for (const path of ['1', '2', '2/files', '2#discussion_r10', '2?foo=1']) {
         const link = document.createElement('a');
+        if (path === '1') link.dataset.handoff = 'action';
         link.textContent = 'PR ' + path;
         link.href = 'https://github.com/acme/planner/pull/' + path;
-        links.append(link);
+        (path === '1' ? document.body : links).append(link);
       }
       document.body.append(links);
     });
