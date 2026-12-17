@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { testTimeouts } from '@/test/fixtures/browser-timeouts';
+import { BROWSER_SETUP_MS, testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 interface FixtureWindow extends Window {
   actions: { kind: string; value: unknown }[];
@@ -133,7 +133,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   browser = await chromium.launch({ executablePath: process.env.RI_REVIEW_CHROMIUM, headless: true });
-}, 30_000);
+}, BROWSER_SETUP_MS);
 
 afterAll(async () => {
   await browser?.close();
