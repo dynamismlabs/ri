@@ -63,7 +63,8 @@ export function HideBadgeControl({ badge, hide, deckButton }: {
             label={`Hide Deck badge, ${summary}`}
             tooltip={`Hide Deck badge\n${summary}`}
             tipAlign="end"
-            className="group/count absolute -right-1.5 -top-2"
+            // Use the gap after the toolbar for the outer edge of the hit area.
+            className="group/count relative -top-2 -mr-2 min-w-max"
           >
             <DeadlineCount badge={badge} />
           </IconButton>

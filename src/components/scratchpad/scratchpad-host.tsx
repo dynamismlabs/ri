@@ -320,9 +320,8 @@ export function ScratchpadButton({ variant = 'hud' }: { variant?: 'hud' | 'phone
  * the deck as a tab of its own.
  *
  * It carries the Deck badge (docs/deck-layout.md, "Deadlines badge"): the
- * tasks overdue or due today, red when any is overdue. With a count the
- * button widens so the badge sits on its corner, clear of the icon.
- * The count and Deck are sibling buttons with separate keyboard stops.
+ * tasks overdue or due today, red when any is overdue. The count and Deck
+ * are sibling buttons with separate click targets and keyboard stops.
  */
 export function DeckBesideButton() {
   const available = useScratchpadAvailable();
@@ -338,7 +337,7 @@ export function DeckBesideButton() {
   const summary = badge.count > 0 ? deadlineBadgeSummary(badge) : '';
   const purpose = wide ? 'Deck beside this screen' : 'Open the deck';
   return (
-    <div className="relative inline-flex shrink-0">
+    <div className="inline-flex shrink-0 items-center">
       <IconButton
         type="button"
         ref={deckButton}
@@ -358,7 +357,6 @@ export function DeckBesideButton() {
         size="sm"
         data-deadline-count={badge.count || undefined}
         className="relative flex items-center justify-center"
-        style={badge.count > 0 ? { width: 40, minWidth: 40, justifyContent: 'flex-start', paddingLeft: 7 } : undefined}
       >
         <Layers3 size={14} />
       </IconButton>

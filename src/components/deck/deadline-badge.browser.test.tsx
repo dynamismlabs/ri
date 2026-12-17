@@ -118,13 +118,18 @@ it.each(['light', 'dark'])('puts the count on the Deck button, last in its group
     expect(await badge.innerText()).toBe('3');
     expect(await ink(page, '[data-slot="deadline-count"]')).toBe(await probe(page, 'var(--danger)'));
     expect(await page.getByRole('button', { name: /^Deadlines:/ }).count()).toBe(0);
-    // Deck sits after Scratchpad, at the group's end, and widens so the badge clears the icon.
+    // A separate target for the count, within the original 40px toolbar space.
     const order = await page.locator('.ri-button-group button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
     expect(order.slice(-3)).toEqual(['Scratchpad', 'Deck, 2 overdue, 1 due today', 'Hide Deck badge, 2 overdue, 1 due today']);
     const button = (await deck.boundingBox())!;
     const icon = (await deck.locator('svg').boundingBox())!;
     const count = (await badge.boundingBox())!;
-    expect(button.width).toBeGreaterThanOrEqual(39);
+    const target = (await badgeButton(page).boundingBox())!;
+    const create = (await page.getByRole('button', { name: 'Create', exact: true }).boundingBox())!;
+    expect(target.x).toBeGreaterThanOrEqual(button.x + button.width);
+    expect(target.x + target.width).toBeLessThanOrEqual(create.x);
+    expect(target.width).toBeGreaterThanOrEqual(24);
+    expect((await deck.locator('..').boundingBox())!.width).toBe(40);
     expect(count.x).toBeGreaterThanOrEqual(icon.x + icon.width - 1);
     const group = (await page.locator('.ri-button-group').boundingBox())!;
     await page.screenshot({ path: path.join(shots, `deck-badge-${theme}.png`), animations: 'disabled', clip: { x: group.x - 260, y: 0, width: group.width + 380, height: 44 } });
