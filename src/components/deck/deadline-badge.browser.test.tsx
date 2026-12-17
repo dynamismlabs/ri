@@ -215,6 +215,24 @@ it('turns amber when only due-today tasks count, and goes away with nothing due'
   } finally { await page.close(); }
 });
 
+it('keeps both totals and the badge action readable with wider text in the narrow column', async () => {
+  const page = await open('hud');
+  try {
+    const summary = page.locator('[data-slot="deadline-head"] > span');
+    await summary.waitFor();
+    // Force the wide-font case even on systems where the whole row fits.
+    await page.addStyleTag({ content: '[data-slot="deadline-head"] > span { letter-spacing: 2px }' });
+    expect(await summary.innerText()).toBe('2 late · 1 today');
+    expect(await summary.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const title = (await page.getByRole('heading', { name: 'Deadlines' }).boundingBox())!;
+    const totals = (await summary.boundingBox())!;
+    const control = (await hideControl(page).boundingBox())!;
+    expect(totals.y).toBeGreaterThanOrEqual(title.y + title.height);
+    expect(totals.x + totals.width).toBeLessThanOrEqual(control.x);
+    await page.screenshot({ path: path.join(shots, 'wide-text.png'), animations: 'disabled', clip: { x: 916, y: 0, width: 364, height: 156 } });
+  } finally { await page.close(); }
+});
+
 it('hides the badge on this device until a time, and brings it back when another task comes due', async () => {
   const page = await open('beside');
   try {

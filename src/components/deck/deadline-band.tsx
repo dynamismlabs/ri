@@ -52,23 +52,22 @@ export function DeadlineBand() {
 
   return (
     <section className="@container px-4 pt-3">
-      <div data-slot="deadline-head" className="mb-1.5 flex items-center gap-1.5 px-1 @min-[23rem]:gap-2">
-        <CalendarClock size={12} className="hidden shrink-0 text-amber-600 @min-[23rem]:block dark:text-amber-500" />
-        <h3 className="shrink-0 text-[10px] font-bold text-amber-600 dark:text-amber-500">
-          Deadlines
-        </h3>
-        {/* Future tasks have their own count on the Upcoming toggle below. */}
-        <span className="min-w-0 truncate text-[10px] text-muted-foreground">
-          {overdueCount > 0 && (
-            <span className="font-semibold text-red-600 dark:text-red-400">{overdueCount} late</span>
-          )}
-          {todayCount > 0 && (
-            <span className={overdueCount > 0 ? 'hidden @min-[19rem]:inline' : undefined}>
-              {overdueCount > 0 && ' · '}{todayCount} today
-            </span>
-          )}
-          {badge.counted.length === 0 && (urgent.length ? `${urgent.length} snoozed` : `${upcoming.length} upcoming`)}
-        </span>
+      <div className="mb-1.5 flex items-center gap-1.5 px-1 @min-[23rem]:gap-2">
+        {/* Let the totals move below the heading together when the font or counts run wide. */}
+        <div data-slot="deadline-head" className="flex min-w-0 flex-wrap items-center gap-x-1.5 @min-[23rem]:gap-x-2">
+          <CalendarClock size={12} className="hidden shrink-0 text-amber-600 @min-[23rem]:block dark:text-amber-500" />
+          <h3 className="shrink-0 text-[10px] font-bold text-amber-600 dark:text-amber-500">
+            Deadlines
+          </h3>
+          <span className="min-w-0 text-[10px] text-muted-foreground">
+            {overdueCount > 0 && (
+              <span className="font-semibold text-red-600 dark:text-red-400">{overdueCount} late</span>
+            )}
+            {overdueCount > 0 && todayCount > 0 && ' · '}
+            {todayCount > 0 && `${todayCount} today`}
+            {badge.counted.length === 0 && (urgent.length ? `${urgent.length} snoozed` : `${upcoming.length} upcoming`)}
+          </span>
+        </div>
         <div className="h-px min-w-0 flex-1 bg-border" />
         {badge.counted.length > 0 && <HideBadgeControl badge={badge} hide={hide} />}
       </div>
