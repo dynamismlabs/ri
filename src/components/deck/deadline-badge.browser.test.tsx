@@ -20,6 +20,7 @@ beforeAll(async () => {
     import {createRoot} from 'react-dom/client';
     import {TipProvider} from '@/components/ui/tip';
     import {TopHud} from '@/components/dashboard/top-hud';
+    import {ScratchpadColumn} from '@/components/scratchpad/scratchpad-host';
     import {MobileLayout} from '@/components/mobile/mobile-layout';
     import {MobileTabBar} from '@/components/mobile/mobile-tab-bar';
     import {DeadlineBand} from '@/components/deck/deadline-band';
@@ -29,6 +30,8 @@ beforeAll(async () => {
     const view=q.get('view');
     createRoot(document.getElementById('root')).render(<TipProvider>{view==='phone'
       ?<div className="flex h-dvh flex-col"><MobileLayout/><MobileTabBar/></div>
+      :view==='phone-deck'?<div className="flex h-dvh flex-col"><div className="flex-1"><DeadlineBand/></div><MobileTabBar/></div>
+      :view==='beside'?<div className="flex h-dvh flex-col"><TopHud/><div className="flex min-h-0 flex-1 justify-end"><ScratchpadColumn deck={<DeadlineBand/>}/></div></div>
       :<div className="flex h-dvh flex-col"><TopHud/><div className="flex min-h-0 flex-1"><div className="flex-1"/><div data-testid="deck" className="w-[340px] border-l border-border">{view==='team'?null:<DeadlineBand/>}</div></div></div>}</TipProvider>);
   `, [{ name: 'deadline-badge', setup(build) {
     const stubs: Record<string, string> = {
@@ -45,7 +48,7 @@ beforeAll(async () => {
         export const useDeadlines=(_,opts={})=>{const on=opts.enabled!==false;if(on)window.deadlineReads++;const rows=useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>data);return {data:on?rows:undefined};};
         export const useUpdateDeadlineTask=()=>async(task,patch)=>{window.updates.push({id:task.id,...patch});data=applyDeadlinePatch(data,task.id,patch);emit();};
       `,
-      '@/contexts/dashboard-context': `export const useDashboard=()=>({activeView:{kind:'execution',id:'chat'},mobileTab:'agents',activeSessionId:'chat',goHome:()=>window.nav.push('home'),showPanelTab:tab=>window.nav.push(tab),openExecution:()=>{},openTask:id=>window.picked.push(id),setMobileTab:()=>{},setActiveView:()=>{},setMobileCreateOpen:()=>{}});`,
+      '@/contexts/dashboard-context': `export const useDashboard=()=>({activeView:{kind:'execution',id:'chat'},mobileTab:location.search.includes('phone-deck')?'deck':'agents',activeSessionId:'chat',goHome:()=>window.nav.push('home'),showPanelTab:tab=>window.nav.push(tab),openExecution:()=>{},openTask:id=>window.picked.push(id),setMobileTab:()=>{},setActiveView:()=>{},setMobileCreateOpen:()=>{}});`,
       '@/components/home/home-context': `const team=()=>new URLSearchParams(location.search).get('view')==='team';export const useOptionalHomeContext=()=>({home:{kind:team()?'team':'personal'},capabilities:{privatePlanning:!team()},viewer:{}});export const useHomeStorageScope=()=>null;`,
       '@/components/team/team-context': `export const useOptionalTeam=()=>null;export const useTeamNav=()=>({show:()=>{}});`,
       '@/hooks/use-agents-tab-work': `export const useAgentsTabWork=()=>({counts:{blocked:0,working:0,unread:0}});`,
@@ -88,7 +91,11 @@ async function open(view: string, theme = 'light', width = 1280): Promise<Page> 
   return page;
 }
 
+const hideControl = (page: Page) => page.getByRole('button', { name: 'Hide Deck badge', exact: true });
+const hiddenControl = (page: Page) => page.getByRole('button', { name: /^Until .*The Deck badge is hidden/ });
+const picker = (page: Page) => page.getByRole('dialog', { name: 'Deck badge' });
 const deckButton = (page: Page) => page.locator('[data-slot="top-hud"]').getByRole('button', { name: /^Deck/ });
+const badgeButton = (page: Page) => page.locator('[data-slot="top-hud"]').getByRole('button', { name: /^Hide Deck badge,/ });
 const ink = (page: Page, selector: string) => page.locator(selector).evaluate((el) => getComputedStyle(el).backgroundColor);
 async function probe(page: Page, token: string) {
   return page.evaluate((value) => {
@@ -107,14 +114,13 @@ it.each(['light', 'dark'])('puts the count on the Deck button, last in its group
     const deck = deckButton(page);
     await deck.waitFor();
     expect(await deck.getAttribute('aria-label')).toBe('Deck, 2 overdue, 1 due today');
-    const badge = deck.locator('[data-slot="deadline-count"]');
+    const badge = badgeButton(page).locator('[data-slot="deadline-count"]');
     expect(await badge.innerText()).toBe('3');
     expect(await ink(page, '[data-slot="deadline-count"]')).toBe(await probe(page, 'var(--danger)'));
     expect(await page.getByRole('button', { name: /^Deadlines:/ }).count()).toBe(0);
     // Deck sits after Scratchpad, at the group's end, and widens so the badge clears the icon.
     const order = await page.locator('.ri-button-group button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
-    expect(order.at(-1)).toBe('Deck, 2 overdue, 1 due today');
-    expect(order.at(-2)).toBe('Scratchpad');
+    expect(order.slice(-3)).toEqual(['Scratchpad', 'Deck, 2 overdue, 1 due today', 'Hide Deck badge, 2 overdue, 1 due today']);
     const button = (await deck.boundingBox())!;
     const icon = (await deck.locator('svg').boundingBox())!;
     const count = (await badge.boundingBox())!;
@@ -122,6 +128,69 @@ it.each(['light', 'dark'])('puts the count on the Deck button, last in its group
     expect(count.x).toBeGreaterThanOrEqual(icon.x + icon.width - 1);
     const group = (await page.locator('.ri-button-group').boundingBox())!;
     await page.screenshot({ path: path.join(shots, `deck-badge-${theme}.png`), animations: 'disabled', clip: { x: group.x - 260, y: 0, width: group.width + 380, height: 44 } });
+  } finally { await page.close(); }
+});
+
+it.each(['light', 'dark'])('reveals a hide action on the count without moving or opening Deck (%s)', async (theme) => {
+  const page = await open('beside', theme);
+  try {
+    await page.clock.setFixedTime(new Date(2026, 11, 16, 13, 30));
+    const deck = deckButton(page);
+    const trigger = badgeButton(page);
+    const count = trigger.locator('[data-slot="deadline-count"]');
+    const number = count.locator('span');
+    const eye = count.locator('svg');
+    await number.waitFor();
+    expect(await eye.isVisible()).toBe(false);
+    const original = await count.boundingBox();
+    await count.hover();
+    await eye.waitFor();
+    expect(await number.isVisible()).toBe(false);
+    expect(await count.boundingBox()).toEqual(original);
+    await page.getByRole('tooltip').filter({ hasText: 'Hide Deck badge' }).waitFor();
+    await page.screenshot({ path: path.join(shots, `hide-hover-${theme}.png`), animations: 'disabled', clip: { x: 965, y: 0, width: 315, height: 120 } });
+    await count.click();
+    const panel = picker(page);
+    await panel.getByText('On the Deck button in the top bar').waitFor();
+    const hud = (await page.locator('[data-slot="top-hud"]').boundingBox())!;
+    expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(hud.y + hud.height);
+    expect(await panel.locator('[data-slot="deadline-count"]').innerText()).toBe('3');
+    expect(await deck.getAttribute('aria-pressed')).toBe('false');
+    expect(await page.evaluate(() => localStorage.getItem('ri.deck.deadlineBadgeHide'))).toBeNull();
+    await page.screenshot({ path: path.join(shots, `hide-from-top-${theme}.png`), animations: 'disabled', clip: { x: 840, y: 0, width: 440, height: 340 } });
+    await panel.getByRole('button', { name: '1 hour' }).click();
+    await panel.waitFor({ state: 'hidden' });
+    expect(await trigger.count()).toBe(0);
+    expect(await deck.getAttribute('aria-pressed')).toBe('false');
+    expect(await deck.evaluate(el => el === document.activeElement)).toBe(true);
+    expect(await page.evaluate('window.updates')).toEqual([]);
+    await deck.click();
+    await hiddenControl(page).click();
+    await panel.getByRole('button', { name: 'Show now' }).click();
+    await trigger.waitFor();
+    expect(await deck.getAttribute('aria-pressed')).toBe('true');
+  } finally { await page.close(); }
+});
+
+it('lets the keyboard reach the count and cancel the picker with the deck still open', async () => {
+  const page = await open('beside');
+  try {
+    const deck = deckButton(page);
+    const trigger = badgeButton(page);
+    await deck.click();
+    await hideControl(page).waitFor();
+    await deck.press('Tab');
+    await trigger.locator('svg').waitFor();
+    expect(await trigger.evaluate(el => el === document.activeElement)).toBe(true);
+    await page.keyboard.press('Enter');
+    await picker(page).waitFor();
+    await page.keyboard.press('Escape');
+    await picker(page).waitFor({ state: 'hidden' });
+    await expect.poll(() => trigger.evaluate(el => el === document.activeElement)).toBe(true);
+    expect(await deck.getAttribute('aria-pressed')).toBe('true');
+    expect(await page.evaluate(() => localStorage.getItem('ri.deck.deadlineBadgeHide'))).toBeNull();
+    await deck.focus();
+    await trigger.locator('[data-slot="deadline-count"] span').waitFor();
   } finally { await page.close(); }
 });
 
@@ -137,52 +206,148 @@ it('turns amber when only due-today tasks count, and goes away with nothing due'
     await page.evaluate('window.setDeadlines([])');
     await page.getByRole('button', { name: 'Deck', exact: true }).waitFor();
     expect(await page.locator('[data-slot="deadline-count"]').count()).toBe(0);
+    expect(await badgeButton(page).count()).toBe(0);
   } finally { await page.close(); }
 });
 
 it('hides the badge on this device until a time, and brings it back when another task comes due', async () => {
-  const page = await open('hud');
+  const page = await open('beside');
   try {
-    await page.getByRole('button', { name: 'Hide badge', exact: true }).click();
-    const panel = page.getByRole('dialog', { name: 'Hide the Deck badge' });
-    await panel.waitFor();
+    await page.clock.setFixedTime(new Date(2026, 11, 16, 13, 30));
+    await deckButton(page).hover();
+    await page.getByRole('tooltip').filter({ hasText: 'Select the number to hide it' }).waitFor();
+    await page.screenshot({ path: path.join(shots, 'deck-badge-hint.png'), animations: 'disabled', clip: { x: 840, y: 0, width: 440, height: 140 } });
+    await deckButton(page).click();
+    const summary = page.locator('[data-slot="deadline-head"] > span');
+    await summary.waitFor();
+    expect(await summary.innerText()).toBe('2 late · 1 today');
+    expect(await summary.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await hideControl(page).click();
+    const panel = picker(page);
+    await panel.getByText('On the Deck button in the top bar').waitFor();
+    expect(await panel.locator('[data-slot="deadline-count"]').innerText()).toBe('3');
     const box = (await panel.boundingBox())!;
-    await page.screenshot({ path: path.join(shots, 'hide-picker.png'), animations: 'disabled', clip: { x: box.x - 20, y: 40, width: 1280 - box.x + 20, height: box.y + box.height - 20 } });
+    await page.screenshot({ path: path.join(shots, 'hide-picker.png'), animations: 'disabled', clip: { x: 880, y: 0, width: 400, height: box.y + box.height + 24 } });
     await panel.getByRole('button', { name: '1 hour' }).click();
     await panel.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Deck', exact: true }).waitFor();
     expect(await page.locator('[data-slot="deadline-count"]').count()).toBe(0);
-    const hidden = page.getByRole('button', { name: /^Until .*: the Deck badge is hidden\. Change or show it$/ });
+    const hidden = hiddenControl(page);
     await hidden.waitFor();
     expect(await hidden.innerText()).toMatch(/^Until /);
     const stored = JSON.parse((await page.evaluate(`localStorage.getItem('ri.deck.deadlineBadgeHide')`)) as string);
     expect(stored.taskIds.sort()).toEqual(['File the return', 'Pay the invoice', 'Send the contract']);
-    expect(Date.parse(stored.until) - Date.now()).toBeGreaterThan(55 * 60_000);
+    expect(stored.until).toBe(new Date(2026, 11, 16, 14, 30).toISOString());
     expect(await page.evaluate('window.updates')).toEqual([]);
     // The hidden state fits the narrow column beside the page.
-    const column = (await page.getByTestId('deck').boundingBox())!;
+    const column = (await page.getByRole('complementary', { name: 'Deck beside' }).boundingBox())!;
     const control = (await hidden.boundingBox())!;
     expect(control.x + control.width).toBeLessThanOrEqual(column.x + column.width - 16);
-    await page.screenshot({ path: path.join(shots, 'badge-hidden.png'), animations: 'disabled', clip: { x: 900, y: 0, width: 380, height: 120 } });
+    await page.screenshot({ path: path.join(shots, 'badge-hidden.png'), animations: 'disabled', clip: { x: 880, y: 0, width: 400, height: 400 } });
 
     // A task that wasn't counted when it was hidden brings the badge back at once.
     await page.evaluate(`window.addDeadline('New today',0)`);
     await page.getByRole('button', { name: 'Deck, 2 overdue, 2 due today' }).waitFor();
-    await page.getByRole('button', { name: 'Hide badge', exact: true }).waitFor();
+    await hideControl(page).waitFor();
 
     // A typed time works too, and Show now undoes it.
-    await page.getByRole('button', { name: 'Hide badge', exact: true }).click();
-    const field = page.getByRole('textbox', { name: 'Hide the badge until' });
+    await hideControl(page).click();
+    await panel.getByRole('button', { name: 'Type a time' }).click();
+    const field = panel.getByRole('textbox', { name: 'Hide until' });
     await field.fill('soonish');
-    await page.getByText('Not a time ahead').waitFor();
-    await field.fill('2h');
-    await page.getByText(/^Until .* · Enter to hide$/).waitFor();
+    await panel.getByText('Enter a future time').waitFor();
+    await field.fill('tomorrow 9am');
+    await panel.getByText('Until tomorrow at 9:00 AM').waitFor();
     await field.press('Enter');
     await page.getByRole('button', { name: 'Deck', exact: true }).waitFor();
-    await page.getByRole('button', { name: /: the Deck badge is hidden/ }).click();
+    await hiddenControl(page).click();
     await page.getByRole('button', { name: 'Show now' }).click();
     await page.getByRole('button', { name: 'Deck, 2 overdue, 2 due today' }).waitFor();
     expect(await page.evaluate(`localStorage.getItem('ri.deck.deadlineBadgeHide')`)).toBeNull();
+  } finally { await page.close(); }
+});
+
+it('previews and saves a custom duration from confirmation, and can change it while hidden', async () => {
+  const page = await open('hud', 'dark');
+  try {
+    const now = new Date(2026, 11, 16, 13, 30);
+    await page.clock.setFixedTime(now);
+    await hideControl(page).click();
+    const panel = picker(page);
+    const amount = panel.getByRole('spinbutton', { name: 'Duration' });
+    const unit = panel.getByRole('combobox', { name: 'Duration unit' });
+    const apply = panel.getByRole('button', { name: 'Hide', exact: true });
+    const savedUntil = () => page.evaluate(() => JSON.parse(localStorage.getItem('ri.deck.deadlineBadgeHide')!).until);
+    for (const invalid of ['', '0', '-2', '1.5', '99999999999999']) {
+      await amount.fill(invalid);
+      expect(await apply.isDisabled()).toBe(true);
+    }
+    await amount.fill('45');
+    await unit.selectOption('minutes');
+    await panel.getByText('Until 2:15 PM today').waitFor();
+    await page.screenshot({ path: path.join(shots, 'custom-duration.png'), animations: 'disabled', clip: { x: 880, y: 0, width: 400, height: 365 } });
+    await page.clock.setFixedTime(new Date(2026, 11, 16, 13, 35));
+    await amount.press('Enter');
+    await panel.waitFor({ state: 'hidden' });
+    await hiddenControl(page).waitFor();
+    expect(await savedUntil()).toBe(new Date(2026, 11, 16, 14, 20).toISOString());
+    await hiddenControl(page).click();
+    await panel.getByText('Until 2:20 PM today').waitFor();
+    await unit.selectOption('days');
+    await amount.fill('2');
+    await panel.getByText('Until Fri, Dec 18 at 1:35 PM').waitFor();
+    await panel.getByRole('button', { name: 'Set', exact: true }).click();
+    await panel.waitFor({ state: 'hidden' });
+    expect(await savedUntil()).toBe(new Date(2026, 11, 18, 13, 35).toISOString());
+    await hiddenControl(page).click();
+    await panel.getByText('Until Fri, Dec 18 at 1:35 PM').waitFor();
+    await page.screenshot({ path: path.join(shots, 'change-duration.png'), animations: 'disabled', clip: { x: 880, y: 0, width: 400, height: 392 } });
+    await panel.getByRole('button', { name: 'Until tomorrow' }).click();
+    await panel.waitFor({ state: 'hidden' });
+    expect(await savedUntil()).toBe(new Date(2026, 11, 17).toISOString());
+    expect(await page.evaluate('window.updates')).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it('restores the count when a 30 minute hide expires', async () => {
+  const page = await fixture.browser.newPage({ viewport: { width: 1280, height: 760 } });
+  testTimeouts(page, 5_000);
+  try {
+    await page.clock.install({ time: new Date(2026, 11, 16, 12) });
+    await page.goto(`${fixture.url}/?view=hud`);
+    await hideControl(page).click();
+    await picker(page).getByRole('button', { name: '30 min' }).click();
+    await hiddenControl(page).waitFor();
+    await page.clock.fastForward('29:00');
+    expect(await deckButton(page).getAttribute('aria-label')).toBe('Deck');
+    await page.clock.fastForward('01:01');
+    await hideControl(page).waitFor();
+    expect(await deckButton(page).getAttribute('aria-label')).toBe('Deck, 2 overdue, 1 due today');
+  } finally { await page.close(); }
+});
+
+it('names the Deck tab on a phone and hides its count without hiding the tasks', async () => {
+  const width = 360;
+  const page = await fixture.browser.newPage({ viewport: { width, height: 780 }, isMobile: true, hasTouch: true });
+  testTimeouts(page, 5_000);
+  try {
+    await page.clock.setFixedTime(new Date(2026, 11, 16, 13, 30));
+    await page.goto(`${fixture.url}/?view=phone-deck`);
+    await hideControl(page).tap();
+    const panel = picker(page);
+    await panel.getByText('On the Deck tab').waitFor();
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
+    await page.screenshot({ path: path.join(shots, 'phone-hide-picker.png'), animations: 'disabled' });
+    await panel.getByRole('spinbutton').fill('3');
+    await panel.getByRole('button', { name: 'Hide', exact: true }).tap();
+    await page.getByRole('navigation').getByRole('button', { name: 'Deck', exact: true }).waitFor();
+    expect(await hiddenControl(page).innerText()).toBe('Until 4:30 PM');
+    await page.getByText('File the return').waitFor();
+    expect(await page.evaluate('window.updates')).toEqual([]);
+    await hiddenControl(page).tap();
+    await panel.getByRole('button', { name: 'Show now' }).tap();
+    await page.getByRole('button', { name: 'Deck, 2 overdue, 1 due today' }).waitFor();
   } finally { await page.close(); }
 });
 
@@ -206,6 +371,7 @@ it('snoozes a deadline from its row: off the badge, listed last and dimmed with 
     await picker.waitFor({ state: 'hidden' });
     expect(await page.evaluate('window.updates')).toEqual([{ id: 'File the return', resurfaceAfter: await page.evaluate('window.day(1)') }]);
     await page.getByRole('button', { name: 'Deck, 2 overdue' }).waitFor();
+    expect(await page.locator('[data-slot="deadline-head"] > span').innerText()).toBe('2 late');
     const rows = await page.locator('[data-testid="deck"] ul').first().locator('li').allInnerTexts();
     expect(rows.at(-1)).toContain('File the return');
     expect(rows.at(-1)).toMatch(/Snoozed until \w{3}, \w{3} \d+/);
@@ -241,13 +407,19 @@ it('moves a deadline from its date, and the rest of the row still opens the task
   } finally { await page.close(); }
 });
 
-it('opens Home on the deck from a tablet, where there is no column beside', async () => {
-  const page = await open('hud', 'light', 900);
+it('lets a tablet tap the number to hide it or Deck to open Home', async () => {
+  const page = await fixture.browser.newPage({ viewport: { width: 900, height: 760 }, hasTouch: true });
+  testTimeouts(page, 5_000);
   try {
+    await page.goto(`${fixture.url}/?view=hud`);
     const deck = deckButton(page);
     await deck.waitFor();
     expect(await deck.getAttribute('aria-pressed')).toBeNull();
-    await deck.click();
+    await badgeButton(page).tap();
+    await picker(page).getByRole('button', { name: '30 min' }).tap();
+    await picker(page).waitFor({ state: 'hidden' });
+    expect(await page.evaluate('window.nav')).toEqual([]);
+    await deck.tap();
     expect(await page.evaluate('window.nav')).toEqual(['home', 'deck']);
   } finally { await page.close(); }
 });

@@ -3,24 +3,20 @@
 import { MetaItem } from '@/components/system/meta';
 import { InlineAction } from '@/components/system/inline-action';
 import { StatusBadge } from '@/components/system/status-badge';
-import { Button } from '@/components/system/button';
 import { IconButton } from '@/components/system/icon-button';
-import { Field } from '@/components/system/field';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
 import { TeamLabel } from '@/components/spaces/team-label';
 import { TaskDatePicker } from '@/components/tasks/task-date-field';
 import { useId, useState } from 'react';
-import { CalendarClock, Ban, ChevronDown, ChevronRight, EyeOff, Loader2, ListTree, Timer } from 'lucide-react';
+import { CalendarClock, Ban, ChevronDown, ChevronRight, Loader2, ListTree, Timer } from 'lucide-react';
 import { useUpdateDeadlineTask } from '@/hooks/use-tasks';
 import { useDeadlineBadge } from '@/hooks/use-deadline-badge';
 import { useDashboard } from '@/contexts/dashboard-context';
-import { hideDeadlineBadge, showDeadlineBadge } from '@/lib/client/deadline-badge-hide';
-import { isSnoozedPastToday, startOfNextDay, untilLabel, type DeadlineBadge, type DeadlineBadgeHide } from '@/lib/deck/deadline-badge';
-import { parseTypedMoment } from '@/lib/date-input';
+import { isSnoozedPastToday } from '@/lib/deck/deadline-badge';
 import { formatLocalDate } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 import type { DeadlineTask } from '@/db/types';
 import { ChoiceRow } from '@/components/system/choice-row';
+import { HideBadgeControl } from './deadline-badge-picker';
 
 /**
  * Deadline band — the always-on trust floor above the deck.
@@ -52,24 +48,28 @@ export function DeadlineBand() {
   // due-today precedes due-soon. Snoozed ones follow the rest.
   const urgent = [...badge.counted, ...badge.snoozed];
   const upcoming = deadlines.filter((d) => d.daysUntil > 0);
-  const overdueCount = deadlines.filter((d) => d.overdue).length;
+  const { overdue: overdueCount, dueToday: todayCount } = badge;
 
   return (
-    <section className="px-4 pt-3">
-      <div data-slot="deadline-head" className="mb-1.5 flex items-center gap-2 px-1">
-        <CalendarClock size={12} className="shrink-0 text-amber-600 dark:text-amber-500" />
+    <section className="@container px-4 pt-3">
+      <div data-slot="deadline-head" className="mb-1.5 flex items-center gap-1.5 px-1 @min-[23rem]:gap-2">
+        <CalendarClock size={12} className="hidden shrink-0 text-amber-600 @min-[23rem]:block dark:text-amber-500" />
         <h3 className="shrink-0 text-[10px] font-bold text-amber-600 dark:text-amber-500">
           Deadlines
         </h3>
-        {/* Gives way first in a narrow column, so Hide badge always fits. */}
+        {/* Future tasks have their own count on the Upcoming toggle below. */}
         <span className="min-w-0 truncate text-[10px] text-muted-foreground">
           {overdueCount > 0 && (
             <span className="font-semibold text-red-600 dark:text-red-400">{overdueCount} late</span>
           )}
-          {overdueCount > 0 && deadlines.length - overdueCount > 0 && ' · '}
-          {deadlines.length - overdueCount > 0 && `${deadlines.length - overdueCount} upcoming`}
+          {todayCount > 0 && (
+            <span className={overdueCount > 0 ? 'hidden @min-[19rem]:inline' : undefined}>
+              {overdueCount > 0 && ' · '}{todayCount} today
+            </span>
+          )}
+          {badge.counted.length === 0 && (urgent.length ? `${urgent.length} snoozed` : `${upcoming.length} upcoming`)}
         </span>
-        <div className="ml-1 h-px min-w-0 flex-1 bg-border" />
+        <div className="h-px min-w-0 flex-1 bg-border" />
         {badge.counted.length > 0 && <HideBadgeControl badge={badge} hide={hide} />}
       </div>
 
@@ -100,86 +100,6 @@ export function DeadlineBand() {
         </div>
       )}
     </section>
-  );
-}
-
-// ─── Hide the badge ───────────────────────────────────────────────
-
-/**
- * "Hide badge", or once hidden, until when ("Until 3 PM"). Either opens the
- * same picker: a typed time or a quick pick, and Show now while hidden.
- */
-function HideBadgeControl({ badge, hide }: { badge: DeadlineBadge; hide: DeadlineBadgeHide | null }) {
-  const [open, setOpen] = useState(false);
-  const until = badge.hidden && hide ? new Date(hide.until) : null;
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="secondary"
-          size="xs"
-          // Starts with the words on screen, so voice control can say them.
-          aria-label={until ? `${untilLabel(until, new Date(), { short: true })}: the Deck badge is hidden. Change or show it` : undefined}
-          className="shrink-0"
-        >
-          <EyeOff />
-          {until ? untilLabel(until, new Date(), { short: true }) : 'Hide badge'}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent padding="sm" align="end" className="w-72" aria-label="Hide the Deck badge">
-        <HideBadgePanel badge={badge} hidden={!!until} onDone={() => setOpen(false)} />
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-function HideBadgePanel({ badge, hidden, onDone }: { badge: DeadlineBadge; hidden: boolean; onDone: () => void }) {
-  const [text, setText] = useState('');
-  const now = new Date();
-  const typed = text.trim() ? parseTypedMoment(text, now) : null;
-  const unreadable = !!text.trim() && !typed;
-
-  const hideUntil = (until: Date) => {
-    hideDeadlineBadge(until, badge.counted.map((task) => task.id));
-    onDone();
-  };
-
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="text-xs font-medium">Hide the badge until</p>
-      <Field
-        inlineMessage
-        aria-label="Hide the badge until"
-        autoComplete="off"
-        placeholder="Type a time, like 3pm or 2h"
-        value={text}
-        error={unreadable ? 'Not a time ahead' : undefined}
-        description={typed ? `${untilLabel(typed, now)} · Enter to hide` : undefined}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter' || !typed) return;
-          event.preventDefault();
-          hideUntil(typed);
-        }}
-      />
-      <div className="flex flex-wrap gap-1.5">
-        <Button type="button" variant="secondary" size="xs" onClick={() => hideUntil(new Date(Date.now() + 3_600_000))}>
-          1 hour
-        </Button>
-        <Button type="button" variant="secondary" size="xs" onClick={() => hideUntil(startOfNextDay())}>
-          Until tomorrow
-        </Button>
-        {hidden && (
-          <Button type="button" variant="secondary" size="xs" onClick={() => { showDeadlineBadge(); onDone(); }}>
-            Show now
-          </Button>
-        )}
-      </div>
-      <p className="text-[10.5px] leading-snug text-muted-foreground">
-        Comes back sooner if another task comes due. Only on this device, and no task changes.
-      </p>
-    </div>
   );
 }
 
