@@ -90,10 +90,11 @@ export function HandoffLinks({ result }: { result: WorkResultRecord }) {
   );
 }
 
-function HandoffLink({ resultId, link, open, checks }: { resultId: string; link: WorkResultLink; open?: boolean; checks?: keyof typeof CHECK_WORDS | null }) {
+function HandoffLink({ resultId, link, open, checks }: { resultId: string; link: WorkResultLink & { change?: NonNullable<WorkResultWalkthrough['changes']>[number] }; open?: boolean; checks?: keyof typeof CHECK_WORDS | null }) {
   if (link.kind === 'preview') return <ResultPreview resultId={resultId} targetId={link.previewTargetId} label={link.label} />;
-  if ('change' in link) {
-    const change = link.change as NonNullable<WorkResultWalkthrough['changes']>[number];
+  const url = resultLinkUrl(link.url);
+  if (link.change) {
+    const change = link.change;
     return <Button asChild data-handoff="action" size="sm">
       <a data-chat-links="" href={link.url} {...changeAttributes(change)} target="_blank" rel="noopener noreferrer">
         {change.number && <GitPullRequest />}
@@ -102,13 +103,12 @@ function HandoffLink({ resultId, link, open, checks }: { resultId: string; link:
       </a>
     </Button>;
   }
-  const url = resultLinkUrl(link.url);
   if (!url) return <span className="text-xs text-muted-foreground">{link.label}: unavailable link</span>;
   const local = isLocalAddress(url);
   const icon = open ? (local ? <Monitor /> : <Globe />) : checks !== undefined && /\/pull\/\d+/.test(url) ? <GitPullRequest /> : null;
   return (
     <Button asChild data-handoff="action" size={open ? 'md' : 'sm'}>
-      <a data-chat-links="" href={url} target="_blank" rel="noopener noreferrer">
+      <a href={url} target="_blank" rel="noopener noreferrer">
         {icon}
         <span className="min-w-0 wrap-anywhere">{link.label}</span>
         {checks && <span data-handoff="checks" data-state={checks}>· {CHECK_WORDS[checks]}</span>}
