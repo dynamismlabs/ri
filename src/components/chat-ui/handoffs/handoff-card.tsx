@@ -90,11 +90,11 @@ export function HandoffLinks({ result }: { result: WorkResultRecord }) {
   );
 }
 
-function HandoffLink({ resultId, link, open, checks }: { resultId: string; link: WorkResultLink & { change?: NonNullable<WorkResultWalkthrough['changes']>[number] }; open?: boolean; checks?: keyof typeof CHECK_WORDS | null }) {
+function HandoffLink({ resultId, link, open, checks }: { resultId: string; link: WorkResultLink; open?: boolean; checks?: keyof typeof CHECK_WORDS | null }) {
   if (link.kind === 'preview') return <ResultPreview resultId={resultId} targetId={link.previewTargetId} label={link.label} />;
   const url = resultLinkUrl(link.url);
-  if (link.change) {
-    const change = link.change;
+  if ('change' in link) {
+    const change = link.change as NonNullable<WorkResultWalkthrough['changes']>[number];
     return <Button asChild data-handoff="action" size="sm">
       <a data-chat-links="" href={link.url} {...changeAttributes(change)} target="_blank" rel="noopener noreferrer">
         {change.number && <GitPullRequest />}
