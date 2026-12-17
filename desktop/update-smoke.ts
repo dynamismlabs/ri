@@ -25,6 +25,7 @@ import { readSnapshot } from '../src/lib/service/snapshot';
 import type { UpdateRecord } from '../src/lib/service/update';
 import type { ReleasePreferences } from '../src/lib/service/update-settings';
 import { noteTitleField } from './renderer-locators';
+import { waitForHttpsReady } from './acceptance-readiness';
 
 const source = path.resolve(process.argv[2] ?? `release/ri-runtime-0.1.0-${process.platform}-${process.arch}`);
 const guiPackage = process.env.RI_UPDATE_SMOKE_GUI;
@@ -213,6 +214,8 @@ try {
   writeOrigin({ auto: false, metered: true });
   console.info('Starting the standalone service');
   const initial = await ensureService({ repo: first.repo, node: first.node, env: { ...process.env, NODE_EXTRA_CA_CERTS: caFile } });
+  const httpsReadiness = await waitForHttpsReady({ origin: initial.origin, ca: fs.readFileSync(getCaCertPath()), token: initial.token });
+  console.info(`Standalone HTTPS ready after ${httpsReadiness.elapsedMs} ms across ${httpsReadiness.attempts} request(s)`);
   await assertMalformedRequestsRejected(initial);
   const created = await request(initial, '/api/notes', { body: 'Keep this note across the update.' });
   assert.equal(created.status, 201);
@@ -307,7 +310,7 @@ try {
   const after = await request(current, '/api/notes', { body: 'New data after upgrade.' }); assert.equal(after.status, 201);
   assert.equal(fs.readFileSync(unpublished, 'utf8'), 'unpublished work');
   assert(fs.existsSync(first.repo));
-  result = { passed: true, guiAttached: !!gui, notificationBridgeReconnected: !!gui, guiNavigation, malformedRequestsRejected: true, downloadPreferencesVerified: !!gui, maintenanceWindowVerified: !!gui, originStable: true, publisherVerified: true, migrated: true, controllerReplaced: true, priorRuntimeRetained: true, newWritesAccepted: true, snapshotVerified: true, downloadSeconds, temporary };
+  result = { passed: true, httpsReadiness, guiAttached: !!gui, notificationBridgeReconnected: !!gui, guiNavigation, malformedRequestsRejected: true, downloadPreferencesVerified: !!gui, maintenanceWindowVerified: !!gui, originStable: true, publisherVerified: true, migrated: true, controllerReplaced: true, priorRuntimeRetained: true, newWritesAccepted: true, snapshotVerified: true, downloadSeconds, temporary };
 } finally {
   if (gui) {
     await Promise.all([

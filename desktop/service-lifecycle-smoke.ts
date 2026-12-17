@@ -18,6 +18,7 @@ import { hasLoginSupervision, installService, uninstallService } from '../src/li
 import { markStopped, readStopped } from '../src/lib/service/stopped';
 import { HANG_LIMIT_MS, PROBE_INTERVAL_MS, PROBE_TIMEOUT_MS } from '../src/lib/service/supervisor';
 import { assertDisposableSupervisorAccount, fixtureEnvironment } from './platform-qualification';
+import { PACKAGED_STARTUP_MS } from './acceptance-readiness';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { 'os-supervisor': { type: 'boolean' }, report: { type: 'string' } } });
 assert(positionals.length <= 1, 'Supply at most one unpacked runtime directory');
@@ -51,7 +52,7 @@ let runtime: ReturnType<typeof stageRuntime> | undefined;
 let job: Awaited<ReturnType<typeof installService>> | undefined;
 let failure: unknown;
 /** How long a server start may take before the controller gives up on it (`startBackend` in src/service/main.ts). */
-const STARTUP_DEADLINE_MS = 3 * 60_000;
+const STARTUP_DEADLINE_MS = PACKAGED_STARTUP_MS;
 let cliStatusMs: number | undefined;
 /** The kill -9 restart, in parts, for the report. */
 let crashRestart: { backMs: number; noticedMs: number; waitedMs: number; serverStartMs: number } | undefined;
