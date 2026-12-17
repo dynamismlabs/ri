@@ -26,6 +26,7 @@ import { deriveBackgroundTasks } from '@/hooks/use-background-tasks';
 import { BackgroundTasksByCallContext, tasksByCall } from '@/components/chat-ui/activity/background-task-context';
 import { isPlanTool, isPlumbingTool } from '@/lib/executions/tool-display';
 import { isPlanRow } from '@/lib/executions/plan';
+import { workingSince } from '@/lib/executions/working-since';
 import { cn } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
@@ -35,7 +36,7 @@ import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
 import { LimitLine } from '@/components/chat-ui/activity/limit-line';
 import { TurnFilesFooter } from '@/components/chat-ui/artifacts/file-chip';
 import { ThinkingState } from '@/components/executions/thinking-state';
-import { buildTranscriptNodes, handoffPlacements } from '@/components/chat-ui/activity/transcript-grouping';
+import { buildTranscriptNodes, handoffPlacements, turnEndIds } from '@/components/chat-ui/activity/transcript-grouping';
 import { newMessagesAnchor } from '@/components/chat-ui/activity/new-messages';
 import { NewMessagesDivider } from '@/components/chat-ui/activity/new-messages-divider';
 
@@ -55,6 +56,8 @@ export interface ChatTranscriptProps {
   launchEvents?: ChatEventDTO[];
   isLoading: boolean;
   isRunning: boolean;
+  /** When the running turn started, where the Home knows (`SessionRuntimeStatus`). */
+  runningSince?: string | null;
   clientStatus?: Record<string, ClientEventStatus | undefined>;
   loadOlder: () => Promise<number>;
   isLoadingOlder: boolean;
@@ -77,7 +80,7 @@ export interface ChatTranscriptProps {
 }
 
 /** The same event grouping, paging, scroll anchoring and renderer for every execution audience. */
-export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, after, eventHeader, eventFooter, newSince = null, readerMemberId = null }: ChatTranscriptProps) {
+export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, runningSince = null, voiceSentIds, scrollClassName, before, after, eventHeader, eventFooter, newSince = null, readerMemberId = null }: ChatTranscriptProps) {
   hot('render ChatTranscript');
   const { density } = useTranscriptDensity();
 
@@ -150,19 +153,21 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
   // Condensed (default) folds each completed turn's intermediate activity
   // into a collapsible summary; `full` renders every event. Recomputes
   // when the live turn finishes (isRunning) so it collapses on completion.
+  const turnEnds = useMemo(() => turnEndIds(rawEvents ?? [], renderEvents), [rawEvents, renderEvents]);
   const nodes = useMemo(
     () => buildTranscriptNodes(renderEvents, {
       isRunning,
       density,
+      turnEnds,
       // Turn-level aggregates (the file footer) must account for work a
       // subagent did, even though those events render inside their launch row.
       nestedByParentCallId: subagentEventsByCallId,
     }),
-    [renderEvents, isRunning, density, subagentEventsByCallId],
+    [renderEvents, isRunning, density, subagentEventsByCallId, turnEnds],
   );
 
   // Each handoff card's fold, summary and next step depend on what came after it.
-  const placements = useMemo(() => handoffPlacements(renderEvents, isRunning), [renderEvents, isRunning]);
+  const placements = useMemo(() => handoffPlacements(renderEvents, isRunning, turnEnds), [renderEvents, isRunning, turnEnds]);
 
   // The row the New line goes above, if anything came since the last read.
   // The compact view folds results onto their calls, so a call still running
@@ -209,15 +214,10 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
     return null;
   }, [events]);
 
-  const thinkingSince = useMemo(() => {
-    // Anchor the elapsed counter to the latest user message — that's
-    // when the user actually clicked send. Falls back to session start
-    // when there are no events yet (fresh execution mid-spawn).
-    for (let i = events.length - 1; i >= 0; i--) {
-      if (events[i].source === 'user') return events[i].createdAt;
-    }
-    return session.startedAt;
-  }, [events, session.startedAt]);
+  const thinkingSince = useMemo(
+    () => workingSince({ events: rawEvents ?? [], runningSince, chatStartedAt: session.startedAt }),
+    [rawEvents, runningSince, session.startedAt],
+  );
 
   return (
     <BackgroundTasksByCallContext.Provider value={taskByCall}>

@@ -2,6 +2,8 @@ import type { TeamChatTurnRecord } from '@/db/types';
 /** Client-safe two-axis snapshot for one chat session. */
 export interface SessionRuntimeStatus {
   running: boolean;
+  /** When the running turn started, where the Home knows. */
+  runningSince?: string;
   backgroundTasks: boolean;
   /** Exact live task ids from the server's in-memory runtime index. */
   backgroundTaskIds: string[];
@@ -28,6 +30,8 @@ export function withRunningStatus(
   return {
     ...previous,
     running,
+    // A turn that just started isn't the one this time was for.
+    runningSince: running && previous?.running ? previous.runningSince : undefined,
     backgroundTasks: previous?.backgroundTasks ?? false,
     backgroundTaskIds: previous?.backgroundTaskIds ?? [],
   };
