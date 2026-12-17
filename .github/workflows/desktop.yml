@@ -149,7 +149,9 @@ jobs:
       # slower, and each run timed out a different browser test (a 5 s wait, a 30 s test) on a
       # different platform, which skipped every desktop step after it. A real failure fails all
       # three tries.
-      - run: pnpm test --retry=2
+      # Intel's browser fixtures share limited CPU and memory. Keep every test,
+      # with two file workers so cold compilation does not crowd out interactions.
+      - run: pnpm test --retry=2 ${{ matrix.platform == 'darwin' && matrix.arch == 'x64' && '--maxWorkers=2' || '' }}
       # The desktop suite's browser tests have the same short waits (a 5 s notification test timed
       # out on the Intel Mac runner).
       - run: pnpm desktop:test --retry=2
