@@ -191,6 +191,8 @@ function submittedResultIntent(input: ReportWorkResultInput, origin: WorkResultO
 export function createWorkResult(actor: WorkResultActor, input: ReportWorkResultInput, origin: WorkResultOrigin = {}): { result: WorkResultRecord; idempotentReplay: boolean } {
   const id = workResultRequestScopedId('report_result', actor, input.requestId);
   const hash = workResultIntentHash(submittedResultIntent(input, origin));
+  // Retained server observations are deliberately outside the signed retry intent.
+  if (origin.snapshots) input = { ...input, walkthrough: { ...input.walkthrough, changes: origin.snapshots.map(s => s.change) } };
   const committed = transaction(() => {
     const previous = getDb().select().from(workResults).where(and(eq(workResults.id, id), eq(workResults.userId, actor.userId))).get();
     if (previous) { assertReplay(hash, previous.requestHash); return { result: hydrateRow(previous), idempotentReplay: true }; }
@@ -270,9 +272,7 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
     const links = input.links ?? [];
     validateLinks(links, actor.userId);
     validateLinks(input.walkthrough?.tryIt ?? [], actor.userId);
-    const walkthrough = origin.snapshots
-      ? { ...input.walkthrough, changes: origin.snapshots.map(s => s.change) }
-      : input.walkthrough ?? null;
+    const walkthrough = input.walkthrough ?? null;
     const codeIdentity = (revision: WorkResultCodeRevision | null | undefined) => revision?.checkpointRef
       ? ['checkpoint', revision.commitSha, revision.checkpointRef]
       : revision?.workingTreeState === 'clean' && revision.commitSha ? ['commit', revision.commitSha] : null;

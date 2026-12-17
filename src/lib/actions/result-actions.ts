@@ -3,11 +3,13 @@ import { defineAction, ActionError } from './types';
 import { getWorkResult, listWorkResults, getChatSession, getWorkResultAiReviewForSession, getHome } from '@/lib/db/queries';
 import { workResultActorFromContext } from '@/lib/work-results/http';
 import { getWorkResultCapabilities } from '@/lib/work-results/capabilities';
-import { reportChangesSchema, workResultAttachmentSchema, workResultLinkSchema, workResultReviewScopeSchema, workResultReviewProvenanceSchema, reviewSelectionShape, workResultBodySchema, handoffDecisionSchema, workResultNextStepSchema } from '@/lib/work-results/validation';
+import { workResultAttachmentSchema, workResultLinkSchema, workResultReviewScopeSchema, workResultReviewProvenanceSchema, reviewSelectionShape, workResultBodySchema, handoffDecisionSchema, workResultNextStepSchema } from '@/lib/work-results/validation';
 import { serverFetch, ServerResponseError } from './server-client';
 import { sessionCredential, SESSION_CREDENTIAL_HEADER } from './session-credential';
 import type { ActionContext } from './types';
 import { getWorkResultHandoffContext } from '@/lib/work-results/handoff-context';
+
+import { reportChangesSchema } from '@/lib/work-results/validation';
 
 const attachmentWireSchema = z.union([
   workResultAttachmentSchema,

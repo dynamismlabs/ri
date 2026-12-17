@@ -2,8 +2,6 @@
 
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowRight, Check, ChevronDown, ChevronUp, ExternalLink, GitPullRequest, Globe, Loader2, Monitor, ScanSearch, Signpost, Square, User } from 'lucide-react';
-import { changeAttributes } from '@/lib/client/pull-navigation';
-import { attachmentUrl } from '@/lib/attachments/view';
 import { HomeLink } from '@/components/home/home-link';
 import { Button } from '@/components/system/button';
 import { ChoiceRow } from '@/components/system/choice-row';
@@ -13,6 +11,7 @@ import { MessageFileChip } from '@/components/chat-ui/artifacts/message-file-chi
 import { MessageFileStrip } from '@/components/chat-ui/artifacts/message-file-strip';
 import { PREVIEW_HOST_ATTRIBUTE } from '@/components/chat-ui/artifacts/artifact-preview-store';
 import { composerTarget, composerWithin } from '@/components/chat/editor/composer-focus';
+import { changeAttributes, changeUrl } from '@/lib/client/pull-navigation';
 import { useSendMessage } from '@/hooks/use-execution';
 import { useSessionPr } from '@/hooks/use-execution-actions';
 import { useCancelResultReview, useRequestResultReview } from '@/hooks/use-results';
@@ -60,27 +59,19 @@ export function HandoffLinks({ result }: { result: WorkResultRecord }) {
   const onHost = useOnHost();
   const pr = useBoundPr(result);
   const { open, localOnly } = handoffOpenLinks(result.walkthrough?.tryIt ?? [], onHost);
-  const changes = result.walkthrough?.changes ?? [];
-  const targets = changes.map(change => ({
-    change, url: change.number ? 'https://github.com/' + change.repo + '/pull/' + change.number : attachmentUrl(change.fileName),
+  const targets = (result.walkthrough?.changes ?? []).map(change => ({
+    kind: 'url' as const, label: change.number ? change.repo + ' #' + change.number : 'Local · ' + change.branch,
+    url: changeUrl(change), change,
   }));
-  const references = result.links.filter(link => link.kind !== 'url' || !targets.some(t => sameUrl(t.url, link.url)));
+  const references = [...targets, ...result.links.filter(link =>
+    link.kind !== 'url' || !targets.some(t => sameUrl(t.url, link.url)))];
   if (pr && !references.some((link) => link.kind === 'url' && sameUrl(link.url, pr.url))) {
     const number = prNumberFromUrl(pr.url);
     references.unshift({ kind: 'url', label: number ? `PR #${number}` : 'Pull request', url: pr.url });
   }
-  if (!targets.length && !open.length && !references.length && !localOnly) return null;
+  if (!open.length && !references.length && !localOnly) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2" aria-label="Links" data-handoff="links">
-      {targets.map(({ change, url }) => (
-        <Button asChild data-handoff="action" key={url} size="sm">
-          <a href={url} {...changeAttributes(change)} target="_blank" rel="noopener noreferrer">
-            {change.number && <GitPullRequest />}
-            <span className="min-w-0 truncate">{change.number ? change.repo + ' #' + change.number : 'Local · ' + change.branch}</span>
-            <code>{change.headSha.slice(0, 8)}</code>
-          </a>
-        </Button>
-      ))}
+    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2" aria-label="Links">
       {(open.length > 0 || localOnly) && (
         <div className="flex flex-wrap gap-2">
           {open.map((link, index) => <HandoffLink key={`o${index}`} resultId={result.id} link={link} open />)}
@@ -101,13 +92,23 @@ export function HandoffLinks({ result }: { result: WorkResultRecord }) {
 
 function HandoffLink({ resultId, link, open, checks }: { resultId: string; link: WorkResultLink; open?: boolean; checks?: keyof typeof CHECK_WORDS | null }) {
   if (link.kind === 'preview') return <ResultPreview resultId={resultId} targetId={link.previewTargetId} label={link.label} />;
+  if ('change' in link) {
+    const change = link.change as NonNullable<WorkResultWalkthrough['changes']>[number];
+    return <Button asChild data-handoff="action" size="sm">
+      <a data-chat-links="" href={link.url} {...changeAttributes(change)} target="_blank" rel="noopener noreferrer">
+        {change.number && <GitPullRequest />}
+        <span className="min-w-0 truncate">{link.label}</span>
+        <code>{change.headSha.slice(0, 8)}</code>
+      </a>
+    </Button>;
+  }
   const url = resultLinkUrl(link.url);
   if (!url) return <span className="text-xs text-muted-foreground">{link.label}: unavailable link</span>;
   const local = isLocalAddress(url);
   const icon = open ? (local ? <Monitor /> : <Globe />) : checks !== undefined && /\/pull\/\d+/.test(url) ? <GitPullRequest /> : null;
   return (
     <Button asChild data-handoff="action" size={open ? 'md' : 'sm'}>
-      <a href={url} target="_blank" rel="noopener noreferrer">
+      <a data-chat-links="" href={url} target="_blank" rel="noopener noreferrer">
         {icon}
         <span className="min-w-0 wrap-anywhere">{link.label}</span>
         {checks && <span data-handoff="checks" data-state={checks}>· {CHECK_WORDS[checks]}</span>}
@@ -119,8 +120,7 @@ function HandoffLink({ resultId, link, open, checks }: { resultId: string; link:
 
 /** Pictures and PDFs as thumbnails that open and page through, other files as chips. */
 export function HandoffFiles({ result }: { result: WorkResultRecord }) {
-  const files = (result.attachments ?? []).filter(file => !result.walkthrough?.changes?.some(c => c.fileName === file.fileName));
-  const { pictures, others } = splitHandoffFiles(files);
+  const { pictures, others } = splitHandoffFiles(result.attachments ?? []);
   if (!pictures.length && !others.length) return null;
   return (
     <div className="space-y-2">

@@ -33,6 +33,10 @@ export type PullTarget = PrRef & { pinned?: Pick<Snapshot, 'headSha' | 'baseSha'
 export type SavedTarget = { url: string; local: string; sha: string };
 export type ReviewTarget = PullTarget | SavedTarget;
 
+export function changeUrl(change: Snapshot) {
+  return change.number ? 'https://github.com/' + change.repo + '/pull/' + change.number : attachmentUrl(change.fileName);
+}
+
 export function changeAttributes(change: Snapshot) {
   return change.number ? {
     'data-review-head': change.headSha, 'data-review-base': change.baseSha, 'data-review-branch': change.base,
