@@ -5,3 +5,4 @@ Each chat has one scratchpad shared across its tabs, plus a clearer view of ongo
 Nightly backups can save to several places, and chats keep their worktrees when a drive is disconnected.
 Source links and release downloads now work from the personal GitHub repository.
 Desktop Settings keeps working after you open a note, without losing your capture draft.
+Calendar shows known meetings while refreshing and keeps Day and Week in sync.
