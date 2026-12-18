@@ -79,13 +79,25 @@ describe('getLatestPlanEvent', () => {
     expect(only!.raw).toEqual({ steps: [step('Find it', 'completed'), step('Fix it', 'in_progress')], explanation: 'Found the cause' });
   });
 
-  it('reads through the plan index only, never a walk of the session', async () => {
+  it('keeps a clarification and excludes a checklist replaced behind the loaded page', async () => {
+    const { q, sessionId } = await seed();
+    const answer = q.insertChatEvent({ sessionId, role: 'user', source: 'user', content: 'Use local time',
+      raw: { continuesPlan: true }, createdAt: '2026-12-08T10:01:00.000Z' })!;
+    const { toChatEventDTO } = await import('@/lib/api/dto/chat-event');
+    expect(toChatEventDTO(answer).continuesPlan).toBe(true);
+    expect(q.getLatestPlanEvent(sessionId)).not.toBeNull();
+    q.insertChatEvent({ sessionId, role: 'user', source: 'user', content: 'New question', createdAt: '2026-12-08T10:02:00.000Z' });
+    expect(q.getLatestPlanEvent(sessionId)).toBeNull();
+  });
+
+  it('uses the two partial indexes, never a walk of the session', async () => {
     const { q, sessionId } = await seed();
     const { getRawDb } = await import('@/lib/db');
     const db = getRawDb();
     const prepare = vi.spyOn(db, 'prepare');
     q.getLatestPlanEvent(sessionId);
     const sql = prepare.mock.calls.map(([s]) => s).find((s) => s.includes('"chat_events"') && s.includes('INDEXED BY'));
+    const recall = prepare.mock.calls.map(([s]) => s).find((s) => s.includes('INDEXED BY idx_chat_events_recall'))!;
     prepare.mockRestore();
     expect(sql).toBeDefined();
     const params = Array((sql!.match(/\?/g) ?? []).length).fill('x');
@@ -93,5 +105,7 @@ describe('getLatestPlanEvent', () => {
     expect(plan.some((line) => /^SEARCH chat_events USING (COVERING )?INDEX idx_chat_events_plan \(session_id=\?\)$/.test(line))).toBe(true);
     expect(plan).toContain('SEARCH chat_events USING INTEGER PRIMARY KEY (rowid=?)');
     expect(plan.some((line) => /SCAN chat_events|idx_chat_events_session/.test(line))).toBe(false);
+    const reads = db.prepare(`EXPLAIN QUERY PLAN ${recall}`).all(...Array((recall.match(/\?/g) ?? []).length).fill('x')) as { detail: string }[];
+    expect(reads.map((r) => r.detail)).toEqual([expect.stringContaining('SEARCH chat_events USING INDEX idx_chat_events_recall (session_id=?)')]);
   });
 });

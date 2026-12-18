@@ -10,6 +10,7 @@ import type { PendingInput } from '@/lib/api/sessions';
 import { isMutatingToolUse } from '@/lib/executor/mutation-detect';
 import { worktreeScopeFromCache } from '@/hooks/use-execution';
 import { hot } from '@/lib/_debug/hot-path';
+import { isPlanRow } from '@/lib/executions/plan';
 import { invalidateRailSoon } from '@/lib/query/invalidate-rail';
 import {
   withBackgroundTaskStatus,
@@ -56,6 +57,7 @@ export function useSessionStream(sessionId: string | null): void {
     if (!sessionId) return;
 
     const eventsKey = ['session', sessionId, 'events'] as const;
+    const planKey = ['session', sessionId, 'plan'] as const;
     const deliveriesKey = ['session', sessionId, 'deliveries'] as const;
     const runtimeKey = trpc.sessions.runtimeStatusGet.queryKey({ params: { id: sessionId } });
     const pendingKey = ['session', sessionId, 'pending-input'] as const;
@@ -118,6 +120,17 @@ export function useSessionStream(sessionId: string | null): void {
         out.sort(compareTranscriptEvents);
         return out;
       });
+
+      // The latest checklist can fall outside the transcript's loaded page.
+      // Keep the single-row fallback current on live updates and replays.
+      if (isPlanRow(event)) {
+        const previous = queryClient.getQueryData<ChatEventDTO[]>(planKey)?.[0];
+        if (!previous || compareTranscriptEvents(previous, event) < 0) {
+          // A snapshot started before the first step can still return [].
+          void queryClient.cancelQueries({ queryKey: planKey });
+          queryClient.setQueryData(planKey, [event]);
+        }
+      }
 
       // A message that references a task or note: the server recorded the
       // reference (chat_refs) before publishing the message, so refresh the
@@ -228,6 +241,8 @@ export function useSessionStream(sessionId: string | null): void {
       const data = frame as { resumed?: boolean; position?: { after?: string | null } } | null;
       if (data?.resumed !== true) {
         void readTranscriptAfresh(data?.position?.after ?? null, caughtUp);
+        // A missed checklist update might already be older than the fresh tail.
+        void queryClient.invalidateQueries({ queryKey: planKey });
         queryClient.invalidateQueries({ queryKey: runtimeKey });
       }
       queryClient.invalidateQueries({ queryKey: deliveriesKey });

@@ -67,7 +67,9 @@ beforeAll(async () => {
       done(performance.now());
     }));
     const draw = ({ session, loading = false, top = 0, bottom = 0, bar = 0, extra = 0 }) => {
-      const events = loading ? undefined : [...chats[session], ...chat(session + '-new', extra)];
+      // Sending a user message explicitly scrolls to the end. Only append
+      // agent replies here so a lost scroll lock cannot go unnoticed.
+      const events = loading ? undefined : [...chats[session], ...chat(session + '-new', extra).filter(e => e.source === 'agent')];
       const last = events?.at(-1)?.id;
       root.render(
         <QueryClientProvider client={client}><TipProvider>
@@ -237,11 +239,38 @@ it('keeps the latest message visible when Progress opens after the chat has sett
   }
 });
 
-it('still follows new messages smoothly once the chat has settled', async () => {
+it('keeps a reader who scrolled up in place as Progress closes and the next reply arrives', async () => {
   const page = await openPage();
   try {
-    await render(page, { session: 'a' });
+    await pauseOpeningClock(page);
+    await renderWithClock(page, { session: 'a', bar: 145 });
+    await page.clock.runFor(SETTLE_MS + 200);
+    await page.mouse.move(450, 300);
+    await page.mouse.wheel(0, -800);
+    await page.evaluate('window.__paint()');
+    await page.clock.runFor(300);
+    const before = (await frames(page)).at(-1)!;
+    expect(before.gap).toBeGreaterThan(400);
+    await renderWithClock(page, { session: 'a' });
+    await page.clock.runFor(100);
+    await renderWithClock(page, { session: 'a', extra: 2 });
+    await page.clock.runFor(1_200);
+    expect((await frames(page)).at(-1)!.top).toBe(before.top);
+  } finally { await page.close(); }
+});
+
+it('still follows the next reply smoothly after Progress collapses and closes', async () => {
+  const page = await openPage();
+  try {
+    await render(page, { session: 'a', bar: 145 });
     await page.waitForTimeout(SETTLE_MS + 300);
+    for (const bar of [35, 0]) {
+      await render(page, { session: 'a', bar });
+      await page.evaluate('window.__paint()');
+      await page.waitForTimeout(80);
+    }
+    // Resizing can release the scroll lock even though the last message
+    // is still in view. Only appending a reply reveals that we lost it.
     await mark(page);
     await render(page, { session: 'a', extra: 2 });
     await page.waitForTimeout(1_200);

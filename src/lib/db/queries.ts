@@ -6608,7 +6608,10 @@ export function acceptTeamChatSend(input: { chatId: string; memberId: string; re
     const now = new Date().toISOString();
     const existingMessage = input.existingResultMessage && input.messageId ? getChatEventById(input.messageId) : null;
     if (input.existingResultMessage && (!existingMessage || existingMessage.sessionId !== input.chatId || existingMessage.authorMemberId !== input.memberId || existingMessage.content !== input.text || !(existingMessage.raw as { resultOperation?: unknown } | null)?.resultOperation)) throw new TeamChatError('conflict', 'This saved result request does not match its member or conversation.');
-    const message = existingMessage ?? insertChatEvent({ id: input.messageId, sessionId: input.chatId, role: 'user', source: 'user', content: input.text, senderSessionId: input.senderSessionId ?? null, attachments: input.attachments ?? [], authorMemberId: input.memberId, createdAt: now, ...(input.actionIntentHash ? { raw: { actionIntentHash: input.actionIntentHash } } : {}) });
+    const message = existingMessage ?? insertChatEvent({ id: input.messageId, sessionId: input.chatId, role: 'user', source: 'user', content: input.text, senderSessionId: input.senderSessionId ?? null, attachments: input.attachments ?? [], authorMemberId: input.memberId, createdAt: now,
+      ...(input.actionIntentHash ? { raw: { actionIntentHash: input.actionIntentHash } }
+        : chat.turnStatus?.needsYou && !input.senderSessionId ? { raw: { continuesPlan: true } } : {}),
+    });
     if (!message) throw new TeamChatError('conflict', 'That message could not be saved.');
     const last = tx.select({ seq: sql<number>`max(${teamChatTurns.seq})` }).from(teamChatTurns).where(eq(teamChatTurns.chatSessionId, input.chatId)).get();
     const turn = tx.insert(teamChatTurns).values({
@@ -10583,6 +10586,7 @@ export function listBackgroundTaskChats(sessionIds: readonly string[]) {
   if (!sessionIds.length) return [];
   const rows = getDb().select({
     id: chatSessions.id,
+    turnStatus: chatSessions.turnStatus,
     label: chatSessions.label,
     executionId: chatSessions.executionId,
     executionLabel: executions.label,
@@ -11630,7 +11634,7 @@ export function chatEventsPosition(sessionId: string): { after: string | null; s
 
 /**
  * A chat's latest stored plan (the agent's to-do list, lib/executions/plan.ts).
- * Through `idx_chat_events_plan` alone: with no ANALYZE stats SQLite would
+ * Through `idx_chat_events_plan`: with no ANALYZE stats SQLite would
  * otherwise walk the whole session through `idx_chat_events_session_created`,
  * which `INDEXED BY` rules out. Only the one row's payload is read.
  */
@@ -11642,30 +11646,26 @@ export function getLatestPlanEvent(sessionId: string): ChatEventRecord | null {
     .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
     .limit(1);
   const row = db.select().from(chatEvents).where(inArray(sql`${chatEvents}.rowid`, newest)).get();
-  return row ? hydrateRow(row) : null;
+  if (!row) return null;
+  // A new request can itself be off the loaded page. Check only the small
+  // human-send index, never the intervening agent output. Replies to a
+  // clarification and mid-turn steering keep the existing checklist.
+  const replaced = db.select({ found: sql<number>`1` })
+    .from(sql`${chatEvents} INDEXED BY idx_chat_events_recall`)
+    .where(and(
+      eq(chatEvents.sessionId, sessionId), isRecallMessage(chatEvents),
+      sql`(${chatEvents.createdAt}, ${chatEvents.id}) > (${row.createdAt}, ${row.id})`,
+      sql`json_extract(${chatEvents.raw}, '$.continuesPlan') IS NOT 1`,
+    )).limit(1).get();
+  return replaced ? null : hydrateRow(row);
 }
 
-/**
- * Everything the plan box and its details need for specific tasks, however far
- * back they started: each task's lifecycle events plus the tool call that
- * launched it and that call's result (the command and its output).
- *
- * The transcript loads the newest page of events only, so a long-lived task
- * (a dev server an agent left running) can start more than a page ago while
- * the runtime still reports it live. This lets the box show it anyway.
- *
- * The SQL filter is a cheap prefilter on both envelope shapes (Agentex's
- * `taskId`, and the legacy Claude `raw.task_id`). `decodeBackgroundTaskEvent`
- * is the authority, applied after, so this matches the decoder's own rules.
- */
-export function listBackgroundTaskEvents(sessionId: string, taskIds: readonly string[]): ChatEventRecord[] {
-  if (taskIds.length === 0) return [];
-  const db = getDb();
-  const wanted = new Set(taskIds);
-  const idList = [...wanted];
+/** Prefilter both envelope shapes. The decoder checks the matching rows. */
+function backgroundTaskRows(sessionId: string, taskIds: readonly string[]) {
+  const idList = [...new Set(taskIds)];
   // With multiple session indexes and no ANALYZE stats, SQLite can choose a
   // whole-session walk. Pin the partial index before parsing any raw JSON.
-  const matching = db.select({ rowid: sql<number>`rowid` })
+  return getDb().select({ rowid: sql<number>`rowid` })
     .from(sql`${chatEvents} INDEXED BY idx_chat_events_background_task`)
     .where(and(
       eq(chatEvents.sessionId, sessionId),
@@ -11675,7 +11675,24 @@ export function listBackgroundTaskEvents(sessionId: string, taskIds: readonly st
         inArray(sql<string>`json_extract(${chatEvents.raw}, '$.raw.task_id')`, idList),
       ),
     ));
-  // Drizzle hydrates the few matching rows through their integer primary key.
+}
+
+/** Counts for a connected device need only lifecycle data, never tool inputs or outputs. */
+export function listBackgroundTaskLifecycle(sessionId: string, taskIds: readonly string[]) {
+  if (!taskIds.length) return [];
+  return getDb().select({ id: chatEvents.id, createdAt: chatEvents.createdAt, raw: chatEvents.raw })
+    .from(chatEvents)
+    .where(inArray(sql`${chatEvents}.rowid`, backgroundTaskRows(sessionId, taskIds)))
+    .all().sort(byTranscriptOrder);
+}
+
+/** A live task can start before the loaded page. Details need its whole
+ * lifecycle plus the launching tool call and its output. */
+export function listBackgroundTaskEvents(sessionId: string, taskIds: readonly string[]): ChatEventRecord[] {
+  if (taskIds.length === 0) return [];
+  const db = getDb();
+  const wanted = new Set(taskIds);
+  const matching = backgroundTaskRows(sessionId, taskIds);
   const candidates = db.select().from(chatEvents)
     .where(inArray(sql`${chatEvents}.rowid`, matching))
     .all()

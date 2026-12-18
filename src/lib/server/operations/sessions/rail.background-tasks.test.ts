@@ -73,9 +73,18 @@ it('says what each chat has running, and leaves out one only on a step of its tu
 });
 
 it('includes background work reported by a connected device', async () => {
-  const { session, read } = await setup();
+  const { q, session, read } = await setup();
+  q.insertChatEvent({ sessionId: session.id, source: 'system', role: 'system', content: 'background_task',
+    raw: { type: 'background_task', taskId: 'remote-a', taskType: 'subagent', phase: 'started', status: 'running', toolUseId: 'call' } });
+  const lifecycle = vi.spyOn(q, 'listBackgroundTaskLifecycle');
+  const details = vi.spyOn(q, 'listBackgroundTaskEvents');
   replaceDeviceMirror('background-test-device', { running: [], pending: [], backgroundTasks: { [session.id]: ['remote-a', 'remote-b'] } });
-  expect((await read()).backgroundChats).toEqual([expect.objectContaining({ id: session.id, taskCount: 2 })]);
+  const rail = await read();
+  expect(rail.backgroundChats).toEqual([expect.objectContaining({ id: session.id, taskCount: 2, subagents: 1 })]);
+  expect(rail.backgroundChats[0]).not.toHaveProperty('turnStatus');
+  expect(rail.continuingSessionIds).toEqual([session.id]);
+  expect(lifecycle).toHaveBeenCalledTimes(1);
+  expect(details).not.toHaveBeenCalled();
   clearDeviceMirror('background-test-device');
   expect((await read()).backgroundChats).toEqual([]);
 });

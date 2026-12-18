@@ -220,6 +220,15 @@ describe('POST /api/sessions/[id]/messages — pre-flight behavior', () => {
     expect(recordSkillUse.mock.calls).toEqual([['review'], ['ship']]);
   });
 
+  it('records a reply to an outstanding question before the send clears the status', async () => {
+    getChatSessionWithExecution.mockReturnValue({ id: SESSION_ID, status: 'active', executionId: EXECUTION_ID,
+      harness: 'claude', label: 'Test', workspaceId: 'ws-1', turnStatus: { needsYou: true } });
+    insertChatEvent.mockImplementation((input: unknown) => input);
+    const response = await POST(makeRequest({ content: 'Use the first option', id: CLIENT_ID }), makeParams());
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ continuesPlan: true });
+  });
+
   it('fresh send while a run is in flight → 201 (concurrent send allowed)', async () => {
     // No prior chat_event for this body.id. A previous turn for this
     // chat is still running — the user's own in-flight `manual` run.

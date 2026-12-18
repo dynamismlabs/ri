@@ -36,6 +36,29 @@ describe('latestPlan', () => {
     expect(latestPlan([row('2026-12-08T10:00:00Z', 1), { source: 'system', content: 'plan', createdAt: '2026-12-08T10:01:00Z', raw: null }])?.at).toBe('2026-12-08T10:00:00Z');
     expect(latestPlan([])).toBeNull();
   });
+
+  it('retires an unfinished checklist on a new request, even if the fallback arrives later', () => {
+    const old = row('2026-12-08T10:00:00Z', 1);
+    for (const source of ['user', 'cron']) {
+      const request = { source, content: 'What time is it?', createdAt: '2026-12-08T10:01:00Z' };
+      expect(latestPlan([request, old])).toBeNull();
+      expect(latestPlan([old, request, row('2026-12-08T10:02:00Z', 2)])?.steps).toEqual(steps(2));
+    }
+  });
+
+  it('keeps the checklist through a reply, approval, steering or automatic continuation', () => {
+    const old = row('2026-12-08T10:00:00Z', 1);
+    for (const source of ['user', 'question_response', 'permission_response', 'approval_response', 'result', 'agent']) {
+      const event = { source, content: 'Continue', createdAt: '2026-12-08T10:01:00Z', continuesPlan: source === 'user' };
+      expect(latestPlan([old, event])?.steps).toEqual(steps(1));
+    }
+  });
+
+  it('uses transcript order for updates in the same millisecond', () => {
+    const first = { ...row('2026-12-08T10:00:00Z', 1), id: 'a' };
+    const newer = { ...row(first.createdAt, 2), id: 'b' };
+    expect(latestPlan([newer, first])?.steps).toEqual(steps(2));
+  });
 });
 
 describe('planIsOpen and planProgress', () => {

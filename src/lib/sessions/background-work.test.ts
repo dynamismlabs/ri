@@ -37,7 +37,7 @@ const record = (taskId: string, fields: Record<string, unknown> = {}) => ({
 const start = (taskId: string, fields?: Record<string, unknown>) => _recordBackgroundTaskEvent(chat, record(taskId, fields));
 
 it('counts the agent\'s subagents and the commands it left running, never reading the chat', () => {
-  const read = vi.spyOn(q, 'listBackgroundTaskEvents');
+  const read = vi.spyOn(q, 'listBackgroundTaskLifecycle');
   start('bugs');
   start('spec', { backgrounded: false });
   start('server', { taskType: 'process' });

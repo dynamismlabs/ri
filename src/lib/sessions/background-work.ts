@@ -9,7 +9,7 @@
  * Only a task this process was never told about (one on a connected device)
  * is looked up in the chat's events.
  */
-import { listBackgroundTaskEvents } from '@/lib/db/queries';
+import { listBackgroundTaskLifecycle } from '@/lib/db/queries';
 import { decodeBackgroundTaskEvent, isLeftRunning, isSubagentTaskType, mergeTaskFacts, type BackgroundTaskFacts } from '@/lib/executor/background-task-event';
 import { backgroundTaskFacts, listBackgroundTaskIds } from '@/lib/executor/live-state';
 
@@ -37,7 +37,7 @@ export function backgroundWork(chatSessionId: string): BackgroundWork {
 function factsFromEvents(chatSessionId: string, taskIds: readonly string[]): Map<string, BackgroundTaskFacts> {
   const facts = new Map<string, BackgroundTaskFacts>();
   if (taskIds.length === 0) return facts;
-  for (const event of listBackgroundTaskEvents(chatSessionId, taskIds)) {
+  for (const event of listBackgroundTaskLifecycle(chatSessionId, taskIds)) {
     const task = decodeBackgroundTaskEvent(event.raw);
     if (task) facts.set(task.taskId, mergeTaskFacts(facts.get(task.taskId), task));
   }

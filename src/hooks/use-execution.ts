@@ -823,6 +823,9 @@ export function useSendMessage(id: string) {
       const placeholder: ChatEventDTO = {
         id: input.eventId,
         sessionId: id,
+        ...(qc.getQueryData<SessionRuntimeStatus>(runtimeKey)?.running ||
+          qc.getQueryData<ChatSessionWithExecution>(SESSION_KEY(id))?.turnStatus?.needsYou
+          ? { continuesPlan: true } : {}),
         senderSessionId: null,
         authorMemberId: null,
         phase: null,

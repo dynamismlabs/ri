@@ -19,8 +19,8 @@ export function subagentsRunning(chatSessionId: string): boolean {
 }
 
 /** Working with no turn running: a subagent is still going, and the agent didn't end its turn needing you. */
-export function continuesOnItsOwn(chat: { id: string; turnStatus: ChatTurnStatus | null }): boolean {
-  return !chat.turnStatus?.needsYou && subagentsRunning(chat.id);
+export function continuesOnItsOwn(chat: { id: string; turnStatus: ChatTurnStatus | null }, hasSubagents?: boolean): boolean {
+  return !chat.turnStatus?.needsYou && (hasSubagents ?? subagentsRunning(chat.id));
 }
 
 /**

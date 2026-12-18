@@ -33,6 +33,7 @@ vi.mock('@/lib/realtime/page-stream', () => ({ pageStream: () => ({
 import { sessionsApi } from '@/lib/api/sessions';
 import { useSessionEvents } from '@/hooks/use-execution';
 import { useSessionStream } from '@/hooks/use-session-stream';
+import { latestPlan } from '@/lib/executions/plan';
 import { openSessionFeed } from '@/lib/realtime/session-feed';
 
 let home: TestHome;
@@ -76,6 +77,46 @@ it('recovers the latest result when more than 1000 events arrive during a discon
   await new Promise((resolve) => setTimeout(resolve, 30));
   expect(client.getQueryData<ChatEventDTO[]>(key())!.some((event) => event.id === last.id),
     'resume stopped at 1000 rows and never fetched the final result').toBe(true);
+});
+
+it('keeps a live checklist when an older snapshot or replay arrives late', async () => {
+  const planKey = ['session', chat, 'plan'];
+  let finish!: () => void;
+  const snapshot = client.fetchQuery({ queryKey: planKey,
+    queryFn: () => new Promise<ChatEventDTO[]>(resolve => { finish = () => resolve([]); }),
+  }).catch(() => undefined);
+  const update = { source: 'system', content: 'plan', createdAt: new Date(1).toISOString(), raw: { steps: [] } };
+  state.receiver!('chat_event', { ...update, id: 'b' });
+  state.receiver!('chat_event', { ...update, id: 'a' });
+  finish();
+  await snapshot;
+  expect(client.getQueryData(planKey)).toEqual([{ ...update, id: 'b' }]);
+});
+
+it('recovers a changed checklist outside the latest page after a long disconnect', async () => {
+  const q = await import('@/lib/db/queries');
+  const plan = (title: string, time: number) => q.insertChatEvent({
+    sessionId: chat, role: 'system', source: 'system', content: 'plan',
+    createdAt: new Date(time).toISOString(), raw: { steps: [{ title, status: 'in_progress' }] },
+  })!;
+  const first = plan('Review', 0);
+  client.setQueryData(key(), [toChatEventDTO(first)]);
+  observe();
+  const planKey = ['session', chat, 'plan'];
+  const observer = new QueryObserver(client, {
+    queryKey: planKey, queryFn: async () => [toChatEventDTO(q.getLatestPlanEvent(chat)!)],
+    initialData: [toChatEventDTO(first)], staleTime: 60_000,
+  });
+  state.cleanup.push(observer.subscribe(() => {}));
+  plan('Verify', 1);
+  for (let i = 2; i <= 1001; i++) {
+    q.insertChatEvent({ sessionId: chat, role: 'assistant', source: 'text', content: String(i), createdAt: new Date(i).toISOString() });
+  }
+  state.cleanup.push(openSessionFeed(chat, first.id, (event, data) => state.receiver!(event, data)));
+  await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+  const page = client.getQueryData<ChatEventDTO[]>(key())!;
+  expect(latestPlan(page)?.steps[0]?.title).toBe('Review');
+  expect(latestPlan([...observer.getCurrentResult().data!, ...page])?.steps[0]?.title).toBe('Verify');
 });
 
 it('refreshes a cumulative provider part revised while the stream was disconnected', async () => {

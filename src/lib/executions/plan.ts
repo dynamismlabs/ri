@@ -63,13 +63,23 @@ export function isPlanRow(row: { source: string; content: string | null }): bool
   return row.source === 'system' && row.content === PLAN_EVENT_CONTENT;
 }
 
-/** The newest plan among these rows, or null when none holds one. */
-export function latestPlan(rows: readonly { source: string; content: string | null; createdAt: string; raw?: unknown }[]): PlanSnapshot | null {
+type PlanEvent = { id?: string; source: string; content: string | null; createdAt: string; raw?: unknown; continuesPlan?: boolean };
+
+/** A fresh request replaces the last checklist. A reply to a question,
+ * permission response or a turn the harness starts itself is still the
+ * same work. No provider turn ID or interpretation of the text is needed. */
+export function latestPlan(rows: readonly PlanEvent[]): PlanSnapshot | null {
   let latest: PlanSnapshot | null = null;
+  let newest: PlanEvent | undefined;
   for (const row of rows) {
-    if (!isPlanRow(row) || (latest && row.createdAt < latest.at)) continue;
-    const plan = decodePlan(row.raw);
-    if (plan) latest = { at: row.createdAt, ...plan };
+    const reset = row.source === 'cron' || (row.source === 'user' && !row.continuesPlan);
+    if (!reset && !isPlanRow(row)) continue;
+    if (newest && (row.createdAt < newest.createdAt ||
+      (row.createdAt === newest.createdAt && (row.id ?? '') < (newest.id ?? '')))) continue;
+    const plan = reset ? null : decodePlan(row.raw);
+    if (!reset && !plan) continue;
+    newest = row;
+    latest = plan ? { at: row.createdAt, ...plan } : null;
   }
   return latest;
 }

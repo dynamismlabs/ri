@@ -1,5 +1,6 @@
 import type { BackgroundTask } from '@/hooks/use-background-tasks';
 import { planIsOpen, type PlanSnapshot, type PlanStep } from '@/lib/executions/plan';
+import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 
 export interface PlanBoxModel {
   /** The plan's steps, while it has any left to do. Empty once it's finished. */
@@ -24,23 +25,24 @@ export function planBoxModel(input: {
   subagents: readonly BackgroundTask[];
   commands: readonly BackgroundTask[];
   isRunning: boolean;
-  /**
-   * What the agent said about its last turn: `needs_you` true or false, or
-   * null when it said nothing (a main chat, a harness without the status
-   * tool, or a status cleared by a new message).
-   */
-  needsYou: boolean | null;
+  status: Pick<ChatTurnStatus, 'at' | 'needsYou'> | null;
+  lastOutcomeAt: string | null;
   /** A question or approval is waiting in the chat, from the agent or one of its subagents. */
   pendingInput: boolean;
 }): PlanBoxModel | null {
-  const { plan, isRunning, pendingInput } = input;
-  const steps = plan && planIsOpen(plan) ? plan.steps : [];
+  const { plan, isRunning, pendingInput, status } = input;
   const subagents = oldestFirst(input.subagents);
   const commands = oldestFirst(input.commands);
-  // A finished chat shouldn't look stuck if the agent missed a checkmark.
-  // Its status can arrive just before the turn ends or while a question waits.
-  const finished = !isRunning && !pendingInput && input.needsYou === false;
-  if (!subagents.length && !commands.length && (!steps.length || finished)) return null;
+  // A harness can resume by itself, leaving the previous status in place.
+  // If the checklist is newer, wait for this work's own outcome or status.
+  // Without status lines, going idle is enough to retire forgotten steps.
+  const awaitingOutcome = plan && status && Date.parse(status.at) < Date.parse(plan.at);
+  const keepIdle = awaitingOutcome
+    ? !input.lastOutcomeAt || Date.parse(input.lastOutcomeAt) < Date.parse(plan.at)
+    : status?.needsYou;
+  const active = isRunning || pendingInput || keepIdle || subagents.length > 0;
+  const steps = active && plan && planIsOpen(plan) ? plan.steps : [];
+  if (!subagents.length && !commands.length && !steps.length) return null;
 
   return { steps, subagents, commands };
 }

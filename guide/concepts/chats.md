@@ -70,7 +70,7 @@ Phones have less room, so a chat keeps the conversation in focus with one top ba
 - **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
 - **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, Notes & tasks, Scratchpad and **Results** in a sheet.
 - **One row for status.** Git changes, **Up next**, active collaboration with other chats, PR suggestions and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. The agent’s checklist stays above that row. Questions, permission prompts and send approvals still open right above the box so you never miss one.
-- **More room while typing.** While the keyboard is up, the status pills and the bottom bar step aside, so you can still read the conversation you're answering. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
+- **More room while typing.** While the keyboard is up, Progress, the status pills and the bottom bar step aside so you can read the conversation you're answering. When you close the keyboard, Progress returns as you left it, expanded or folded. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
 
 ## Knowing where it stands
 
@@ -93,6 +93,8 @@ To change a chat's read state, keep it in the rail or rename it, open the three-
 ## Work still going
 
 When the agent shares a checklist, **Progress** shows where it is, even while you read earlier messages. It opens above the message box with the steps expanded. A check marks a finished step, a dot marks the current step and an empty circle marks one still to come. Select **Progress** to hide the steps or show them again.
+
+The checklist stays visible while you answer a question or approve a step. When the work ends, the checklist clears. Your next request gets its own checklist if it needs one.
 
 The dot can stay on the same step during a long wait. Check the chat’s status to see if it needs you. For a check-in scheduled in Ri, look in [Up next](/docs/concepts/chats#up-next) for the time and the message.
 

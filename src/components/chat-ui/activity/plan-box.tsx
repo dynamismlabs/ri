@@ -7,6 +7,7 @@ import { InlineAction } from '@/components/system/inline-action';
 import type { BackgroundTask } from '@/hooks/use-background-tasks';
 import { usePendingInput, useSession } from '@/hooks/use-execution';
 import { useLiveBackgroundTasks } from '@/hooks/use-live-background-tasks';
+import { useMobileKeyboardOpen } from '@/hooks/use-mobile-keyboard';
 import { usePlan } from '@/hooks/use-plan';
 import { planProgress, type PlanStep } from '@/lib/executions/plan';
 import { cn } from '@/lib/utils';
@@ -21,6 +22,7 @@ export function PlanBox({ sessionId, isRunning, className }: { sessionId: string
   const work = useLiveBackgroundTasks(sessionId);
   const { data: session } = useSession(sessionId);
   const { data: pending } = usePendingInput(sessionId);
+  const keyboardOpen = useMobileKeyboardOpen();
   const [open, setOpen] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
   const hasTasks = work.subagents.length > 0 || work.commands.length > 0;
@@ -31,7 +33,8 @@ export function PlanBox({ sessionId, isRunning, className }: { sessionId: string
     subagents: work.subagents,
     commands: work.commands,
     isRunning,
-    needsYou: session?.turnStatus?.needsYou ?? null,
+    status: session?.turnStatus ?? null,
+    lastOutcomeAt: session?.lastOutcomeEventAt ?? null,
     pendingInput: (pending?.length ?? 0) > 0,
   });
 
@@ -43,10 +46,10 @@ export function PlanBox({ sessionId, isRunning, className }: { sessionId: string
   return (
     <>
       {model && (
-        <div className={cn('min-h-0 flex flex-col', className)}>
+        <div className={cn('min-h-0 flex flex-col', className, keyboardOpen && 'hidden')}>
           <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-col px-3 pb-1.5 sm:px-5 sm:pb-2">
             <section data-slot="plan-box" aria-label="Work in this chat" className="@container flex min-h-0 max-h-[min(32dvh,19rem)] flex-col border-t border-border px-0.5 pt-px text-(--t2)">
-              {model.steps.length > 0 && <Progress steps={model.steps} />}
+              {model.steps.length > 0 && <Progress steps={model.steps} hidden={keyboardOpen} />}
               {hasTasks && (
                 <div className={cn('overflow-y-auto overscroll-contain py-1.5', model.steps.length > 0 && 'max-h-[14dvh] shrink-0')}>
                   {model.subagents.length > 0 && (
@@ -82,7 +85,7 @@ export function PlanBox({ sessionId, isRunning, className }: { sessionId: string
   );
 }
 
-function Progress({ steps }: { steps: PlanStep[] }) {
+function Progress({ steps, hidden }: { steps: PlanStep[]; hidden: boolean }) {
   const [expanded, setExpanded] = useState(true);
   const current = steps.find(step => step.status === 'in_progress');
   const Arrow = expanded ? ChevronDown : ChevronRight;
@@ -90,6 +93,7 @@ function Progress({ steps }: { steps: PlanStep[] }) {
 
   // Keep a late step visible in a long list without scrolling the conversation.
   useLayoutEffect(() => {
+    if (hidden) return;
     const el = list.current;
     const row = el?.querySelector<HTMLElement>('[aria-current="step"]');
     if (!el || !row) return;
@@ -97,7 +101,7 @@ function Progress({ steps }: { steps: PlanStep[] }) {
     if (top < el.scrollTop || top + row.offsetHeight > el.scrollTop + el.clientHeight) {
       el.scrollTop = top - (el.clientHeight - row.offsetHeight) / 2;
     }
-  }, [current?.id, expanded]);
+  }, [current?.id, expanded, hidden]);
 
   return (
     <section aria-label="Progress" className="flex min-h-0 flex-col text-xs">

@@ -139,6 +139,14 @@ describe('listBackgroundTaskEvents', () => {
     expect(planOf(sqls.find((s) => s.includes('"external_tool_call_id" in')))).toEqual([
       'SEARCH chat_events USING INDEX idx_chat_events_tool_call_id (external_tool_call_id=?)',
     ]);
+    const counts = vi.spyOn(db, 'prepare');
+    const rows = q.listBackgroundTaskLifecycle(sessionId, ['t1']);
+    const reads = counts.mock.calls.map(([s]) => s).filter((s) => s.includes('"chat_events"'));
+    counts.mockRestore();
+    expect(rows).toHaveLength(2);
+    expect(Object.keys(rows[0]!)).toEqual(['id', 'createdAt', 'raw']);
+    expect(reads).toHaveLength(1);
+    expect(planOf(reads[0])).toEqual(lifecyclePlan);
   });
 
   it('returns nothing for no ids or unknown ids', async () => {

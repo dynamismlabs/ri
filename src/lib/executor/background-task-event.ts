@@ -146,10 +146,6 @@ function usageFrom(raw: Record<string, unknown> | null): DecodedBackgroundTaskEv
   };
 }
 
-function taskDescription(description: string | null, providerType: string | null): string | null {
-  return providerType === 'codex' && description?.startsWith('/root/') ? readableTaskName(description) : description;
-}
-
 /** Decode one normalized or legacy background-task lifecycle event. */
 export function decodeBackgroundTaskEvent(value: unknown): DecodedBackgroundTaskEvent | null {
   const event = asRecord(value);
@@ -165,12 +161,15 @@ export function decodeBackgroundTaskEvent(value: unknown): DecodedBackgroundTask
     // detail from it so the existing command/output sheet remains useful.
     const raw = asRecord(event.raw);
     const patch = asRecord(raw?.patch);
+    const taskType = str(event.taskType);
+    const description = str(event.description) ?? str(patch?.description);
     return {
       phase,
       taskId,
-      taskType: str(event.taskType),
+      taskType,
       status: status(event.status),
-      description: taskDescription(str(event.description) ?? str(patch?.description), str(event.providerType)),
+      description: event.providerType === 'codex' && description && isSubagentTaskType(taskType)
+        ? readableTaskName(description) : description,
       summary: str(event.summary) ?? str(raw?.summary),
       // agentex 0.0.57+ names both; older builds left them on Claude's raw record.
       parentTaskId: str(event.parentTaskId) ?? str(raw?.parent_task_id),

@@ -36,12 +36,14 @@ describe('a Codex subagent\'s name', () => {
     expect(readableTaskName('review_1449')).toBe('Review 1449');
     const event = { type: 'background_task', phase: 'started', taskId: 't', taskType: 'subagent', description: '/root/review_1449', raw: {} };
     expect(decodeBackgroundTaskEvent({ ...event, providerType: 'codex' })?.description).toBe('Review 1449');
+    expect(decodeBackgroundTaskEvent({ ...event, providerType: 'codex', description: 'run_checks' })?.description).toBe('Run checks');
+    expect(decodeBackgroundTaskEvent({ ...event, providerType: 'claude', description: 'run_checks' })?.description).toBe('run_checks');
   });
 
   it('leaves every other name as it is', () => {
     for (const name of ['Review the diff for bugs', '/Users/me/notes.md', '/root', '/root/a b']) expect(readableTaskName(name)).toBe(name);
     const event = { type: 'background_task', phase: 'started', taskId: 't', taskType: 'process', description: 'run_tests', raw: {} };
-    // Only a path is Codex's own naming: anything else is what the task was called.
+    // A literal command can look just like a subagent's name.
     for (const providerType of ['claude', 'codex']) expect(decodeBackgroundTaskEvent({ ...event, providerType })?.description).toBe('run_tests');
   });
 });

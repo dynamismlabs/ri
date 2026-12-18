@@ -379,6 +379,13 @@ function OpenAtLatest({ sessionId, ready }: { sessionId: string; ready: boolean 
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if (!scroller || !content) return;
+    // When Progress closes the browser can clamp scrollTop down *before*
+    // ResizeObserver runs. A scroll that still ends at the bottom is not
+    // the reader scrolling up. Mark it before the library handles it.
+    const onScroll = () => {
+      if (state.isAtBottom && state.scrollDifference <= 0) state.ignoreScrollToTop = state.scrollTop;
+    };
+    scroller.addEventListener('scroll', onScroll, { capture: true, passive: true });
     const observer = new ResizeObserver(entries => {
       if (!state.isAtBottom) return;
       if (performance.now() > holdUntil.current && !entries.some(entry => entry.target === scroller)) return;
@@ -386,7 +393,10 @@ function OpenAtLatest({ sessionId, ready }: { sessionId: string; ready: boolean 
     });
     observer.observe(scroller);
     observer.observe(content);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener('scroll', onScroll, true);
+    };
   }, [scrollRef, contentRef, state]);
 
   return null;

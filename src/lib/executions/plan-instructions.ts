@@ -21,7 +21,7 @@ const PLAN_TOOLS: Record<HarnessId, string | null> = {
 export function planInstructions(harness: HarnessId): string {
   const tools = PLAN_TOOLS[harness];
   if (!tools) return '';
-  return '**Keep a plan the person can follow.** When a request takes three or more steps, list them before you start, ' +
-    'mark each one as you start and finish it, and leave none unfinished that you did. ' +
+  return '**Keep a plan the person can follow.** When a request takes three or more steps, list them before you start. ' +
+    'Mark each step in progress when you start it and done when you finish it. ' +
     `The steps appear in Progress above the message box. Skip it for questions and quick changes. ${tools}`;
 }

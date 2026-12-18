@@ -39,12 +39,14 @@ beforeAll(async () => {
     client.setQueryData(['session','chat-a','pending-input'],params.has('approval')?[{kind:'permission',requestId:'r',sessionId:'chat-a',toolUseId:'t',toolName:'Bash',input:{},createdAt:ago(0)}]:[]);
     client.setQueryData(trpc.sessions.runtimeStatusGet.queryKey({params:{id:'chat-a'}}),{running:false,backgroundTasks:live.length>0,backgroundTaskIds:live,canStop:true,activeTurnId:null});
     window.advance=()=>client.setQueryData(['session','chat-a','events'],[...events,plan('p4',1,4)]);
+    window.followUp=(continuesPlan)=>client.setQueryData(['session','chat-a','events'],[...events,
+      {id:'follow',createdAt:ago(0),role:'user',source:'user',content:'Use local time',attachments:[],continuesPlan}]);
     const root=createRoot(document.getElementById('root'));
     const draw=(id)=>root.render(
       <QueryClientProvider client={client}><TipProvider>
         <main className="flex h-dvh flex-col bg-background text-foreground" style={{maxWidth:720}}>
           <ExecutionTranscript session={{id,harness:'claude',startedAt:ago(10)}} isRunning={params.has('running')}/>
-          <div data-testid="composer" className="h-20 shrink-0">Message box</div>
+          <textarea data-testid="composer" className="h-20 shrink-0" placeholder="Message box" />
         </main>
       </TipProvider></QueryClientProvider>);
     draw('chat-a');
@@ -167,12 +169,23 @@ it('goes away once nothing runs and the agent needs nothing, even with a step it
   try {
     expect(await page.locator(box).count()).toBe(0);
   } finally { await page.close(); }
-  // Said nothing: the plan stays, showing where it got to.
+  // Main chats and chats with status lines switched off go quiet too.
   const silent = await open('state=stopped&silent');
   try {
-    await silent.locator(box).waitFor();
-    expect(await silent.locator(box).innerText()).toContain('3 of 6 steps done');
+    expect(await silent.locator(box).count()).toBe(0);
   } finally { await silent.close(); }
+});
+
+it('keeps steps through a reply, then ignores the old plan on a fresh request', async () => {
+  const page = await open('state=stopped&running&silent');
+  try {
+    await toggle(page).waitFor();
+    await page.evaluate('window.followUp(true)');
+    await page.getByText('Use local time').waitFor();
+    expect(await toggle(page).isVisible()).toBe(true);
+    await page.evaluate('window.followUp(false)');
+    await page.locator(box).waitFor({ state: 'detached' });
+  } finally { await page.close(); }
 });
 
 it('shows nothing when no work is in flight', async () => {
@@ -194,6 +207,26 @@ it('opens a subagent beside the chat, leaving the chat readable', async () => {
     await page.getByTestId('composer').click();
     await page.waitForTimeout(200);
     expect(await sheet.isVisible()).toBe(true);
+  } finally { await page.close(); }
+});
+
+it('steps aside for the phone keyboard and restores the chosen expansion', async () => {
+  const page = await fixture.browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const keyboard = (open: boolean) => page.evaluate((open) => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: innerHeight - (open ? 330 : 0) });
+    visualViewport!.dispatchEvent(new Event('resize'));
+  }, open);
+  try {
+    await page.goto(`${fixture.url}/?running&state=stopped&many`);
+    for (const expanded of [true, false]) {
+      if (!expanded) await toggle(page).tap();
+      await page.getByTestId('composer').focus();
+      await keyboard(true);
+      await page.locator(box).waitFor({ state: 'hidden', timeout: 2000 });
+      await keyboard(false);
+      await page.locator(box).waitFor();
+      expect(await toggle(page).getAttribute('aria-expanded')).toBe(String(expanded));
+    }
   } finally { await page.close(); }
 });
 
