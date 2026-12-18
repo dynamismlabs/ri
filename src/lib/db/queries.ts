@@ -47,6 +47,7 @@ import { CHAT_PAGE_SIZE, MESSAGE_RECALL_LIMIT, TIMED_HISTORY_LIMIT } from '@/con
 import { OUTCOME_SOURCES } from '@/db/types';
 import { mergeScratchpad, SCRATCHPAD_MAX_LENGTH, ScratchpadChangedError, ScratchpadTooLongError } from '@/lib/scratchpad/merge';
 import { FILE_TOOL_NAMES, fileTargetPath, isSubagentTool } from '@/lib/executions/tool-display';
+import { afterPlanPosition, resetsPlan } from '@/lib/executions/plan';
 import { isProgressNote, PROGRESS_NOTE_PHASE } from '@/lib/executions/progress-note';
 import { replyNamesTextFile } from '@/lib/sessions/reply-text';
 import { replyNamesFile } from '@/lib/sessions/reply-artifacts';
@@ -6608,7 +6609,10 @@ export function acceptTeamChatSend(input: { chatId: string; memberId: string; re
     const now = new Date().toISOString();
     const existingMessage = input.existingResultMessage && input.messageId ? getChatEventById(input.messageId) : null;
     if (input.existingResultMessage && (!existingMessage || existingMessage.sessionId !== input.chatId || existingMessage.authorMemberId !== input.memberId || existingMessage.content !== input.text || !(existingMessage.raw as { resultOperation?: unknown } | null)?.resultOperation)) throw new TeamChatError('conflict', 'This saved result request does not match its member or conversation.');
-    const message = existingMessage ?? insertChatEvent({ id: input.messageId, sessionId: input.chatId, role: 'user', source: 'user', content: input.text, senderSessionId: input.senderSessionId ?? null, attachments: input.attachments ?? [], authorMemberId: input.memberId, createdAt: now, ...(input.actionIntentHash ? { raw: { actionIntentHash: input.actionIntentHash } } : {}) });
+    const message = existingMessage ?? insertChatEvent({ id: input.messageId, sessionId: input.chatId, role: 'user', source: 'user', content: input.text, senderSessionId: input.senderSessionId ?? null, attachments: input.attachments ?? [], authorMemberId: input.memberId, createdAt: now,
+      ...(input.actionIntentHash ? { raw: { actionIntentHash: input.actionIntentHash } }
+        : chat.turnStatus?.needsYou && !input.senderSessionId ? { raw: { continuesPlan: true } } : {}),
+    });
     if (!message) throw new TeamChatError('conflict', 'That message could not be saved.');
     const last = tx.select({ seq: sql<number>`max(${teamChatTurns.seq})` }).from(teamChatTurns).where(eq(teamChatTurns.chatSessionId, input.chatId)).get();
     const turn = tx.insert(teamChatTurns).values({
@@ -10359,6 +10363,13 @@ export function clearChatTurnStatus(id: string): void {
     .where(and(eq(chatSessions.id, id), isNotNull(chatSessions.turnStatus))).run();
 }
 
+/** Sample the answer with the running flag, so the end of a turn is one UI update. */
+export function chatTurnState(id: string, running: boolean) {
+  const needsYou = !running && getDb().select({ status: chatSessions.turnStatus })
+    .from(chatSessions).where(eq(chatSessions.id, id)).get()?.status?.needsYou === true;
+  return { running, needsYou };
+}
+
 /** Turning status lines off clears them all, so nothing stale waits on anyone. */
 export function clearAllChatTurnStatuses(): void {
   getDb().update(chatSessions).set({ turnStatus: null }).where(isNotNull(chatSessions.turnStatus)).run();
@@ -10583,6 +10594,7 @@ export function listBackgroundTaskChats(sessionIds: readonly string[]) {
   if (!sessionIds.length) return [];
   const rows = getDb().select({
     id: chatSessions.id,
+    turnStatus: chatSessions.turnStatus,
     label: chatSessions.label,
     executionId: chatSessions.executionId,
     executionLabel: executions.label,
@@ -11068,10 +11080,12 @@ export function insertChatEvent(input: CreateChatEventInput, afterTransaction?: 
   // Record both ends together at the shared message boundary. MCP, CLI,
   // delegation and automatic returns all get the same retry-safe receipt.
   const senderSessionId = input.source === 'user' ? input.senderSessionId : null;
-  if (senderSessionId && senderSessionId !== input.sessionId) {
+  // Commit a request and its checklist boundary together, including local sends.
+  if (input.source === 'user' || input.source === 'cron') {
     const broadcasts: ChatEventRecord[] = afterTransaction ?? [];
     const row = getDb().transaction(() => {
       const received = insertChatEventRow(input, broadcasts);
+      if (!senderSessionId || senderSessionId === input.sessionId) return received;
       const senderExists = received && getDb().select({ id: chatSessions.id }).from(chatSessions).where(eq(chatSessions.id, senderSessionId)).get();
       if (received && senderExists) {
         insertChatEventRow({
@@ -11125,7 +11139,18 @@ function insertChatEventRow(input: CreateChatEventInput, broadcasts?: ChatEventR
   }
   // A message reaching the chat (the person's, another chat's, a schedule's)
   // starts a new turn, so the last turn's status line no longer holds.
-  if (input.source === 'user' || input.source === 'cron') clearChatTurnStatus(input.sessionId);
+  if (resetsPlan(row)) {
+    // Keep the newest request through out-of-order imports. The cursor is
+    // independent of the sender and survives paging and reconnects.
+    db.update(chatSessions).set({
+      turnStatus: null,
+      planReset: sql`CASE WHEN plan_reset IS NULL OR
+        (json_extract(plan_reset, '$.createdAt'), json_extract(plan_reset, '$.id')) < (${at}, ${id})
+        THEN ${JSON.stringify({ createdAt: at, id })} ELSE plan_reset END`,
+    }).where(eq(chatSessions.id, input.sessionId)).run();
+  } else if (input.source === 'user') {
+    clearChatTurnStatus(input.sessionId);
+  }
   // Separate from the outcome bump on purpose: outcome drives "unread" and
   // must stay agent-only, activity drives sort order and takes everything
   // policy allows. See src/lib/sessions/activity.ts.
@@ -11629,54 +11654,41 @@ export function chatEventsPosition(sessionId: string): { after: string | null; s
 }
 
 /**
- * Everything the background-task strip needs for specific tasks, however far
- * back they started: each task's lifecycle events plus the tool call that
- * launched it and that call's result (the command and its output).
- *
- * The transcript loads the newest page of events only, so a long-lived task
- * (a dev server an agent left running) can start more than a page ago while
- * the runtime still reports it live. This lets the strip show it anyway.
- *
- * The SQL filter is a cheap prefilter on both envelope shapes (Agentex's
- * `taskId`, and the legacy Claude `raw.task_id`). `decodeBackgroundTaskEvent`
- * is the authority, applied after, so this matches the decoder's own rules.
+ * A chat's latest stored plan (the agent's to-do list, lib/executions/plan.ts).
+ * Through `idx_chat_events_plan`: with no ANALYZE stats SQLite would
+ * otherwise walk the whole session through `idx_chat_events_session_created`,
+ * which `INDEXED BY` rules out. Only the one row's payload is read.
  */
-/** Plans per read: far more than one chat writes in practice, and the newest ones are kept. */
-const PLAN_EVENT_LIMIT = 500;
-
-/**
- * A chat's stored plans (the agent's to-do list, lib/executions/plan.ts),
- * oldest first, the newest `PLAN_EVENT_LIMIT`. Through `idx_chat_events_plan`
- * alone: with no ANALYZE stats SQLite would otherwise walk the whole session
- * through `idx_chat_events_session_created`, so the few rows are sorted here.
- */
-export function listPlanEvents(sessionId: string): ChatEventRecord[] {
+export function getLatestPlanEvent(sessionId: string): ChatEventRecord | null {
   const db = getDb();
-  // The newest few, chosen through the plan index (SQLite sorts the matching
-  // rows' early columns only), so a chat with thousands of plan updates never
-  // reads every payload. `INDEXED BY` keeps the ORDER BY from pulling in the
-  // session-wide created_at index.
   const newest = db.select({ rowid: sql<number>`rowid` })
     .from(sql`${chatEvents} INDEXED BY idx_chat_events_plan`)
     .where(and(eq(chatEvents.sessionId, sessionId), isPlanEvent(chatEvents)))
     .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
-    .limit(PLAN_EVENT_LIMIT);
-  const rows = db.select().from(chatEvents)
-    .where(inArray(sql`${chatEvents}.rowid`, newest))
-    .all()
-    .map((r) => hydrateRow(r));
-  rows.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return rows;
+    .limit(1);
+  const row = db.select().from(chatEvents).where(inArray(sql`${chatEvents}.rowid`, newest)).get();
+  if (!row) return null;
+  const reset = db.select({ position: chatSessions.planReset }).from(chatSessions)
+    .where(eq(chatSessions.id, sessionId)).get()?.position;
+  if (reset) return afterPlanPosition(row, reset) ? hydrateRow(row) : null;
+  // Pre-upgrade chats have no cursor until their next request. The existing
+  // recall index covers their human messages without walking the transcript.
+  const replaced = db.select({ found: sql<number>`1` })
+    .from(sql`${chatEvents} INDEXED BY idx_chat_events_recall`)
+    .where(and(
+      eq(chatEvents.sessionId, sessionId), isRecallMessage(chatEvents),
+      sql`(${chatEvents.createdAt}, ${chatEvents.id}) > (${row.createdAt}, ${row.id})`,
+      sql`json_extract(${chatEvents.raw}, '$.continuesPlan') IS NOT 1`,
+    )).limit(1).get();
+  return replaced ? null : hydrateRow(row);
 }
 
-export function listBackgroundTaskEvents(sessionId: string, taskIds: readonly string[]): ChatEventRecord[] {
-  if (taskIds.length === 0) return [];
-  const db = getDb();
-  const wanted = new Set(taskIds);
-  const idList = [...wanted];
+/** Prefilter both envelope shapes. The decoder checks the matching rows. */
+function backgroundTaskRows(sessionId: string, taskIds: readonly string[]) {
+  const idList = [...new Set(taskIds)];
   // With multiple session indexes and no ANALYZE stats, SQLite can choose a
   // whole-session walk. Pin the partial index before parsing any raw JSON.
-  const matching = db.select({ rowid: sql<number>`rowid` })
+  return getDb().select({ rowid: sql<number>`rowid` })
     .from(sql`${chatEvents} INDEXED BY idx_chat_events_background_task`)
     .where(and(
       eq(chatEvents.sessionId, sessionId),
@@ -11686,7 +11698,15 @@ export function listBackgroundTaskEvents(sessionId: string, taskIds: readonly st
         inArray(sql<string>`json_extract(${chatEvents.raw}, '$.raw.task_id')`, idList),
       ),
     ));
-  // Drizzle hydrates the few matching rows through their integer primary key.
+}
+
+/** A live task can start before the loaded page. Details need its whole
+ * lifecycle plus the launching tool call and its output. */
+export function listBackgroundTaskEvents(sessionId: string, taskIds: readonly string[]): ChatEventRecord[] {
+  if (taskIds.length === 0) return [];
+  const db = getDb();
+  const wanted = new Set(taskIds);
+  const matching = backgroundTaskRows(sessionId, taskIds);
   const candidates = db.select().from(chatEvents)
     .where(inArray(sql`${chatEvents}.rowid`, matching))
     .all()

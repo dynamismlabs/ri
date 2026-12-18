@@ -10,6 +10,7 @@ import type { PendingInput } from '@/lib/api/sessions';
 import { isMutatingToolUse } from '@/lib/executor/mutation-detect';
 import { worktreeScopeFromCache } from '@/hooks/use-execution';
 import { hot } from '@/lib/_debug/hot-path';
+import { isPlanRow, resetsPlan } from '@/lib/executions/plan';
 import { invalidateRailSoon } from '@/lib/query/invalidate-rail';
 import {
   withBackgroundTaskStatus,
@@ -56,6 +57,7 @@ export function useSessionStream(sessionId: string | null): void {
     if (!sessionId) return;
 
     const eventsKey = ['session', sessionId, 'events'] as const;
+    const planKey = ['session', sessionId, 'plan'] as const;
     const deliveriesKey = ['session', sessionId, 'deliveries'] as const;
     const runtimeKey = trpc.sessions.runtimeStatusGet.queryKey({ params: { id: sessionId } });
     const pendingKey = ['session', sessionId, 'pending-input'] as const;
@@ -119,6 +121,17 @@ export function useSessionStream(sessionId: string | null): void {
         return out;
       });
 
+      // The latest checklist can fall outside the transcript's loaded page.
+      // Keep the single-row fallback current on live updates and replays.
+      if (isPlanRow(event) || resetsPlan(event)) {
+        const previous = queryClient.getQueryData<ChatEventDTO[]>(planKey)?.[0];
+        if (!previous || compareTranscriptEvents(previous, event) < 0) {
+          // Keep the request as a boundary too, in case the page or an older snapshot arrives late.
+          void queryClient.cancelQueries({ queryKey: planKey });
+          queryClient.setQueryData(planKey, [event]);
+        }
+      }
+
       // A message that references a task or note: the server recorded the
       // reference (chat_refs) before publishing the message, so refresh the
       // lookup the transcript's chips read. Left cached, a task mentioned for
@@ -151,9 +164,9 @@ export function useSessionStream(sessionId: string | null): void {
 
     const handleRuntime = (frame: unknown) => {
       hot('sse runtime');
-      const data = frame as { running: boolean };
+      const data = frame as { running: boolean; needsYou?: boolean };
       queryClient.setQueryData<SessionRuntimeStatus>(runtimeKey, (prev) =>
-        withRunningStatus(prev, data.running));
+        withRunningStatus(prev, data.running, data.needsYou));
       // Runtime also carries control rights and failed-close recovery. An
       // idle settings recycle can change these without changing `running`.
       void queryClient.invalidateQueries({ queryKey: runtimeKey });
@@ -228,6 +241,8 @@ export function useSessionStream(sessionId: string | null): void {
       const data = frame as { resumed?: boolean; position?: { after?: string | null } } | null;
       if (data?.resumed !== true) {
         void readTranscriptAfresh(data?.position?.after ?? null, caughtUp);
+        // A missed checklist update might already be older than the fresh tail.
+        void queryClient.invalidateQueries({ queryKey: planKey });
         queryClient.invalidateQueries({ queryKey: runtimeKey });
       }
       queryClient.invalidateQueries({ queryKey: deliveriesKey });

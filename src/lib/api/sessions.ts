@@ -232,7 +232,7 @@ export const sessionsApi = {
     return trpcClient.sessions.backgroundTasksGet.query({params: {id: id}, query: rpcQuery({ ids: taskIds.join(',') })});
   },
 
-  /** The chat's stored plans (the agent's to-do list), oldest first. */
+  /** The chat's latest plan (the agent's to-do list): one row, or none. */
   plan(id: string) {
     return trpcClient.sessions.planGet.query({ params: { id } });
   },

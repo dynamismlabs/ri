@@ -2,7 +2,7 @@
  * The agent's plan: its own to-do list, as agentex reports it (`plan` events,
  * agentex 0.0.57+, with `ProviderConfig.planTools` on). Each event carries the
  * whole current list, stored as one `system` row whose content is `plan`. The
- * transcript never shows those rows: the plan box at the end of the chat does
+ * transcript never shows those rows: Progress above the message box does
  * (components/chat-ui/activity/plan-box.tsx).
  *
  * Client-safe: no agentex import, so the browser can decode stored rows.
@@ -63,15 +63,52 @@ export function isPlanRow(row: { source: string; content: string | null }): bool
   return row.source === 'system' && row.content === PLAN_EVENT_CONTENT;
 }
 
-/** Plan rows → snapshots, oldest first. Rows that hold no plan are skipped. */
-export function planSnapshots(rows: readonly { source: string; content: string | null; createdAt: string; raw?: unknown }[]): PlanSnapshot[] {
-  const out: PlanSnapshot[] = [];
+type PlanEvent = { id?: string; source: string; content: string | null; createdAt: string; raw?: unknown; continuesPlan?: boolean };
+
+// Both stored messages and their browser projection carry the same decision.
+// Coordination sends have their own typed envelope, including on older chats.
+export function continuesPlan(row: Pick<PlanEvent, 'source' | 'raw' | 'continuesPlan'>): boolean {
+  if (row.source !== 'user') return false;
+  const raw = asRecord(row.raw);
+  if (row.continuesPlan || raw?.continuesPlan === true) return true;
+  const delivery = asRecord(raw?.agentCoordination);
+  const kind = delivery?.kind;
+  if (kind === 'message') return !!delivery?.relatedRequestId && !delivery.lateFollowup;
+  return kind === 'answer' || kind === 'blocked' ||
+    kind === 'failed' || kind === 'cancelled';
+}
+
+export function resetsPlan(row: Pick<PlanEvent, 'source' | 'raw' | 'continuesPlan'>): boolean {
+  return row.source === 'cron' || (row.source === 'user' && !continuesPlan(row));
+}
+
+/** Compare transcript positions only, never use a checklist edit to infer a turn. */
+export function afterPlanPosition(a: Pick<PlanEvent, 'createdAt' | 'id'>, b: Pick<PlanEvent, 'createdAt' | 'id'>): boolean {
+  return a.createdAt > b.createdAt || (a.createdAt === b.createdAt && (a.id ?? '') > (b.id ?? ''));
+}
+
+/** A fresh request replaces the last checklist. A reply to a question,
+ * permission response or a turn the harness starts itself is still the
+ * same work. No provider turn ID or interpretation of the text is needed. */
+export function latestPlan(rows: readonly PlanEvent[]): PlanSnapshot | null {
+  let latest: PlanSnapshot | null = null;
+  let newest: PlanEvent | undefined;
   for (const row of rows) {
-    if (!isPlanRow(row)) continue;
-    const plan = decodePlan(row.raw);
-    if (plan) out.push({ at: row.createdAt, ...plan });
+    const reset = resetsPlan(row);
+    if (!reset && !isPlanRow(row)) continue;
+    if (newest && afterPlanPosition(newest, row)) continue;
+    const plan = reset ? null : decodePlan(row.raw);
+    if (!reset && !plan) continue;
+    newest = row;
+    latest = plan ? { at: row.createdAt, ...plan } : null;
   }
-  return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  return latest;
+}
+
+/** An empty server snapshot retires even a cached plan from before a gap.
+ * Until it loads, the page itself may already contain the live plan. */
+export function planForPage(page: readonly PlanEvent[], snapshot: readonly PlanEvent[] | undefined): PlanSnapshot | null {
+  return snapshot?.length === 0 ? null : latestPlan([...(snapshot ?? []), ...page]);
 }
 
 /** Whether any step is still to do or under way. A plan with none left is finished. */
@@ -79,43 +116,8 @@ export function planIsOpen(plan: Pick<PlanSnapshot, 'steps'> | null): boolean {
   return !!plan && plan.steps.some((step) => step.status === 'pending' || step.status === 'in_progress');
 }
 
-/** "3 of 5 steps done": the row's readable content, for search and logs. */
-export function planSummary(steps: readonly PlanStep[]): string {
-  const done = steps.filter((step) => step.status === 'completed').length;
-  return `${done} of ${steps.length} ${steps.length === 1 ? 'step' : 'steps'} done`;
-}
-
-/**
- * The step a piece of work belongs to: the one in progress when it started,
- * in the latest plan written by then. A reviewer started during "Review the
- * fix" stays under that step after the agent moves on, and goes unclaimed
- * (null, listed after the steps) once the agent drops that step. Work started
- * before any step was under way falls back to the step in progress now.
- */
-export function stepForWork(history: readonly PlanSnapshot[], startedAt: string | undefined, current: PlanSnapshot | null): string | null {
-  if (startedAt && current) {
-    let atStart: PlanSnapshot | null = null;
-    for (const snapshot of history) {
-      if (snapshot.at <= startedAt) atStart = snapshot;
-      else break;
-    }
-    const then = atStart?.steps.find((step) => step.status === 'in_progress');
-    if (then) return sameStep(then, atStart!, current)?.id ?? null;
-  }
-  return current?.steps.find((step) => step.status === 'in_progress')?.id ?? null;
-}
-
-/**
- * `step` from an earlier plan, found in `current`. Codex and OpenCode number
- * steps by position, so a step added or removed above shifts every id after
- * it: match the title first (with the same id, then alone). An id alone
- * counts only for a rename, a title the earlier plan didn't have. One it did
- * have is a different step that moved into that position.
- */
-function sameStep(step: PlanStep, earlier: PlanSnapshot, current: PlanSnapshot): PlanStep | null {
-  const byTitle = current.steps.find((s) => s.id === step.id && s.title === step.title)
-    ?? current.steps.find((s) => s.title === step.title);
-  if (byTitle) return byTitle;
-  const byId = current.steps.find((s) => s.id === step.id);
-  return byId && !earlier.steps.some((s) => s.title === byId.title) ? byId : null;
+/** "3 of 5 steps done". A dropped step is no longer part of the count. */
+export function planProgress(steps: readonly PlanStep[]): string {
+  const kept = steps.filter((step) => step.status !== 'cancelled');
+  return `${kept.filter((step) => step.status === 'completed').length} of ${kept.length} ${kept.length === 1 ? 'step' : 'steps'} done`;
 }

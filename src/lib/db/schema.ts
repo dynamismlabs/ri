@@ -2425,6 +2425,9 @@ export const chatSessions = sqliteTable(
     // until set, cleared when a new message reaches the chat. It never
     // changes whether the chat is read.
     turnStatus: text({ mode: 'json' }).$type<ChatTurnStatus>(),
+    // Transcript position of the last request that replaced the checklist.
+    // Stored at admission so a reload never has to scan messages for it.
+    planReset: text({ mode: 'json' }).$type<{ createdAt: string; id: string }>(),
 
     // Rail sort key: "when did anything last happen here", human OR agent.
     //

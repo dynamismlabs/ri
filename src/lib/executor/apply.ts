@@ -24,6 +24,7 @@ import { recordCoordinationProducer } from '@/lib/coordination/run-context';
 import { acceptAgentDeliveriesForRun, noteCoordinationHumanDirection } from '@/lib/db/queries';
 import {
   chatPlacement,
+  clearChatTurnStatus,
   getAckedEventSeq,
   getChatSession,
   adoptNativeChatSessionLabel,
@@ -186,6 +187,11 @@ export function applyRunnerSignal(
         scheduleQueueDrain(chatSessionId);
         if (signal.ok && !signal.stopped) turnFinished(chatSessionId);
       });
+      return;
+    case 'own_turn_started':
+      // A normal turn clears this at message admission. An autonomous turn
+      // has no message, but starts with the same clean status.
+      if (current) clearChatTurnStatus(chatSessionId);
       return;
     case 'own_turn_ended':
       // No run to finish: the ping is all it needs (notifications/turn-pings.ts).
