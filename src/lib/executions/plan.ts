@@ -2,7 +2,7 @@
  * The agent's plan: its own to-do list, as agentex reports it (`plan` events,
  * agentex 0.0.57+, with `ProviderConfig.planTools` on). Each event carries the
  * whole current list, stored as one `system` row whose content is `plan`. The
- * transcript never shows those rows: the plan box at the end of the chat does
+ * transcript never shows those rows: Progress above the message box does
  * (components/chat-ui/activity/plan-box.tsx).
  *
  * Client-safe: no agentex import, so the browser can decode stored rows.
@@ -79,8 +79,8 @@ export function planIsOpen(plan: Pick<PlanSnapshot, 'steps'> | null): boolean {
   return !!plan && plan.steps.some((step) => step.status === 'pending' || step.status === 'in_progress');
 }
 
-/** "3 of 5 done". A dropped step is no longer part of the count. */
+/** "3 of 5 steps done". A dropped step is no longer part of the count. */
 export function planProgress(steps: readonly PlanStep[]): string {
   const kept = steps.filter((step) => step.status !== 'cancelled');
-  return `${kept.filter((step) => step.status === 'completed').length} of ${kept.length} done`;
+  return `${kept.filter((step) => step.status === 'completed').length} of ${kept.length} ${kept.length === 1 ? 'step' : 'steps'} done`;
 }

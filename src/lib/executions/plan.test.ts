@@ -46,7 +46,8 @@ describe('planIsOpen and planProgress', () => {
   });
 
   it('counts the steps the plan still has', () => {
-    expect(planProgress(steps(2))).toBe('2 of 4 done');
-    expect(planProgress([...steps(1), { id: '5', title: 'Dropped', activeTitle: null, status: 'cancelled' }])).toBe('1 of 4 done');
+    expect(planProgress(steps(0).slice(0, 1))).toBe('0 of 1 step done');
+    expect(planProgress(steps(2))).toBe('2 of 4 steps done');
+    expect(planProgress([...steps(1), { id: '5', title: 'Dropped', activeTitle: null, status: 'cancelled' }])).toBe('1 of 4 steps done');
   });
 });

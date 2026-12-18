@@ -57,6 +57,11 @@ beforeAll(async () => {
     // Each change commits inside a frame, after that frame's sample, so a
     // sample always shows the frame painted before it: what the person saw.
     // Resolves with when it committed, to tell the frames before it from after.
+    // Playwright's clock advances animation frames but not ResizeObserver.
+    // Give the browser a layout and paint between the commit and the next
+    // simulated frame so samples never include an unpainted layout.
+    const paint = window.requestAnimationFrame.bind(window);
+    window.__paint = () => new Promise(done => paint(() => paint(done)));
     window.__render = (scene) => new Promise((done) => requestAnimationFrame(() => {
       flushSync(() => draw(scene));
       done(performance.now());
@@ -127,8 +132,10 @@ async function pauseOpeningClock(page: Page) {
 /** Advance a paused browser clock through the frame that commits the scene. */
 async function renderWithClock(page: Page, scene: Scene) {
   const committed = render(page, scene);
-  await page.clock.runFor(32);
-  return committed;
+  await page.clock.runFor(16);
+  const at = await committed;
+  await page.evaluate('window.__paint()');
+  return at;
 }
 
 /** A card above fills in, a bar appears, then a card below loads during opening. */
@@ -170,6 +177,7 @@ it('opens the next chat at its latest message too, even after scrolling up in th
     await page.clock.runFor(SETTLE_MS + 200);
     await page.mouse.move(450, 300);
     await page.mouse.wheel(0, -1_500);
+    await page.evaluate('window.__paint()');
     await page.clock.runFor(300);
     // Straight to the next chat, its transcript already loaded.
     await mark(page);
@@ -192,6 +200,7 @@ it('leaves you where you scrolled to while the chat settles', async () => {
     await page.clock.runFor(100);
     await page.mouse.move(450, 300);
     await page.mouse.wheel(0, -800);
+    await page.evaluate('window.__paint()');
     await page.clock.runFor(200);
     const before = (await frames(page)).at(-1)!;
     expect(before.gap).toBeGreaterThan(400);
@@ -204,6 +213,25 @@ it('leaves you where you scrolled to while the chat settles', async () => {
     // The card below and the bar don't pull the view back down.
     expect(Math.min(...painted.map((f) => f.top))).toBeGreaterThanOrEqual(before.top - 1);
     expect(Math.max(...painted.map((f) => f.top))).toBeLessThanOrEqual(before.top + 1);
+  } finally {
+    await page.close();
+  }
+});
+
+it('keeps the latest message visible when Progress opens after the chat has settled', async () => {
+  const page = await openPage();
+  try {
+    await pauseOpeningClock(page);
+    await renderWithClock(page, { session: 'a' });
+    await page.clock.runFor(SETTLE_MS + 200);
+    await mark(page);
+    for (const bar of [145, 35, 145]) {
+      await renderWithClock(page, { session: 'a', bar });
+      await page.clock.runFor(100);
+    }
+    const painted = await frames(page);
+    expect(painted.length).toBeGreaterThan(10);
+    expect(worstGap(painted)).toBeLessThanOrEqual(1);
   } finally {
     await page.close();
   }

@@ -1,4 +1,4 @@
-import { backgroundWork, liveTaskIds, planState, planStopped, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
+import { backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
 import type { ChatEventRecord, EmailDraft, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
@@ -44,8 +44,8 @@ export class GalleryRuntime {
       if (state === 'approved') this.events.push(event('approval_response', { toolInput: { outcome: 'approve', approvalIds: ['gallery-approval'] } }));
     }
     if (example === 'activity' && state === 'background') this.events = backgroundWork();
-    if (example === 'activity' && ['plan', 'plan-working', 'plan-needs-you'].includes(state)) this.events = planWork();
-    if (example === 'activity' && state === 'plan-stopped') this.events = planStopped();
+    if (example === 'activity' && state === 'plan') this.events = planWork();
+    if (example === 'activity' && ['plan-working', 'plan-needs-you', 'plan-stopped'].includes(state)) this.events = planInProgress(state);
     if (example === 'activity' && state === 'timer') this.events = timerWork();
     if (example === 'connections') {
       this.events = [event('connection_request', { toolInput: CONNECTION_VIEW })];

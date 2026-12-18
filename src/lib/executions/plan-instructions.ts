@@ -17,11 +17,11 @@ const PLAN_TOOLS: Record<HarnessId, string | null> = {
   antigravity: null,
 };
 
-/** What a chat's agent is told about keeping a plan, which shows in the plan box at the end of the chat. */
+/** What a chat's agent is told about keeping a plan, shown in Progress. */
 export function planInstructions(harness: HarnessId): string {
   const tools = PLAN_TOOLS[harness];
   if (!tools) return '';
   return '**Keep a plan the person can follow.** When a request takes three or more steps, list them before you start, ' +
     'mark each one as you start and finish it, and leave none unfinished that you did. ' +
-    `The plan shows at the end of the chat. Skip it for questions and quick changes. ${tools}`;
+    `The steps appear in Progress above the message box. Skip it for questions and quick changes. ${tools}`;
 }

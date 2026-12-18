@@ -226,11 +226,15 @@ export function planState(example: string, state: string): { running: boolean; n
   return example === 'activity' && Object.hasOwn(PLAN_STATES, state) ? PLAN_STATES[state as keyof typeof PLAN_STATES] : null;
 }
 
-/** An agent that hit its usage limit part way through its plan, with nothing left running. */
-export function planStopped(): ChatEventRecord[] {
+/** Progress on its own, before the agent starts any background work. */
+export function planInProgress(state: string): ChatEventRecord[] {
   const kept = planWork().filter((row) => ['plan-ask', 'plan-1', 'plan-found', 'plan-2', 'plan-3'].includes(row.id));
+  if (state === 'plan-working') return kept;
   const when = new Date(Date.now() - 2 * 60_000).toISOString();
-  return [...kept, event('agent', { id: 'plan-limit', content: 'I hit the usage limit before I could run the tests. I can pick this up after 6 PM.', createdAt: when, updatedAt: when })];
+  const content = state === 'plan-needs-you'
+    ? 'Should all-day events stay on their original date when you change time zones?'
+    : 'I hit the usage limit before I could run the tests. I can pick this up after 6 PM.';
+  return [...kept, event('agent', { id: 'plan-paused', content, createdAt: when, updatedAt: when })];
 }
 
 /** An agent that set itself a timer and comes back when it ends. */

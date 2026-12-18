@@ -6,8 +6,8 @@ import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 
 /**
- * A chat's latest stored plan (the agent's to-do list) for the plan box at the
- * end of the chat, as a list of one row or none. It can sit far behind the
+ * A chat's latest stored plan (the agent's to-do list) for Progress,
+ * as a list of one row or none. It can sit far behind the
  * loaded transcript page once subagents stream their own steps.
  *
  * `GET /api/sessions/:id/plan`
