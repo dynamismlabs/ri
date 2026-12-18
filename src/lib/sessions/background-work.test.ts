@@ -6,10 +6,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import * as q from '@/lib/db/queries';
-import { clearDeviceMirror, replaceDeviceMirror } from '@/lib/executor/remote-live';
+import { clearDeviceMirror, mirrorSignal, replaceDeviceMirror } from '@/lib/executor/remote-live';
 import { runnerState } from '@/lib/runner/live-state';
 import { _recordBackgroundTaskEvent } from '@/lib/runner/local-runner';
-import { parseStreamEvent } from '@/lib/runner/parse';
+import { getRawDb } from '@/lib/db';
 import { backgroundWork } from './background-work';
 
 vi.mock('@agentex/agent', () => ({}));
@@ -37,7 +37,7 @@ const record = (taskId: string, fields: Record<string, unknown> = {}) => ({
 const start = (taskId: string, fields?: Record<string, unknown>) => _recordBackgroundTaskEvent(chat, record(taskId, fields));
 
 it('counts the agent\'s subagents and the commands it left running, never reading the chat', () => {
-  const read = vi.spyOn(q, 'listBackgroundTaskLifecycle');
+  const read = vi.spyOn(getRawDb(), 'prepare');
   start('bugs');
   start('spec', { backgrounded: false });
   start('server', { taskType: 'process' });
@@ -67,8 +67,19 @@ it('forgets a task once it ends', () => {
   expect(runnerState.backgroundTaskFacts.has(chat)).toBe(false);
 });
 
-it('looks up a task on a connected device, and shows one nothing describes', () => {
-  q.insertChatEvent(parseStreamEvent(chat, record('remote') as never)!);
-  replaceDeviceMirror('laptop', { running: [], pending: [], backgroundTasks: { [chat]: ['remote', 'mystery'] } });
+it('uses a connected device’s live facts and falls back to visible work for old devices', () => {
+  const ids = ['remote', 'fg', 'child', 'mystery'];
+  const facts = {
+    remote: { taskType: 'subagent', parentTaskId: null, backgrounded: true },
+    fg: { taskType: 'process', parentTaskId: null, backgrounded: false },
+    child: { taskType: 'subagent', parentTaskId: 'remote', backgrounded: true },
+  };
+  const read = vi.spyOn(getRawDb(), 'prepare');
+  mirrorSignal('laptop', chat, { type: 'background_tasks', active: true, taskIds: ids, facts });
   expect(backgroundWork(chat)).toEqual({ subagents: 1, commands: 1 });
+  replaceDeviceMirror('laptop', { running: [chat], pending: [], backgroundTasks: { [chat]: ['remote'] } });
+  expect(backgroundWork(chat)).toEqual({ subagents: 0, commands: 1 });
+  clearDeviceMirror('laptop');
+  expect(backgroundWork(chat)).toEqual({ subagents: 0, commands: 0 });
+  expect(read).not.toHaveBeenCalled();
 });

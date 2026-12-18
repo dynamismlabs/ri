@@ -15,27 +15,24 @@ const task = (taskId: string, startedAt = '2026-12-08T10:05:00Z', fields: Partia
 const command = (description: string) => task(description, undefined, { taskType: 'process' });
 
 type Input = Parameters<typeof planBoxModel>[0];
-/** A chat whose turn is over and whose agent said it needs nothing. */
-const done = { at: '2026-12-08T10:05:00Z', needsYou: false };
-const box = (over: Partial<Input>) => planBoxModel({ plan: null, subagents: [], commands: [], isRunning: false, status: done, lastOutcomeAt: done.at, pendingInput: false, ...over });
+const box = (over: Partial<Input>) => planBoxModel({ plan: null, subagents: [], commands: [], isRunning: false, needsYou: false, pendingInput: false, ...over });
 
 describe('whether the box shows', () => {
   it('needs work in flight', () => {
     expect(box({})).toBeNull();
     expect(box({ plan: plan(4) })).toBeNull();
-    expect(box({ plan: plan(2), isRunning: true, status: null })?.steps).toHaveLength(4);
+    expect(box({ plan: plan(2), isRunning: true })?.steps).toHaveLength(4);
     expect(box({ subagents: [task('a')] })).not.toBeNull();
     expect(box({ commands: [command('Preview server')] })).not.toBeNull();
   });
 
   it('goes away when the agent says it is done, even with a step it forgot to check off', () => {
     expect(box({ plan: plan(3) })).toBeNull();
-    expect(box({ plan: plan(3), status: null })).toBeNull();
     expect(box({ plan: plan(3), commands: [command('Preview server')] })?.steps).toEqual([]);
   });
 
   it('keeps an unfinished plan for a clarification, approval, or subagent', () => {
-    expect(box({ plan: plan(2), status: { ...done, needsYou: true } })?.steps).toHaveLength(4);
+    expect(box({ plan: plan(2), needsYou: true })?.steps).toHaveLength(4);
     expect(box({ plan: plan(2), pendingInput: true })?.steps).toHaveLength(4);
     expect(box({ plan: plan(2), subagents: [task('a')] })?.steps).toHaveLength(4);
   });
@@ -49,15 +46,10 @@ it('keeps the steps until a turn really ends, even if its status arrives early',
   expect(box({ plan: plan(2), isRunning: true })?.steps).toHaveLength(4);
 });
 
-it('ignores a previous turn’s status when the agent resumes on its own', () => {
-  const newer = { ...plan(2), at: '2026-12-08T10:10:00Z' };
-  for (const needsYou of [true, false]) {
-    const status = { ...done, needsYou };
-    expect(box({ plan: newer, status, isRunning: true })?.steps).toHaveLength(4);
-    expect(box({ plan: newer, status, pendingInput: true })?.steps).toHaveLength(4);
-    expect(box({ plan: newer, status })?.steps).toHaveLength(4);
-    expect(box({ plan: newer, status, lastOutcomeAt: '2026-12-08T10:11:00Z' })).toBeNull();
-  }
+it('uses the current turn state even when its last action was a checklist edit', () => {
+  const edited = { ...plan(2), at: '2026-12-08T10:10:00Z' };
+  expect(box({ plan: edited, needsYou: true })?.steps).toHaveLength(4);
+  expect(box({ plan: edited, needsYou: false })).toBeNull();
 });
 
 it('treats a background wait like any other command regardless of wording', () => {

@@ -25,6 +25,14 @@ describe('toChatEventDTO', () => {
     }
   });
 
+  it('distinguishes explicit steering on an open assignment from a later follow-up', () => {
+    for (const lateFollowup of [false, true]) {
+      const dto = toChatEventDTO(row({ source: 'user', role: 'user', senderSessionId: 'parent',
+        raw: { agentCoordination: { kind: 'message', relatedRequestId: 'assignment', lateFollowup } } }));
+      expect(!!dto.continuesPlan).toBe(!lateFollowup);
+    }
+  });
+
   it('drops raw on ordinary rows', () => {
     // The bulk of the table: assistant text, tool calls, thinking. Nothing
     // reads their raw, and it is ~97% of all raw bytes.

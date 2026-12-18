@@ -10,7 +10,7 @@ import type { PendingInput } from '@/lib/api/sessions';
 import { isMutatingToolUse } from '@/lib/executor/mutation-detect';
 import { worktreeScopeFromCache } from '@/hooks/use-execution';
 import { hot } from '@/lib/_debug/hot-path';
-import { isPlanRow } from '@/lib/executions/plan';
+import { isPlanRow, resetsPlan } from '@/lib/executions/plan';
 import { invalidateRailSoon } from '@/lib/query/invalidate-rail';
 import {
   withBackgroundTaskStatus,
@@ -123,10 +123,10 @@ export function useSessionStream(sessionId: string | null): void {
 
       // The latest checklist can fall outside the transcript's loaded page.
       // Keep the single-row fallback current on live updates and replays.
-      if (isPlanRow(event)) {
+      if (isPlanRow(event) || resetsPlan(event)) {
         const previous = queryClient.getQueryData<ChatEventDTO[]>(planKey)?.[0];
         if (!previous || compareTranscriptEvents(previous, event) < 0) {
-          // A snapshot started before the first step can still return [].
+          // Keep the request as a boundary too, in case the page or an older snapshot arrives late.
           void queryClient.cancelQueries({ queryKey: planKey });
           queryClient.setQueryData(planKey, [event]);
         }
@@ -164,9 +164,9 @@ export function useSessionStream(sessionId: string | null): void {
 
     const handleRuntime = (frame: unknown) => {
       hot('sse runtime');
-      const data = frame as { running: boolean };
+      const data = frame as { running: boolean; needsYou?: boolean };
       queryClient.setQueryData<SessionRuntimeStatus>(runtimeKey, (prev) =>
-        withRunningStatus(prev, data.running));
+        withRunningStatus(prev, data.running, data.needsYou));
       // Runtime also carries control rights and failed-close recovery. An
       // idle settings recycle can change these without changing `running`.
       void queryClient.invalidateQueries({ queryKey: runtimeKey });

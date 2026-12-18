@@ -156,3 +156,17 @@ it('takes a revised part from the stream, live and on a complete resume, with no
   expect(client.getQueryData<ChatEventDTO[]>(key())!.map((e) => e.content)).toEqual(['Hello, world.']);
   expect(vi.mocked(sessionsApi.events).mock.calls.length).toBe(fetches);
 });
+
+it('holds the new request in the plan cache if a stale plan is replayed after paging', () => {
+  const planKey = ['session', chat, 'plan'];
+  const earlier = { id: 'p', source: 'system', content: 'plan', createdAt: new Date(1).toISOString(), raw: { steps: [] } };
+  const request = { id: 'r', source: 'user', content: 'Investigate', createdAt: new Date(2).toISOString(), senderSessionId: 'other' };
+  state.receiver!('chat_event', earlier);
+  state.receiver!('chat_event', request);
+  client.setQueryData(key(), []);
+  state.receiver!('chat_event', earlier);
+  expect(latestPlan(client.getQueryData<ChatEventDTO[]>(planKey)!)).toBeNull();
+  const current = { ...earlier, id: 'q', createdAt: new Date(3).toISOString() };
+  state.receiver!('chat_event', current);
+  expect(client.getQueryData(planKey)).toEqual([current]);
+});

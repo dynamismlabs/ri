@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodePlan, isPlanRow, latestPlan, planIsOpen, planProgress, type PlanSnapshot } from './plan';
+import { decodePlan, isPlanRow, latestPlan, planForPage, planIsOpen, planProgress, type PlanSnapshot } from './plan';
 
 const steps = (under: number, titles = ['Find it', 'Fix it', 'Review it', 'Hand it over']) =>
   titles.map((title, i) => ({ id: String(i + 1), title, activeTitle: null, status: (i < under ? 'completed' : i === under ? 'in_progress' : 'pending') as 'completed' | 'in_progress' | 'pending' }));
@@ -52,6 +52,13 @@ describe('latestPlan', () => {
       const event = { source, content: 'Continue', createdAt: '2026-12-08T10:01:00Z', continuesPlan: source === 'user' };
       expect(latestPlan([old, event])?.steps).toEqual(steps(1));
     }
+  });
+
+  it('distinguishes a pending read from a confirmed reset after a missed page', () => {
+    const cached = row('2026-12-08T10:00:00Z', 1);
+    expect(planForPage([cached], undefined)?.steps).toEqual(steps(1));
+    expect(planForPage([cached], [])).toBeNull();
+    expect(planForPage([cached], [row('2026-12-08T11:00:00Z', 3)])?.steps).toEqual(steps(3));
   });
 
   it('uses transcript order for updates in the same millisecond', () => {

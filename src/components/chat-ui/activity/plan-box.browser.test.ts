@@ -37,15 +37,23 @@ beforeAll(async () => {
     const turnStatus=params.has('silent')?null:{needsYou:params.has('needs'),line:params.has('needs')?'Pick one':'Waiting on the reviews, nothing needed',at:ago(1)};
     client.setQueryData(['session','chat-a'],{id:'chat-a',harness:'claude',turnStatus});
     client.setQueryData(['session','chat-a','pending-input'],params.has('approval')?[{kind:'permission',requestId:'r',sessionId:'chat-a',toolUseId:'t',toolName:'Bash',input:{},createdAt:ago(0)}]:[]);
-    client.setQueryData(trpc.sessions.runtimeStatusGet.queryKey({params:{id:'chat-a'}}),{running:false,backgroundTasks:live.length>0,backgroundTaskIds:live,canStop:true,activeTurnId:null});
+    const runtimeKey=trpc.sessions.runtimeStatusGet.queryKey({params:{id:'chat-a'}});
+    client.setQueryData(runtimeKey,{running:params.has('running'),needsYou:!!turnStatus?.needsYou,backgroundTasks:live.length>0,backgroundTaskIds:live,canStop:true,activeTurnId:null});
     window.advance=()=>client.setQueryData(['session','chat-a','events'],[...events,plan('p4',1,4)]);
     window.followUp=(continuesPlan)=>client.setQueryData(['session','chat-a','events'],[...events,
       {id:'follow',createdAt:ago(0),role:'user',source:'user',content:'Use local time',attachments:[],continuesPlan}]);
     const root=createRoot(document.getElementById('root'));
+    let running=params.has('running');
+    window.setRuntime=(active,needsYou)=>{
+      running=active;
+      client.setQueryData(runtimeKey,prev=>({...prev,running,needsYou}));
+      draw('chat-a');
+    };
+    window.refreshStatus=()=>client.setQueryData(['session','chat-a'],prev=>({...prev,turnStatus:{needsYou:true,at:ago(0)}}));
     const draw=(id)=>root.render(
       <QueryClientProvider client={client}><TipProvider>
         <main className="flex h-dvh flex-col bg-background text-foreground" style={{maxWidth:720}}>
-          <ExecutionTranscript session={{id,harness:'claude',startedAt:ago(10)}} isRunning={params.has('running')}/>
+          <ExecutionTranscript session={{id,harness:'claude',startedAt:ago(10)}} isRunning={running}/>
           <textarea data-testid="composer" className="h-20 shrink-0" placeholder="Message box" />
         </main>
       </TipProvider></QueryClientProvider>);
@@ -184,6 +192,26 @@ it('keeps steps through a reply, then ignores the old plan on a fresh request', 
     await page.getByText('Use local time').waitFor();
     expect(await toggle(page).isVisible()).toBe(true);
     await page.evaluate('window.followUp(false)');
+    await page.locator(box).waitFor({ state: 'detached' });
+  } finally { await page.close(); }
+});
+
+it('keeps the collapsed checklist when a turn asks for input before session metadata refreshes', async () => {
+  const page = await open('state=stopped&running&silent');
+  try {
+    const progress = toggle(page);
+    await progress.click();
+    const original = await progress.elementHandle();
+    await page.evaluate('window.setRuntime(false,true)');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await original!.evaluate(el => el.isConnected)).toBe(true);
+    expect(await progress.getAttribute('aria-expanded')).toBe('false');
+    await page.evaluate('window.refreshStatus()');
+    await page.evaluate('window.setRuntime(true,false)');
+    await page.evaluate('window.advance()');
+    await expect.poll(() => progress.innerText()).toContain('Fold in what the reviews find');
+    expect(await progress.getAttribute('aria-expanded')).toBe('false');
+    await page.evaluate('window.setRuntime(false,false)');
     await page.locator(box).waitFor({ state: 'detached' });
   } finally { await page.close(); }
 });

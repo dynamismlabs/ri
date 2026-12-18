@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { InlineAction } from '@/components/system/inline-action';
 import type { BackgroundTask } from '@/hooks/use-background-tasks';
-import { usePendingInput, useSession } from '@/hooks/use-execution';
+import { usePendingInput, useRuntimeStatus } from '@/hooks/use-execution';
 import { useLiveBackgroundTasks } from '@/hooks/use-live-background-tasks';
 import { useMobileKeyboardOpen } from '@/hooks/use-mobile-keyboard';
 import { usePlan } from '@/hooks/use-plan';
@@ -20,7 +20,7 @@ import { planBoxModel } from './plan-box-model';
 export function PlanBox({ sessionId, isRunning, className }: { sessionId: string; isRunning: boolean; className?: string }) {
   const plan = usePlan(sessionId);
   const work = useLiveBackgroundTasks(sessionId);
-  const { data: session } = useSession(sessionId);
+  const { data: runtime } = useRuntimeStatus(sessionId);
   const { data: pending } = usePendingInput(sessionId);
   const keyboardOpen = useMobileKeyboardOpen();
   const [open, setOpen] = useState(false);
@@ -32,9 +32,8 @@ export function PlanBox({ sessionId, isRunning, className }: { sessionId: string
     plan,
     subagents: work.subagents,
     commands: work.commands,
-    isRunning,
-    status: session?.turnStatus ?? null,
-    lastOutcomeAt: session?.lastOutcomeEventAt ?? null,
+    isRunning: runtime?.running ?? isRunning,
+    needsYou: runtime?.needsYou === true,
     pendingInput: (pending?.length ?? 0) > 0,
   });
 

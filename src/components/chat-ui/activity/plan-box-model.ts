@@ -1,6 +1,5 @@
 import type { BackgroundTask } from '@/hooks/use-background-tasks';
 import { planIsOpen, type PlanSnapshot, type PlanStep } from '@/lib/executions/plan';
-import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 
 export interface PlanBoxModel {
   /** The plan's steps, while it has any left to do. Empty once it's finished. */
@@ -25,22 +24,14 @@ export function planBoxModel(input: {
   subagents: readonly BackgroundTask[];
   commands: readonly BackgroundTask[];
   isRunning: boolean;
-  status: Pick<ChatTurnStatus, 'at' | 'needsYou'> | null;
-  lastOutcomeAt: string | null;
+  needsYou: boolean;
   /** A question or approval is waiting in the chat, from the agent or one of its subagents. */
   pendingInput: boolean;
 }): PlanBoxModel | null {
-  const { plan, isRunning, pendingInput, status } = input;
+  const { plan, isRunning, pendingInput, needsYou } = input;
   const subagents = oldestFirst(input.subagents);
   const commands = oldestFirst(input.commands);
-  // A harness can resume by itself, leaving the previous status in place.
-  // If the checklist is newer, wait for this work's own outcome or status.
-  // Without status lines, going idle is enough to retire forgotten steps.
-  const awaitingOutcome = plan && status && Date.parse(status.at) < Date.parse(plan.at);
-  const keepIdle = awaitingOutcome
-    ? !input.lastOutcomeAt || Date.parse(input.lastOutcomeAt) < Date.parse(plan.at)
-    : status?.needsYou;
-  const active = isRunning || pendingInput || keepIdle || subagents.length > 0;
+  const active = isRunning || pendingInput || needsYou || subagents.length > 0;
   const steps = active && plan && planIsOpen(plan) ? plan.steps : [];
   if (!subagents.length && !commands.length && !steps.length) return null;
 

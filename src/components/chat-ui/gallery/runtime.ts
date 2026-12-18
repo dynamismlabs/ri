@@ -125,7 +125,7 @@ export class GalleryRuntime {
     if (path === 'sessions.restartPost') { this.changed('Example chat restarted. No harness stopped'); return { ok: true }; }
     if (path === 'sessions.runtimeStatusGet') {
       const live = liveTaskIds(this.events);
-      return { running: this.pending.length > 0 || !!planState(this.example, this.state)?.running, backgroundTasks: live.length > 0, backgroundTaskIds: live, canStop: true, activeTurnId: null };
+      return { needsYou: !!planState(this.example, this.state)?.needsYou, running: this.pending.length > 0 || !!planState(this.example, this.state)?.running, backgroundTasks: live.length > 0, backgroundTaskIds: live, canStop: true, activeTurnId: null };
     }
     if (path === 'sessions.planGet') return this.events.filter((row) => row.source === 'system' && row.content === 'plan');
     if (path === 'sessions.pendingInputRequestIdPost') {

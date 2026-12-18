@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 
 import { useSessionEvents } from '@/hooks/use-execution';
 import { sessionsApi } from '@/lib/api/sessions';
-import { latestPlan, type PlanSnapshot } from '@/lib/executions/plan';
+import { planForPage, type PlanSnapshot } from '@/lib/executions/plan';
 
 /**
  * The agent's plan for one chat, or null when it never wrote one. New versions
@@ -19,8 +19,5 @@ export function usePlan(sessionId: string): PlanSnapshot | null {
     queryFn: () => sessionsApi.plan(sessionId),
     staleTime: 60_000,
   });
-  // A fresh snapshot can retire a plan still in the cached transcript when
-  // the request that replaced it was missed and is now off the page.
-  return useMemo(() => fetched?.length === 0 ? null
-    : latestPlan([...(fetched ?? []), ...(pageEvents ?? [])]), [pageEvents, fetched]);
+  return useMemo(() => planForPage(pageEvents ?? [], fetched), [pageEvents, fetched]);
 }

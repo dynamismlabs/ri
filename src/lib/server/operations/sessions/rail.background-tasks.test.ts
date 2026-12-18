@@ -76,14 +76,20 @@ it('includes background work reported by a connected device', async () => {
   const { q, session, read } = await setup();
   q.insertChatEvent({ sessionId: session.id, source: 'system', role: 'system', content: 'background_task',
     raw: { type: 'background_task', taskId: 'remote-a', taskType: 'subagent', phase: 'started', status: 'running', toolUseId: 'call' } });
-  const lifecycle = vi.spyOn(q, 'listBackgroundTaskLifecycle');
+  const { getRawDb } = await import('@/lib/db');
+  const prepare = vi.spyOn(getRawDb(), 'prepare');
   const details = vi.spyOn(q, 'listBackgroundTaskEvents');
-  replaceDeviceMirror('background-test-device', { running: [], pending: [], backgroundTasks: { [session.id]: ['remote-a', 'remote-b'] } });
+  const live = { pending: [], backgroundTasks: { [session.id]: ['remote-a', 'remote-b'] },
+    backgroundTaskFacts: { [session.id]: { 'remote-a': { taskType: 'subagent', parentTaskId: null, backgrounded: true } } } };
+  replaceDeviceMirror('background-test-device', { ...live, running: [] });
   const rail = await read();
   expect(rail.backgroundChats).toEqual([expect.objectContaining({ id: session.id, taskCount: 2, subagents: 1 })]);
   expect(rail.backgroundChats[0]).not.toHaveProperty('turnStatus');
   expect(rail.continuingSessionIds).toEqual([session.id]);
-  expect(lifecycle).toHaveBeenCalledTimes(1);
+  replaceDeviceMirror('background-test-device', { ...live, running: [session.id] });
+  expect((await read()).backgroundChats).toEqual([expect.objectContaining({ id: session.id, subagents: 1, commands: 1 })]);
+  // Agent previews still fetch their last message. Task counts never fetch history.
+  expect(prepare.mock.calls.filter(([sql]) => /idx_chat_events_background_task|json_extract|task_progress/.test(sql))).toEqual([]);
   expect(details).not.toHaveBeenCalled();
   clearDeviceMirror('background-test-device');
   expect((await read()).backgroundChats).toEqual([]);

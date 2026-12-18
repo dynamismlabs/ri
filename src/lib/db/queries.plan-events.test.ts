@@ -90,7 +90,47 @@ describe('getLatestPlanEvent', () => {
     expect(q.getLatestPlanEvent(sessionId)).toBeNull();
   });
 
-  it('uses the two partial indexes, never a walk of the session', async () => {
+  it('agrees with live progress after a request falls off the loaded page', async () => {
+    const { q, sessionId } = await seed();
+    const { latestPlan } = await import('@/lib/executions/plan');
+    const { toChatEventDTOs } = await import('@/lib/api/dto/chat-event');
+    const sender = q.createChatSession({ harness: 'codex', type: 'coordinator', userId: 'local' });
+    const plan = q.getLatestPlanEvent(sessionId)!;
+    const incoming = (kind: string, createdAt: string) => q.insertChatEvent({
+      sessionId, role: 'user', source: 'user', senderSessionId: sender.id, content: 'Continue',
+      raw: { agentCoordination: { kind } }, createdAt,
+    })!;
+    const answer = incoming('answer', '2026-12-08T10:01:00.000Z');
+    expect(latestPlan(toChatEventDTOs([plan, answer]))?.steps).toHaveLength(2);
+    expect(q.getLatestPlanEvent(sessionId)?.id).toBe(plan.id);
+    const next = incoming('request', '2026-12-08T10:02:00.000Z');
+    expect(latestPlan(toChatEventDTOs([plan, next]))).toBeNull();
+    q.insertChatEvent({ sessionId, role: 'assistant', source: 'agent', content: 'Checking', createdAt: '2026-12-08T10:03:00.000Z' });
+    expect(q.listChatEvents(sessionId, { limit: 1 })[0]!.source).toBe('agent');
+    expect(q.getLatestPlanEvent(sessionId)).toBeNull();
+    // Older replays cannot undo a reset. A later checklist belongs to the new work.
+    incoming('message', '2026-12-08T09:59:00.000Z');
+    expect(q.getLatestPlanEvent(sessionId)).toBeNull();
+    const current = q.insertChatEvent({ sessionId, role: 'system', source: 'system', content: 'plan',
+      raw: { steps: [step('Review', 'pending')] }, createdAt: '2026-12-08T10:04:00.000Z' })!;
+    expect(q.getLatestPlanEvent(sessionId)?.id).toBe(current.id);
+    q.insertChatEvent({ sessionId, role: 'user', source: 'cron', content: 'Check again', createdAt: '2026-12-08T10:05:00.000Z' });
+    expect(q.getLatestPlanEvent(sessionId)).toBeNull();
+  });
+
+  it('reads the request position without parsing messages for new work', async () => {
+    const { q, sessionId } = await seed();
+    q.insertChatEvent({ sessionId, role: 'user', source: 'user', content: 'New work' });
+    const { getRawDb } = await import('@/lib/db');
+    const prepare = vi.spyOn(getRawDb(), 'prepare');
+    expect(q.getLatestPlanEvent(sessionId)).toBeNull();
+    const sql = prepare.mock.calls.map(([s]) => s);
+    prepare.mockRestore();
+    expect(sql.some(s => s.includes('plan_reset'))).toBe(true);
+    expect(sql.filter(s => s.includes('chat_events'))).toHaveLength(1);
+  });
+
+  it('uses the two partial indexes for pre-upgrade chats, never a walk of the session', async () => {
     const { q, sessionId } = await seed();
     const { getRawDb } = await import('@/lib/db');
     const db = getRawDb();

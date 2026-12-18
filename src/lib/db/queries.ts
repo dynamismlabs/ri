@@ -47,6 +47,7 @@ import { CHAT_PAGE_SIZE, MESSAGE_RECALL_LIMIT, TIMED_HISTORY_LIMIT } from '@/con
 import { OUTCOME_SOURCES } from '@/db/types';
 import { mergeScratchpad, SCRATCHPAD_MAX_LENGTH, ScratchpadChangedError, ScratchpadTooLongError } from '@/lib/scratchpad/merge';
 import { FILE_TOOL_NAMES, fileTargetPath, isSubagentTool } from '@/lib/executions/tool-display';
+import { afterPlanPosition, resetsPlan } from '@/lib/executions/plan';
 import { isProgressNote, PROGRESS_NOTE_PHASE } from '@/lib/executions/progress-note';
 import { replyNamesTextFile } from '@/lib/sessions/reply-text';
 import { replyNamesFile } from '@/lib/sessions/reply-artifacts';
@@ -10362,6 +10363,13 @@ export function clearChatTurnStatus(id: string): void {
     .where(and(eq(chatSessions.id, id), isNotNull(chatSessions.turnStatus))).run();
 }
 
+/** Sample the answer with the running flag, so the end of a turn is one UI update. */
+export function chatTurnState(id: string, running: boolean) {
+  const needsYou = !running && getDb().select({ status: chatSessions.turnStatus })
+    .from(chatSessions).where(eq(chatSessions.id, id)).get()?.status?.needsYou === true;
+  return { running, needsYou };
+}
+
 /** Turning status lines off clears them all, so nothing stale waits on anyone. */
 export function clearAllChatTurnStatuses(): void {
   getDb().update(chatSessions).set({ turnStatus: null }).where(isNotNull(chatSessions.turnStatus)).run();
@@ -11072,10 +11080,12 @@ export function insertChatEvent(input: CreateChatEventInput, afterTransaction?: 
   // Record both ends together at the shared message boundary. MCP, CLI,
   // delegation and automatic returns all get the same retry-safe receipt.
   const senderSessionId = input.source === 'user' ? input.senderSessionId : null;
-  if (senderSessionId && senderSessionId !== input.sessionId) {
+  // Commit a request and its checklist boundary together, including local sends.
+  if (input.source === 'user' || input.source === 'cron') {
     const broadcasts: ChatEventRecord[] = afterTransaction ?? [];
     const row = getDb().transaction(() => {
       const received = insertChatEventRow(input, broadcasts);
+      if (!senderSessionId || senderSessionId === input.sessionId) return received;
       const senderExists = received && getDb().select({ id: chatSessions.id }).from(chatSessions).where(eq(chatSessions.id, senderSessionId)).get();
       if (received && senderExists) {
         insertChatEventRow({
@@ -11129,7 +11139,18 @@ function insertChatEventRow(input: CreateChatEventInput, broadcasts?: ChatEventR
   }
   // A message reaching the chat (the person's, another chat's, a schedule's)
   // starts a new turn, so the last turn's status line no longer holds.
-  if (input.source === 'user' || input.source === 'cron') clearChatTurnStatus(input.sessionId);
+  if (resetsPlan(row)) {
+    // Keep the newest request through out-of-order imports. The cursor is
+    // independent of the sender and survives paging and reconnects.
+    db.update(chatSessions).set({
+      turnStatus: null,
+      planReset: sql`CASE WHEN plan_reset IS NULL OR
+        (json_extract(plan_reset, '$.createdAt'), json_extract(plan_reset, '$.id')) < (${at}, ${id})
+        THEN ${JSON.stringify({ createdAt: at, id })} ELSE plan_reset END`,
+    }).where(eq(chatSessions.id, input.sessionId)).run();
+  } else if (input.source === 'user') {
+    clearChatTurnStatus(input.sessionId);
+  }
   // Separate from the outcome bump on purpose: outcome drives "unread" and
   // must stay agent-only, activity drives sort order and takes everything
   // policy allows. See src/lib/sessions/activity.ts.
@@ -11647,9 +11668,11 @@ export function getLatestPlanEvent(sessionId: string): ChatEventRecord | null {
     .limit(1);
   const row = db.select().from(chatEvents).where(inArray(sql`${chatEvents}.rowid`, newest)).get();
   if (!row) return null;
-  // A new request can itself be off the loaded page. Check only the small
-  // human-send index, never the intervening agent output. Replies to a
-  // clarification and mid-turn steering keep the existing checklist.
+  const reset = db.select({ position: chatSessions.planReset }).from(chatSessions)
+    .where(eq(chatSessions.id, sessionId)).get()?.position;
+  if (reset) return afterPlanPosition(row, reset) ? hydrateRow(row) : null;
+  // Pre-upgrade chats have no cursor until their next request. The existing
+  // recall index covers their human messages without walking the transcript.
   const replaced = db.select({ found: sql<number>`1` })
     .from(sql`${chatEvents} INDEXED BY idx_chat_events_recall`)
     .where(and(
@@ -11675,15 +11698,6 @@ function backgroundTaskRows(sessionId: string, taskIds: readonly string[]) {
         inArray(sql<string>`json_extract(${chatEvents.raw}, '$.raw.task_id')`, idList),
       ),
     ));
-}
-
-/** Counts for a connected device need only lifecycle data, never tool inputs or outputs. */
-export function listBackgroundTaskLifecycle(sessionId: string, taskIds: readonly string[]) {
-  if (!taskIds.length) return [];
-  return getDb().select({ id: chatEvents.id, createdAt: chatEvents.createdAt, raw: chatEvents.raw })
-    .from(chatEvents)
-    .where(inArray(sql`${chatEvents}.rowid`, backgroundTaskRows(sessionId, taskIds)))
-    .all().sort(byTranscriptOrder);
 }
 
 /** A live task can start before the loaded page. Details need its whole

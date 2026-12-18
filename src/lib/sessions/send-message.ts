@@ -103,7 +103,7 @@ export interface HumanMessageInput {
    * was kept when it was queued, so none is made now: one queued before
    * copies were kept shares nothing.
    */
-  fromQueue?: boolean;
+  fromQueue?: 'mid-turn' | 'next-turn';
   /** A scheduled message whose time came (docs/send-later.md), saved in its `raw` for the transcript. */
   sentLater?: { sendAt: string; afterLimit?: true } | null;
   /** Ri's own Continue after a usage limit, so a limit that stops it again counts toward the stops in a row. */
@@ -167,8 +167,11 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
     // check's orphan logic instead of unconditionally firing.
     // The insert clears the status. Remember that this was an answer or
     // mid-turn direction so a reloaded chat keeps the same checklist.
-    const continuesPlan = limitContinue || sentLater?.afterLimit ||
-      (!senderSessionId && !sentLater && (session.turnStatus?.needsYou || (!input.fromQueue && isRunning(id))));
+    // A queued next turn was written before the question it would otherwise
+    // appear to answer. Only Send now into an active turn is steering.
+    const continuesPlan = limitContinue || sentLater?.afterLimit || (input.fromQueue
+      ? input.fromQueue === 'mid-turn'
+      : !senderSessionId && !sentLater && (session.turnStatus?.needsYou || isRunning(id)));
     const inserted = insertChatEvent({
       ...(connectedContext || sentLater || limitContinue || continuesPlan ? {
         raw: {

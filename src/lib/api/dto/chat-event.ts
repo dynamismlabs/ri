@@ -33,7 +33,7 @@ import type { Serialize } from '@trpc/server/unstable-core-do-not-import';
 
 import type { ChatEventRecord } from '@/db/types';
 import { decodeBackgroundTaskEvent } from '@/lib/executor/background-task-event';
-import { decodePlan, isPlanRow } from '@/lib/executions/plan';
+import { continuesPlan, decodePlan, isPlanRow } from '@/lib/executions/plan';
 import { MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
 import { isChatRateLimitFailure } from '@/lib/harness/rate-limit-failure';
 import { scheduleOrigin } from '@/lib/sessions/schedule-message';
@@ -77,15 +77,12 @@ export function toChatEventDTO(row: ChatEventRecord): ChatEventDTO {
   const raw = asRecord(row.raw);
   const sentReceipt = decodeChatMessageReceipt(row);
   const sentLater = row.source === 'user' ? asRecord(raw?.sentLater) : null;
-  const delivery = row.source === 'user' ? asRecord(raw?.agentCoordination) : null;
-  const response = delivery?.kind === 'answer' || delivery?.kind === 'blocked' ||
-    delivery?.kind === 'failed' || delivery?.kind === 'cancelled';
   return {
     ...row,
     ...(isChatRateLimitFailure(row) ? { limitFailure: true as const } : {}),
     ...(str(sentLater?.sendAt) ? { sentLaterAt: str(sentLater!.sendAt)! } : {}),
     ...(str(sentLater?.sendAt) && sentLater?.afterLimit === true ? { sentAfterLimit: true as const } : {}),
-    ...(row.source === 'user' && (raw?.continuesPlan === true || response) ? { continuesPlan: true as const } : {}),
+    ...(continuesPlan(row) ? { continuesPlan: true as const } : {}),
     ...(row.source === 'user' && scheduleOrigin(row.content) ? { fromSchedule: scheduleOrigin(row.content)! } : {}),
     // Background tasks and device continuations retain their existing payloads.
     raw: decodeBackgroundTaskEvent(row.raw) || row.source === 'continuation' ? row.raw

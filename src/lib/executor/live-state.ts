@@ -48,9 +48,10 @@ export function listBackgroundTaskIds(chatSessionId: string): string[] {
   return here.length > 0 ? here : remoteChat(chatSessionId)?.backgroundTaskIds ?? [];
 }
 
-/** What each active task is, for chats that run here. A connected device reports only ids. */
-export function backgroundTaskFacts(chatSessionId: string) {
-  return local.backgroundTaskFacts(chatSessionId);
+/** Read the same runner as listBackgroundTaskIds, including during a transfer. */
+export function backgroundTaskFacts(chatSessionId: string): ReturnType<typeof local.backgroundTaskFacts> {
+  if (local.hasBackgroundTasks(chatSessionId)) return local.backgroundTaskFacts(chatSessionId);
+  return remoteChat(chatSessionId)?.backgroundTaskFacts ?? new Map();
 }
 
 export function getSessionInventory(chatSessionId: string): RuntimeCommandInventory | null {
