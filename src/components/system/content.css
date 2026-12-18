@@ -99,6 +99,7 @@
 .ri-choice-row--compact, .ri-menu-action--compact { padding: 6px 10px; font-size: 12px; }
 .ri-menu-action--compact { min-height: 24px; padding-block: 4px; line-height: 16px; }
 .ri-choice-row--comfortable, .ri-menu-action--comfortable { padding: 10px 12px; }
+.ri-choice-row--subtle { background-color: var(--track-subtle); }
 .ri-choice-row--plain, .ri-menu-action { background-color: transparent; }
 .ri-menu-action--flush { padding: 0; min-height: 0; }
 .ri-menu-action--touch { min-height: 40px; font-size: 15px; }

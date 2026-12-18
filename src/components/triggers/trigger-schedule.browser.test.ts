@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { testTimeouts } from '@/test/fixtures/browser-timeouts';
+import { BROWSER_SETUP_MS, testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 interface FixtureWindow extends Window {
   changes: Record<string, unknown>[];
@@ -120,7 +120,7 @@ beforeAll(async () => {
     executablePath: process.env.RI_REVIEW_CHROMIUM,
     headless: true,
   });
-}, 30_000);
+}, BROWSER_SETUP_MS);
 
 afterAll(async () => {
   await browser?.close();

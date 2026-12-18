@@ -39,7 +39,7 @@ beforeAll(async () => {
       '2026-12-13':[],
     };
     const days=dates.map(date=>({date,allDay:date==='2026-12-12'?[{...ev(date,'00:00','00:00','Lowe\\'s workshop','family'),allDay:true,start:date,end:'2026-12-13'}]:[],
-      events:events[date],gaps:[],freeMinutes:date==='2026-12-08'?150:540,largestGapMinutes:0,busyMinutes:0,complete:true}));
+      events:events[date],gaps:[],freeMinutes:date==='2026-12-08'?150:540,largestGapMinutes:0,busyMinutes:0,eventsComplete:true,complete:true}));
     const deadlines=new Map([['2026-12-08',[{taskId:'t1',title:'Ri Push Day'},{taskId:'t2',title:'Post 6 (Dec 8): A shot at the moon'}]]]);
     createRoot(document.getElementById('root')).render(<TipProvider>
       <div className="bg-background text-foreground px-4 pt-3" style={{width:1440,height:860}}>

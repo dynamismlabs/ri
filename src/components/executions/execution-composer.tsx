@@ -33,6 +33,7 @@ import { MobileStatusShelf } from '@/components/chat-ui/mobile-status-shelf';
 import { useUserState, useUpdateUserState } from '@/hooks/use-user-state';
 import {
   useUpdateSession,
+  useSession,
   useSessionMeta,
   useSessionTree,
   usePicker,
@@ -116,6 +117,7 @@ import {
   type QueuedMessage,
 } from '@/hooks/use-message-queue';
 import { Button } from '@/components/ui/button';
+import { useScratchpadCopy, useWorkstreamScratchpadText } from '@/hooks/use-scratchpad';
 
 /**
  * What the box is for, and a pointer to the two menus. Each menu explains
@@ -291,6 +293,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const queueSnapshot = queueAvailable ? queuedData : undefined;
     const queued = queueSnapshot?.messages ?? [];
     const queueMessage = useQueueMessage(sessionId);
+    const copyPad = useScratchpadCopy(sessionId);
     const removeQueued = useRemoveQueuedMessage(sessionId);
     const sendQueuedNow = useSendQueuedNow(sessionId);
     const rescheduleQueued = useRescheduleQueued(sessionId);
@@ -463,6 +466,13 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // Agents → `@`-picker items, from the rail's own list. Offered only where
     // chats can reach each other: a team chat has no coordination.
     const mentionAgents = useMentionAgents(chatCapabilities.coordination !== false);
+    // `@scratchpad` names the workstream's pad, so only a chat in one offers it.
+    const executionId = useSession(sessionId || null).data?.executionId ?? null;
+    const inWorkstream = !!executionId;
+    // The pad `@scratchpad` shares is taken from what this window has loaded,
+    // so the message box loads it wherever it is (a chat beside its agent shows
+    // no pad, so nothing else would).
+    useWorkstreamScratchpadText(executionId);
 
     // GitHub PRs and issues → items in the `@`-picker's `#` filter (`@#193`).
     // Empty when gh is missing / unauthenticated or the workspace is non-git;
@@ -692,6 +702,13 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         // catch it even before the disabled re-render lands. The voice
         // override path carries no editor chips, so let it through.
         if (!override && editor?.hasPendingUploads()) return;
+        // `@scratchpad` shares the pad as this window has it at the press.
+        // Until the pad has loaded there is nothing to take, so the message
+        // stays in the box (docs/scratchpad.md).
+        if (copyPad(text) === 'loading') {
+          toast('The scratchpad is still loading', { description: 'Send again in a moment.' });
+          return;
+        }
         // Send is an interaction — mark read even if the user pasted and
         // sent without ever focusing the editor (the focus handler would
         // have missed that path).
@@ -724,6 +741,13 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           if (out.attachments.length > 0) {
             restore();
             toast.error("A repeating message can't carry files yet", { description: 'Send the files once, then repeat the words.' });
+            return;
+          }
+          // Each repeat goes out with nobody pressing Send, so none of them
+          // could share the scratchpad as the person saw it (docs/scratchpad.md).
+          if (text.includes('[[scratchpad]]')) {
+            restore();
+            toast.error("A repeating message can't share the scratchpad", { description: 'Send it once, or take out @scratchpad to repeat it.' });
             return;
           }
           const wasArmedRepeat = !opts?.repeat;
@@ -832,7 +856,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           setSending(false);
         }
       },
-      [sending, disabled, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
+      [sending, disabled, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**
@@ -1159,6 +1183,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   loadReferenceTree={loadReferenceTree}
                   searchMentionEntities={searchMentionEntities}
                   mentionAgents={mentionAgents}
+                  mentionScratchpad={inWorkstream}
                   prs={prMentions}
                   issues={issueMentions}
                   draftKey={draftKey ?? (sessionId ? `exec:${sessionId}` : undefined)}

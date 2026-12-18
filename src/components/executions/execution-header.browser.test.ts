@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
 import { testTimeouts } from '@/test/fixtures/browser-timeouts';
+import { agentInitials } from '@/lib/client/agent-initials';
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 
@@ -23,6 +24,8 @@ interface Case {
   started?: boolean;
   prs?: boolean;
   git?: 'behind' | 'dirty' | 'pr' | 'clean';
+  /** What the agent's icon is made of (an emoji by default). */
+  picture?: 'image' | 'emoji' | 'none';
 }
 
 beforeAll(async () => {
@@ -46,7 +49,9 @@ beforeAll(async () => {
       execution: { label: ${JSON.stringify(TITLE)}, pinnedAt: null },
       startedBy: C.started ? { requestId: 'r', sessionId: 'parent', address: 'session:parent', kind: 'chat', label: 'Release checks', workspaceId: 'ws-2', workspaceName: 'App', requestStatus: 'completed' } : null,
     };
-    const workspace = { id: 'ws-1', name: 'insiderfinance-tradedata', cwd: '/repo', isGit: true, baseBranch: 'main', emoji: '🏦', status: 'active' };
+    const image = { fileName: 'agent-icon.png', originalName: 'icon.png', mimeType: 'image/png', size: 68, uploadedAt: at(-600) };
+    const workspace = { id: 'ws-1', name: 'insiderfinance-tradedata', cwd: '/repo', isGit: true, baseBranch: 'main', status: 'active', areaId: null,
+      emoji: (C.picture ?? 'emoji') === 'emoji' ? '🏦' : null, attachments: C.picture === 'image' ? [image] : [] };
     const navigation = { openAgent() {}, openExecution(id) { window.__events.push(['openExecution', id]); }, openTask() {}, openNote() {}, goHome() {} };
     const activity = { activeSessionId: 'chat-1', streamingSessionIds: new Set(), backgroundSessionIds: new Set(), pendingInputSessionIds: new Set(C.needsInput ? ['chat-1'] : []), setActiveExecutionId() {}, setSessionStreaming() {} };
     createRoot(document.getElementById('root')).render(
@@ -63,6 +68,7 @@ beforeAll(async () => {
       const read = `const C = JSON.parse(new URLSearchParams(location.search).get('case') ?? '{}');`;
       const stubs: Record<string, string> = {
         '@/hooks/use-viewport-tier': `${read} export const useViewportTier = () => C.tier ?? 'desktop';`,
+        '@/hooks/use-areas': `export const useAreas = () => ({ data: [] });`,
         '@/hooks/use-live-background-tasks': `export const useLiveBackgroundTasks = () => ({ tasks: [], subagents: [], commands: [] });`,
         '@/hooks/use-pr-suggestions': `${read} export const usePrSuggestions = () => ({ prs: C.prs ? [{ number: 214, title: 'Retry archive reads', url: 'https://github.com/o/r/pull/214' }] : [], link(pr) { window.__events.push(['link', pr.number]); }, dismiss() {}, pending: false, error: null });`,
         '@/hooks/use-devices': `export const useRunsOnSeveralDevices = () => false; export const useDevice = () => null; export const useDevices = () => ({ data: [] }); export const useThisDevice = () => null;`,
@@ -189,6 +195,30 @@ describe('the chat bar on a desktop', () => {
     } finally { await page.close(); }
   });
 
+  it("leads with the agent's own icon, the one the rail shows, even when its name folds away", async () => {
+    const icon = async (c: Case) => {
+      const page = await open(c);
+      try {
+        const agent = page.locator('[data-slot="chat-bar"]').getByRole('button', { name: 'insiderfinance-tradedata', exact: true });
+        const box = (await agent.boundingBox())!;
+        return {
+          image: await agent.evaluate((el) => { const img = el.querySelector('img'); return img ? new URL(img.src).pathname : null; }),
+          text: (await agent.innerText()).trim(),
+          width: box.width,
+        };
+      } finally { await page.close(); }
+    };
+    expect(await icon({ width: 1256, picture: 'image' })).toMatchObject({ image: '/api/attachments/agent-icon.png', text: 'insiderfinance-tradedata' });
+    expect(await icon({ width: 1256 })).toMatchObject({ image: null, text: '🏦\ninsiderfinance-tradedata' });
+    expect(await icon({ width: 1256, picture: 'none' })).toMatchObject({ image: null, text: `${agentInitials('insiderfinance-tradedata')}\ninsiderfinance-tradedata` });
+    // Narrower, the name gives way and the icon alone stays, never an empty pill.
+    for (const picture of ['image', 'emoji', 'none'] as const) {
+      const narrow = await icon({ width: 900, picture });
+      expect(narrow.text).not.toContain('insiderfinance-tradedata');
+      expect(narrow.width).toBeGreaterThan(16);
+    }
+  });
+
   it('keeps what left the bar in the menu: the chat that started it, and PRs it mentions', async () => {
     const page = await open({ width: 1256, started: true, prs: true });
     try {
@@ -204,6 +234,19 @@ describe('the chat bar on a desktop', () => {
 });
 
 describe('the chat bar on a phone or tablet', () => {
+  it.each([['phone', 393], ['tablet', 768]] as const)("shows the agent's image before the title (%s)", async (tier, width) => {
+    const page = await open({ tier, width, picture: 'image' });
+    try {
+      const img = page.locator('img').filter({ visible: true });
+      expect(await img.count()).toBe(1);
+      expect(await img.evaluate((el) => new URL((el as HTMLImageElement).src).pathname)).toBe('/api/attachments/agent-icon.png');
+      const title = (await page.getByText(TITLE, { exact: true }).filter({ visible: true }).boundingBox())!;
+      const pic = (await img.boundingBox())!;
+      expect(pic.x + pic.width).toBeLessThanOrEqual(title.x);
+    } finally { await page.close(); }
+  });
+
+
   it.each([['phone', 360], ['phone', 393], ['phone', 430], ['tablet', 768], ['tablet', 1000]] as const)('keeps Live off Tools and the menu (%s, %i px)', async (tier, width) => {
     for (const c of [{ background: true }, { running: true }, {}]) {
       const page = await open({ tier, width, live: true, started: true, ...c });

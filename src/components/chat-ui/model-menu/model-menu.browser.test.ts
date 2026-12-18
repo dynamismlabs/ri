@@ -208,7 +208,7 @@ async function openMenu(page: Page) {
     .getByRole('button', { name: 'Model and settings: 6.1 Sol, High effort' })
     .click();
   await page.getByRole('combobox', { name: 'Search models' }).waitFor();
-  await page.locator('[data-slot="popover-content"]').evaluate(element =>
+  await page.locator('[data-slot="popover-content"], .ri-launch-picker').evaluate(element =>
     Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => {}))));
 }
 
@@ -893,6 +893,53 @@ it.skipIf(!enabled)('shows the providers below Claude without scrolling when des
       await page.evaluate(() => document.documentElement.classList.add('dark'));
       await fs.mkdir(process.env.RI_MODEL_MENU_SCREENSHOTS, { recursive: true });
       await page.screenshot({ path: path.join(process.env.RI_MODEL_MENU_SCREENSHOTS, 'model-menu-all-providers.png'), animations: 'disabled' });
+    }
+  } finally { await page.close(); }
+});
+
+it.skipIf(!enabled).each([
+  { width: 1000, height: 800, touch: false },
+  { width: 1000, height: 440, touch: false },
+  { width: 390, height: 844, touch: true },
+  { width: 390, height: 500, touch: true },
+])('scrolls only the models in New chat at $width by $height', async ({ width, height, touch }) => {
+  const page = await openPage('?launcher&all-providers&speed', width, height, touch);
+  try {
+    await openMenu(page);
+    const panel = page.locator('[data-slot="popover-content"], .ri-launch-picker');
+    const list = page.getByRole('listbox');
+    const search = page.getByRole('combobox', { name: 'Search models' });
+    const effort = page.getByRole('button', { name: 'Effort: High' });
+    const manage = page.getByRole('button', { name: /Manage models/ });
+    const bounds = await panel.boundingBox();
+    const settings = await manage.boundingBox();
+    expect(bounds!.y).toBeGreaterThanOrEqual(0);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(height);
+    expect(settings!.y + settings!.height).toBeLessThanOrEqual(bounds!.y + bounds!.height);
+    expect(await panel.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
+
+    await page.getByRole('button', { name: /More Cursor models/ }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'More models below', exact: true }).waitFor();
+    await list.evaluate(element => { element.scrollTop = 0; });
+    const fixedBefore = await Promise.all([search.boundingBox(), effort.boundingBox()]);
+    // Wheel events must reach the list even inside the New chat dialog's scroll lock.
+    const listBounds = await list.boundingBox();
+    await list.hover({ position: { x: 12, y: listBounds!.height / 2 } });
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => list.evaluate(element => element.scrollTop)).toBeGreaterThan(10);
+    expect(await Promise.all([search.boundingBox(), effort.boundingBox()])).toEqual(fixedBefore);
+    expect(await panel.evaluate(element => element.scrollTop)).toBe(0);
+    expect(await panel.evaluate(element => {
+      return [element, ...element.querySelectorAll('*')]
+        .filter(node => /^(auto|scroll)$/.test(getComputedStyle(node).overflowY)
+          && node.scrollHeight > node.clientHeight + 1)
+        .map(node => node.getAttribute('role'));
+    })).toEqual(['listbox']);
+    if (process.env.RI_MODEL_MENU_SCREENSHOTS) {
+      await page.evaluate(() => document.documentElement.classList.add('dark'));
+      await fs.mkdir(process.env.RI_MODEL_MENU_SCREENSHOTS, { recursive: true });
+      await panel.screenshot({ path: path.join(process.env.RI_MODEL_MENU_SCREENSHOTS, `new-chat-model-menu-${width}x${height}.png`), animations: 'disabled' });
     }
   } finally { await page.close(); }
 });

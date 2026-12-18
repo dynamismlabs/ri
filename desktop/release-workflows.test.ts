@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { REPOSITORIES } from './aur-package.mjs';
 
 // The two workflows that publish (docs/publishing.md, docs/alpha-builds.md). They hold the
 // signing keys, so what they may run and write is pinned here.
 type Step = { name?: string, uses?: string, run?: string, if?: string, with?: Record<string, string>, env?: Record<string, string> };
-type Job = { permissions?: Record<string, string>, environment?: string, needs?: string | string[], if?: string, 'runs-on'?: string, steps: Step[], strategy?: { 'fail-fast'?: boolean, matrix: { include?: Record<string, string>[] } } };
+type Job = { uses?: string, permissions?: Record<string, string>, environment?: string, needs?: string | string[], if?: string, 'runs-on'?: string, steps: Step[], strategy?: { 'fail-fast'?: boolean, matrix: { include?: Record<string, string>[] } } };
 type Workflow = { on: { workflow_dispatch?: { inputs: Record<string, { type: string, default: unknown }> } }, permissions: Record<string, string>, env?: Record<string, string>, jobs: Record<string, Job> };
 
 const read = (name: string) => fs.readFileSync(path.resolve(__dirname, '../.github/workflows', name), 'utf8');
@@ -18,11 +19,17 @@ const steps = (workflow: Workflow, job: string) => workflow.jobs[job].steps;
 const runs = (workflow: Workflow, job: string) => steps(workflow, job).map(step => step.run ?? '').join('\n');
 const APPLE_SECRETS = ['APPLE_CERTIFICATE', 'APPLE_CERTIFICATE_PASSWORD', 'APPLE_TEAM_ID', 'KEYCHAIN_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER'];
 
-describe.each([['release.yml', RELEASE], ['alpha.yml', ALPHA]])('%s', (_name, text) => {
-  it('pins every action to a full commit, with its version beside it', () => {
+describe.each([['release.yml', RELEASE], ['alpha.yml', ALPHA]])('%s', (name, text) => {
+  it('pins external actions and uses the native qualifier from the same commit', () => {
     const uses = [...text.matchAll(/^\s*-?\s*uses:\s*(.+)$/gm)].map(match => match[1].trim());
     expect(uses.length).toBeGreaterThan(0);
-    for (const line of uses) expect(line).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
+    for (const line of uses) {
+      if (line === './.github/workflows/desktop.yml') {
+        expect(name).toBe('release.yml');
+        continue;
+      }
+      expect(line).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
+    }
   });
 
   it('signs with the Apple secrets, and hands the build only the notarization setup checked', () => {
@@ -64,9 +71,27 @@ describe('release.yml', () => {
   it('lets each platform finish, and publishes only when every one passed', () => {
     // A failed platform doesn't cancel the rest, so re-running the failed jobs rebuilds only it.
     expect(release.jobs.build.strategy!['fail-fast']).toBe(false);
-    // Publishing needs the whole build matrix, with no always() or failure() to go without it.
-    expect(release.jobs.publish.needs).toBe('build');
+    // Both matrices must succeed, with no always() or failure() bypass.
+    expect(release.jobs.publish.needs).toEqual(['build', 'qualify']);
+    expect(release.jobs.qualify).toMatchObject({
+      uses: './.github/workflows/desktop.yml', needs: 'keys',
+      if: "github.event_name == 'push'", permissions: { contents: 'read' },
+    });
+    expect(release.jobs.qualify.environment).toBeUndefined();
+    expect(release.jobs.qualify).not.toHaveProperty('secrets');
+    expect(parse(read('desktop.yml')).on).toHaveProperty('workflow_call');
     expect(release.jobs.publish.if).toBeUndefined();
+  });
+
+  it('publishes every release build and excludes qualification and source-evidence artifacts', () => {
+    const download = steps(release, 'publish').find(step => step.uses?.startsWith('actions/download-artifact@'))!;
+    const pattern = download.with!.pattern;
+    expect(pattern).toBeTruthy();
+    for (const target of release.jobs.build.strategy!.matrix.include!) {
+      expect(path.matchesGlob(`ri-${target.platform}-${target.arch}`, pattern)).toBe(true);
+      expect(path.matchesGlob(`ri-qualification-${target.platform}-${target.arch}`, pattern)).toBe(false);
+      expect(path.matchesGlob(`ri-speech-source-evidence-${target.platform}-${target.arch}`, pattern)).toBe(false);
+    }
   });
 
   it('writes to the repository only from the jobs that publish, and attests only there', () => {
@@ -242,7 +267,7 @@ describe('aur.yml', () => {
   it('publishes only from main, through the aur environment that holds the key', () => {
     const publish = aur.jobs.publish;
     expect(publish.environment).toBe('aur');
-    for (const guard of ["github.event_name != 'pull_request'", "github.repository == 'dynamismlabs/ri'", "github.ref == 'refs/heads/main'", "startsWith(needs.package.outputs.result, 'publish ')"]) expect(publish.if).toContain(guard);
+    for (const guard of ["github.event_name != 'pull_request'", "(github.repository == 'treyhuffine/ri' || github.repository == 'dynamismlabs/ri')", "github.ref == 'refs/heads/main'", "startsWith(needs.package.outputs.result, 'publish ')"]) expect(publish.if).toContain(guard);
     // The key reaches only the step that pushes, in the job that never builds or runs the package.
     expect(AUR.match(/secrets\.AUR_SSH_PRIVATE_KEY/g)).toHaveLength(1);
     expect(publish.steps.find(step => step.env?.AUR_SSH_PRIVATE_KEY)!.run).toContain('git push origin HEAD:master');
@@ -259,7 +284,10 @@ describe('aur.yml', () => {
 
   it("checks each deb against its signing certificate, not the attestation's own claims", () => {
     const download = runs(aur, 'package');
-    expect(download).toContain('--signer-workflow dynamismlabs/ri/.github/workflows/release.yml --source-ref "refs/tags/v$VERSION"');
+    expect(download).toContain('--repo "$2" --signer-workflow "$2/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION"');
+    // Only Ri's own repository, where it is now or was: if neither built the deb, the step fails.
+    expect([...download.matchAll(/built_by "\$deb" (\S+)/g)].map(match => match[1])).toEqual(REPOSITORIES);
+    expect(download).toContain(REPOSITORIES.map(repo => `built_by "$deb" ${repo}`).join(' || ') + '\n');
     expect(download).not.toContain('statement.predicate');
   });
 

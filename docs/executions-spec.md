@@ -149,7 +149,7 @@ Rules that keep the pin honest:
 **Kept on chat_sessions** (per-conversation state):
 - `external_session_id`, `external_transcript_path`, `external_sync_offset`, `external_sync_last_event_id`
 - `permission_mode`, `model`, `effort`, `pre_plan_mode`
-- `scratch_pad`
+- `scratch_pad` (retired 2026-12-14: the pad moved to `execution_scratchpads`, shared by every tab. docs/scratchpad.md, "A workstream's pad")
 - `last_outcome_event_at`, `last_viewed_at`, `unread_marker_at`, `last_activity_at`
 - `surface_kind`, `surface_ref` (for content chats)
 - `created_by_run_id` — **renamed** from the previously-proposed `triggered_by_run_id`. The column means "the run that created this chat," not "the run this chat is about." A chat can host multiple subsequent runs (initial → iterate → re-iterate); those are tracked via `runs.chat_session_id`, not by overloading this field.

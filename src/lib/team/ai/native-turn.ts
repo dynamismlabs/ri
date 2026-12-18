@@ -12,6 +12,7 @@ import { teamAiMessage, teamAiTurnPrompt, teamTaskScopeContext, type RunTeamTurn
 import { withSenderLabel } from '@/lib/sessions/sender';
 import { executionRecoveryProblem } from '@/lib/home/execution-startup';
 import { expandMarkers } from '@/lib/attachments/expand-markers';
+import { expandScratchpadMarkers } from '@/lib/entity-refs/expand-markers';
 
 export function isNativeTeamChat(chatId: string) {
   const chat = q.getTeamChat(chatId);
@@ -48,7 +49,7 @@ export async function runNativeTeamTurn(input: RunTeamTurnInput): Promise<TeamTu
     const message = q.getChatEventById(turn.messageEventId);
     const resultRun = q.workResultOperationForMessage(turn.messageEventId);
     const attachments = message?.attachments ?? [];
-    const expanded = await expandMarkers(withSenderLabel(input.text, message?.senderSessionId), attachments);
+    const expanded = await expandMarkers(expandScratchpadMarkers(withSenderLabel(input.text, message?.senderSessionId), q.sharedScratchpadFor(turn.messageEventId)), attachments);
     const resumed = Boolean(q.getChatSession(turn.chatSessionId)?.externalSessionId);
     const prompt = teamTaskScopeContext(turn.chatSessionId) + (resumed ? teamAiMessage(input.memberName, expanded) : teamAiTurnPrompt({ ...input, text: expanded }));
     await dispatch(turn.chatSessionId, resultRun ? input.text : prompt, {

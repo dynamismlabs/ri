@@ -8,7 +8,7 @@ On the phone the same control sits in the top bar beside Search at touch size (`
 
 The Codex mark uses the same blue-purple brand color as the model selector in both themes, resolved from the shared harness logo data. Near-black brand marks use the theme foreground. A provider blocking without a measured percentage shows an exclamation instead of an invented percentage. Optional extra usage and credit balances do not independently trigger warnings. A full allowance is distinct from confirmed blocking because credits may allow work to continue.
 
-Ri uses Agentex's `readRateLimits` for Claude Code, Codex and Antigravity. With Antigravity CLI 1.1.11 or later, Agentex reads each model group's five-hour and weekly allowances and reset times through the CLI's local `/usage` command. [Agentex telemetry guide](https://github.com/dynamismlabs/agentex/blob/main/packages/agent/docs/telemetry.md#read-account-capacity-without-a-session)
+Ri uses Agentex's `readRateLimits` for Claude Code, Codex and Antigravity. With Antigravity CLI 1.1.11 or later, Agentex reads each model group's five-hour and weekly allowances and reset times through the CLI's local `/usage` command. [Agentex telemetry guide](https://github.com/treyhuffine/agentex/blob/main/packages/agent/docs/telemetry.md#read-account-capacity-without-a-session)
 
 ## Refresh behavior
 

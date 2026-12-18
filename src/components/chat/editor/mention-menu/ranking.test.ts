@@ -282,6 +282,12 @@ describe('buildItems', () => {
     expect(kinds(items)).toEqual(['scratchpad', 'task', 'note', 'file']);
   });
 
+  it('leaves the scratchpad out of a chat with no workstream, since there is no pad to name', () => {
+    const items = buildItems({ ...EMPTY, files: [file('src/app.ts')], query: '', scratchpad: false });
+    expect(kinds(items)).toEqual(['file']);
+    expect(kinds(buildItems({ ...EMPTY, query: 'pad', scratchpad: false }))).not.toContain('scratchpad');
+  });
+
   it('switches to issues and PRs alone the moment the query opens with `#`', () => {
     // Files/tasks/notes are all present, but `@#` must return GitHub's alone.
     const items = buildItems({

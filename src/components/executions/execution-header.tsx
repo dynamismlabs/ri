@@ -52,6 +52,7 @@ import { LocationMenu, MoveActions } from './transfer/location-menu';
 import { Tip } from '@/components/ui/tip';
 import { CoordinationSettings } from '@/components/chat-ui/coordination/controls';
 import { MobileChatSwitcher } from './mobile-chat-switcher';
+import { AgentIcon } from '@/components/agents/agent-icon';
 import { WorkbenchToggles } from './workbench/workbench-toggles';
 
 interface ExecutionHeaderProps {
@@ -260,6 +261,8 @@ export function ExecutionHeader({
           className="z-50 max-h-[min(80vh,640px)] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto pointer-events-auto outline-none"
         >
           <div className="p-1">
+            {readStateMenuItem}
+            {pinMenuItem}
             <MenuAction density="compact"
               type="button"
               onClick={rename.begin}
@@ -268,8 +271,6 @@ export function ExecutionHeader({
               <Pencil12 />
               Rename
             </MenuAction>
-            {pinMenuItem}
-            {readStateMenuItem}
             <DensityMenuItem />
             {/* Up with the actions, not below the details block, where the
                 menu's height cap used to push it out of sight. */}
@@ -373,14 +374,14 @@ export function ExecutionHeader({
                 sessionId={session.id}
                 executionId={session.executionId}
                 title={displayLabel}
-                // Gives way to a status: the line has room for one, and the emoji says which agent.
+                // Gives way to a status: the line has room for one, and the icon says which agent.
                 agentName={statusEl ? null : workspace?.name}
                 meta={(statusEl || liveBadge || locationChip) && <>
                   {statusEl}
                   {liveBadge}
                   {locationChip}
                 </>}
-                emoji={workspace?.emoji}
+                agentIcon={workspace && <AgentIcon workspace={workspace} size="sm" />}
                 onNewChat={onNewChat}
                 newChatPending={newChatPending}
                 renameInput={labelElement}
@@ -389,7 +390,7 @@ export function ExecutionHeader({
           ) : (
             <>
               <div className="flex items-center gap-1.5 min-w-0">
-                {workspace?.emoji && <span className="text-base flex-shrink-0">{workspace.emoji}</span>}
+                {workspace && <AgentIcon workspace={workspace} size="sm" />}
                 {session.startedBy && <StartedFromLink startedBy={session.startedBy} className="-mx-1" />}
                 {labelElement ?? (
                   <Tip label="Rename">
@@ -438,11 +439,13 @@ export function ExecutionHeader({
               <Button
                 type="button"
                 onClick={() => openAgent(workspace.id)}
+                // The name folds away in a narrow pane, leaving the icon.
+                aria-label={workspace.name}
                 variant="secondary"
                 size="sm"
                 className="flex items-center gap-1.5 min-w-0 flex-shrink-0 -mx-0.5"
               >
-                {workspace.emoji && <span className="flex-shrink-0">{workspace.emoji}</span>}
+                <AgentIcon workspace={workspace} size="xs" />
                 <span className="font-medium truncate max-w-[14rem] @max-[1000px]/exec:hidden">{workspace.name}</span>
               </Button>
             </Tip>

@@ -68,7 +68,9 @@ and no access to the parent document, real storage or account credentials. It
 has a restrictive CSP with `connect-src 'none'` and `form-action 'none'`.
 
 The preview bundle replaces the production tRPC client with an in-memory link
-at build time. Production components and their hooks otherwise use their normal
+at build time, and the page's live stream with a stand-in that subscribes to
+nothing (`gallery/page-stream.ts`), so a handoff on its own page never opens
+`/api/live`. Production components and their hooks otherwise use their normal
 behavior. A separate query cache, disposable browser-storage maps and
 `GalleryRuntime` belong to that preview. There is no fallthrough to a live
 client. Unknown operations fail explicitly. The one text attachment, and the

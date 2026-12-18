@@ -9,7 +9,6 @@ import { useVisibleModelProviders, VisibleModelOptions } from '@/components/sett
 import { focusModelMenuOnOpen, ModelMenuContent, ModelMenuLabel, type ModelMenuPick } from '@/components/chat-ui/model-menu/model-menu';
 import { useSettingsLink } from '@/components/settings/settings-destination';
 import { useHomeStorageScope } from '@/components/home/home-context';
-import { Popover, PopoverTrigger } from '@/components/system/popover';
 import { Tip } from '@/components/ui/tip';
 import type { EffortLevel } from '@/db/types';
 import { useDefaultSelection } from '@/hooks/use-default-selection';
@@ -17,7 +16,7 @@ import { useHarnessModels } from '@/hooks/use-harness-models';
 import { effortForModel, effortOptionsForModel, explicitVariantForModel, type ModelOption, type ProviderId } from '@/lib/harness/options';
 import { serviceTierForModel, serviceTierOptions, serviceTierLabel } from '@/lib/harness/service-tiers';
 import { readProviderSpeed } from '@/lib/executions/provider-speed';
-import { LauncherPopoverContent } from './launcher-popover';
+import { LauncherPicker } from './launcher-picker';
 
 
 
@@ -38,6 +37,7 @@ export interface LaunchHarnessSelection {
  */
 export function ModelControl({
   size = "compact",
+  className,
   selection,
   label,
   rememberedEfforts,
@@ -49,6 +49,7 @@ export function ModelControl({
   onEffortChange,
 }: {
   size?: "compact" | "touch";
+  className?: string;
   selection: ModelSelection;
   label: string;
   /** The launch's variant and effort, carried along if it's made the default. */
@@ -142,9 +143,18 @@ export function ModelControl({
     onBack: () => setPending(null),
   } : null;
 
+  // The model list owns scrolling. Its desktop popover must not add another
+  // scroll container or cap the whole menu, leaving settings out of reach.
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger asChild>
+    <LauncherPicker
+      open={open}
+      onOpenChange={handleOpenChange}
+      title="Models"
+      align="end"
+      className="w-80 max-w-[calc(100vw-1rem)] overflow-hidden p-0"
+      style={{ maxHeight: 'none' }}
+      onOpenAutoFocus={focusModelMenuOnOpen}
+      trigger={
         <Tip label="Choose a model and adjust its settings">
           <ChipButton
             type="button"
@@ -152,19 +162,14 @@ export function ModelControl({
             disabled={disabled}
             variant="secondary"
             size={size}
+            className={className}
           >
             <HarnessMark id={selection.harness} />
             <ModelMenuLabel model={label} effort={size === 'touch' ? currentEffort?.shortLabel : currentEffort?.label} variant={size === 'touch' ? undefined : variantLabel} speed={size === 'touch' ? undefined : speed ?? undefined} />
           </ChipButton>
         </Tip>
-      </PopoverTrigger>
-      {/* Scrolling + height capping live in LauncherPopoverContent, which also
-          renders in-tree so the dialog's scroll lock doesn't eat wheel events. */}
-      <LauncherPopoverContent
-        align="end"
-        className="w-80 max-w-[calc(100vw-1rem)] p-0"
-        onOpenAutoFocus={focusModelMenuOnOpen}
-      >
+      }
+    >
         <ModelMenuContent
           key={open ? 'open' : 'closed'}
           current={{ harness: selection.harness, label }}
@@ -211,7 +216,6 @@ export function ModelControl({
             disabled={disabled}
           />
         </ModelMenuContent>
-      </LauncherPopoverContent>
-    </Popover>
+    </LauncherPicker>
   );
 }

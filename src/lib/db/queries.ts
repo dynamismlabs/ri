@@ -25,7 +25,7 @@ export { listPersonalAreaDefaults, setPersonalAreaDefault } from './private-area
 import { emailDraftFieldsSchema, emailDraftPatchSchema, parseEmailDraft, EmailDraftError, type EmailDraftFields } from '@/lib/email/validation';
 import type { EmailDraft } from '@/db/types';
 import { teamContentChanged } from '@/lib/spaces/generation';
-import { tasks, notes, areas, stream, taskCompletions, taskStatusChanges, executionReviews, executionTasks, decks, userState, scratchpad, harnessSettings, harnessModelUsage, harnessOperations, apiKeys, home, devices, deviceGrants, members, teamActivity, teamGrants, teamConnections, sharedOperationReceipts, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks, workspaces, referenceFolders, executions, chatSessions, externalSessionImports, chatEvents, chatRefs, mcpToolResults, triggers, runs, previewTargets, entityVersions, entityLinks, entityProjectionState, notificationChannels, webPushSubscriptions, notificationDeliveries, triagePasses, triageDecisions, streamLinks, skillUsage, hubApps, hubTokens, hubCalls, hubApprovals, appSources, isBackgroundTaskEvent, isPlanEvent, isAuthRequiredEvent, isConnectionCardEvent, NOTE_KINDS } from '@/lib/db/schema';
+import { tasks, notes, areas, stream, taskCompletions, taskStatusChanges, executionReviews, executionTasks, decks, userState, scratchpad, executionScratchpads, messageScratchpads, harnessSettings, harnessModelUsage, harnessOperations, apiKeys, home, devices, deviceGrants, members, teamActivity, teamGrants, teamConnections, sharedOperationReceipts, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks, workspaces, referenceFolders, executions, chatSessions, externalSessionImports, chatEvents, chatRefs, mcpToolResults, triggers, runs, previewTargets, entityVersions, entityLinks, entityProjectionState, notificationChannels, webPushSubscriptions, notificationDeliveries, triagePasses, triageDecisions, streamLinks, skillUsage, hubApps, hubTokens, hubCalls, hubApprovals, appSources, isBackgroundTaskEvent, isPlanEvent, isAuthRequiredEvent, isConnectionCardEvent, NOTE_KINDS } from '@/lib/db/schema';
 import { decodeBackgroundTaskEvent, isSubagentTaskType, SUBAGENT_TASK_TYPES } from '@/lib/executor/background-task-event';
 import { normalizeNoteRow } from '@/lib/notes/kind';
 import { eq, ne, and, or, desc, asc, sql, gt, lt, inArray, notInArray, isNull, isNotNull, notExists, gte, lte, getTableColumns, type SQL } from 'drizzle-orm';
@@ -38,14 +38,14 @@ import { calendarDaysUntil, toDateOnly } from '@/lib/dates';
 import { todayLocalDate } from '@/lib/deck/date';
 import { syncEntity, syncDeletion, MutationContext, syncBatch } from '@/lib/export/mirror';
 import { placeAtRank } from '@/lib/tasks/priority-rank';
-import type { AgentMainChatState, TaskRecord, TaskListRecord, CreateTaskInput, UpdateTaskInput, TaskFilter, TaskAttentionSignals, DeadlineTask, NoteRecord, CreateNoteInput, UpdateNoteInput, NoteFilter, NoteKind, AreaRecord, CreateAreaInput, UpdateAreaInput, AreaFilter, StreamRecord, CreateStreamInput, UpdateStreamInput, DeckRecord, CreateDeckInput, UpdateDeckInput, UpdateUserStateInput, UserStateRecord, ScratchpadRecord, ApiKeyRecord, CreateApiKeyInput, UpdateApiKeyInput, TeamAiSettingsRecord, TeamChatTurnRecord, HomeRecord, HomeKind, DeviceRecord, CreateDeviceInput, UpdateDeviceInput, DeviceGrantRecord, DeviceGrantKind, DeviceKind, WorkerReportedState, WorkerHarnessReport, MemberRecord, MemberRole, TeamGrantRecord, TeamGrantKind, TeamConnectionRecord, TeamConnectionStatus, SharedTaskSource, SharedNoteSource, SharedSourceState, WorkerCommandRecord, WorkerCommandKind, WorkerCommandState, WorkerCommandActor, ExecutionPlacementRecord, ExecutionTransferRecord, NativeSessionRecord, ReviewCheckoutRecord, WorkspaceSetupRecord, SetupReferenceReport, FolderLinkRecord, Attachment, WorkspaceRecord, CreateWorkspaceInput, UpdateWorkspaceInput, WorkspaceWithCounts, WorkspaceStatus, WorkspaceIntegrationScope, ReferenceFolderRecord, CreateReferenceFolderInput, UpdateReferenceFolderInput, ExecutionRecord, ExecutionReviewRecord, ExecutionReviewContext, ExecutionTaskRecord, CreateExecutionInput, UpdateExecutionInput, ChatSessionWithExecution, ExecutionLocation, PreviewTargetRecord, CreatePreviewTargetInput, UpdatePreviewTargetInput, PreviewUrl, ChatSessionRecord, CreateChatSessionInput, UpdateChatSessionInput, ExternalSessionImportRecord, CreateExternalSessionImportInput, UpdateExternalSessionImportInput, ChatEventRecord, CreateChatEventInput, ChatEventSource, ChatRefRecord, CreateChatRefInput, ChatRefEntityType, TriggerRecord, CreateTriggerInput, UpdateTriggerInput, RunRecord, CreateRunInput, UpdateRunInput, RunStatus, RunTrigger, TriggerWithLastRun, RunArtifactRef, EntityVersionRecord, EntityVersionSnapshot, EntityVersionSource, EntityVersionEntityType, TaskStatus, Energy, Effort, NotificationChannelRecord, CreateNotificationChannelInput, UpdateNotificationChannelInput, WebPushSubscriptionRecord, CreateWebPushSubscriptionInput, NotificationDeliveryRecord, CreateNotificationDeliveryInput, StoredRenderedNotification, SkillUsageRecord, HarnessSettingsRecord, UpsertHarnessSettingsInput, HarnessOperationRecord, StreamStatus, TriagePassRecord, TriagePassTrigger, TriageDecisionRecord, TriageDecisionState, TriageActor, StreamLinkRecord, CreateStreamLinkInput, StreamOutcome, StreamRecordWithOutcomes, TriageDisposition, TriageDraft, StreamAutonomyConfig, StreamAutonomyLevel } from '@/db/types';
+import type { AgentMainChatState, TaskRecord, TaskListRecord, CreateTaskInput, UpdateTaskInput, TaskFilter, TaskAttentionSignals, DeadlineTask, NoteRecord, CreateNoteInput, UpdateNoteInput, NoteFilter, NoteKind, AreaRecord, CreateAreaInput, UpdateAreaInput, AreaFilter, StreamRecord, CreateStreamInput, UpdateStreamInput, DeckRecord, CreateDeckInput, UpdateDeckInput, UpdateUserStateInput, UserStateRecord, ScratchpadRecord, ExecutionScratchpadRecord, ApiKeyRecord, CreateApiKeyInput, UpdateApiKeyInput, TeamAiSettingsRecord, TeamChatTurnRecord, HomeRecord, HomeKind, DeviceRecord, CreateDeviceInput, UpdateDeviceInput, DeviceGrantRecord, DeviceGrantKind, DeviceKind, WorkerReportedState, WorkerHarnessReport, MemberRecord, MemberRole, TeamGrantRecord, TeamGrantKind, TeamConnectionRecord, TeamConnectionStatus, SharedTaskSource, SharedNoteSource, SharedSourceState, WorkerCommandRecord, WorkerCommandKind, WorkerCommandState, WorkerCommandActor, ExecutionPlacementRecord, ExecutionTransferRecord, NativeSessionRecord, ReviewCheckoutRecord, WorkspaceSetupRecord, SetupReferenceReport, FolderLinkRecord, Attachment, WorkspaceRecord, CreateWorkspaceInput, UpdateWorkspaceInput, WorkspaceWithCounts, WorkspaceStatus, WorkspaceIntegrationScope, ReferenceFolderRecord, CreateReferenceFolderInput, UpdateReferenceFolderInput, ExecutionRecord, ExecutionReviewRecord, ExecutionReviewContext, ExecutionTaskRecord, CreateExecutionInput, UpdateExecutionInput, ChatSessionWithExecution, ExecutionLocation, PreviewTargetRecord, CreatePreviewTargetInput, UpdatePreviewTargetInput, PreviewUrl, ChatSessionRecord, CreateChatSessionInput, UpdateChatSessionInput, ExternalSessionImportRecord, CreateExternalSessionImportInput, UpdateExternalSessionImportInput, ChatEventRecord, CreateChatEventInput, ChatEventSource, ChatRefRecord, CreateChatRefInput, ChatRefEntityType, TriggerRecord, CreateTriggerInput, UpdateTriggerInput, RunRecord, CreateRunInput, UpdateRunInput, RunStatus, RunTrigger, TriggerWithLastRun, RunArtifactRef, EntityVersionRecord, EntityVersionSnapshot, EntityVersionSource, EntityVersionEntityType, TaskStatus, Energy, Effort, NotificationChannelRecord, CreateNotificationChannelInput, UpdateNotificationChannelInput, WebPushSubscriptionRecord, CreateWebPushSubscriptionInput, NotificationDeliveryRecord, CreateNotificationDeliveryInput, StoredRenderedNotification, SkillUsageRecord, HarnessSettingsRecord, UpsertHarnessSettingsInput, HarnessOperationRecord, StreamStatus, TriagePassRecord, TriagePassTrigger, TriageDecisionRecord, TriageDecisionState, TriageActor, StreamLinkRecord, CreateStreamLinkInput, StreamOutcome, StreamRecordWithOutcomes, TriageDisposition, TriageDraft, StreamAutonomyConfig, StreamAutonomyLevel } from '@/db/types';
 import { DEFAULT_HARNESS, isKnownHarnessId, type HarnessId } from '@/lib/harness/registry';
 import { workspaceReviewPreferencesSchema } from '@/lib/workspaces/review-preferences';
 import { listEntityMarkers, remoteLinkTarget, splitRemoteId } from '@/lib/entity-refs/parse-markers';
 import { linksFromTexts } from '@/lib/entity-refs/derive-links';
 import { CHAT_PAGE_SIZE, MESSAGE_RECALL_LIMIT, TIMED_HISTORY_LIMIT } from '@/constants/chat';
 import { OUTCOME_SOURCES } from '@/db/types';
-import { mergeScratchpad } from '@/lib/scratchpad/merge';
+import { mergeScratchpad, SCRATCHPAD_MAX_LENGTH, ScratchpadChangedError, ScratchpadTooLongError } from '@/lib/scratchpad/merge';
 import { FILE_TOOL_NAMES, fileTargetPath, isSubagentTool } from '@/lib/executions/tool-display';
 import { isProgressNote, PROGRESS_NOTE_PHASE } from '@/lib/executions/progress-note';
 import { replyNamesTextFile } from '@/lib/sessions/reply-text';
@@ -281,6 +281,7 @@ export function getDeadlineTasks(opts: DeadlineTasksOptions = {}): DeadlineTask[
       parentId: tasks.parentId,
       hardDeadline: tasks.hardDeadline,
       blockedOn: tasks.blockedOn,
+      resurfaceAfter: tasks.resurfaceAfter,
       sourceTeamId: tasks.sourceTeamId, source: tasks.source,
     })
     .from(tasks)
@@ -313,6 +314,7 @@ export function getDeadlineTasks(opts: DeadlineTasksOptions = {}): DeadlineTask[
       dueToday: daysUntil === 0,
       blocked: isBlockerUnresolved(r.blockedOn),
       blockedOn: r.blockedOn ?? null,
+      resurfaceAfter: toDateOnly(r.resurfaceAfter) ?? null,
     });
   }
   return out;
@@ -4483,6 +4485,7 @@ export function saveScratchpad(body: string, base: string): ScratchpadSave {
     const stored = current?.body ?? '';
     const merged = stored !== base;
     const next = merged ? mergeScratchpad(base, body, stored) : body;
+    if (merged && next.length > SCRATCHPAD_MAX_LENGTH) throw new ScratchpadTooLongError();
     if (current && next === stored) return { record: current, merged };
     const now = new Date().toISOString();
     const record = db.insert(scratchpad)
@@ -12268,17 +12271,116 @@ export function listSessionReferences(opts: {
   };
 }
 
+/** A workstream's scratchpad, or null before anything was written in it (docs/scratchpad.md, "A workstream's pad"). */
+export function getExecutionScratchpad(executionId: string): ExecutionScratchpadRecord | null {
+  return getDb().select().from(executionScratchpads).where(eq(executionScratchpads.executionId, executionId)).get() ?? null;
+}
+
+export interface ExecutionScratchpadSave {
+  record: ExecutionScratchpadRecord;
+  /** True when another tab, device or team member wrote since `base`, so the saved text is both merged. */
+  merged: boolean;
+}
+
 /**
- * Update the session's scratch pad. Null clears it. Returns the updated
- * session row. The chat_refs side is unchanged — refs survive the
- * scratchpad text changing (the agent reads the latest body at
- * hydration time regardless).
+ * Save a workstream's scratchpad, shared by every chat tab in it. The same
+ * rule as the personal pad's `saveScratchpad`: `base` is the text the saving
+ * editor last had from here, and when the stored text moved on since, someone
+ * else wrote in between (another device, or a team member on a team's Home),
+ * so what's saved is the two merged (mergeScratchpad) and neither loses lines.
  */
-export function setSessionScratchPad(
-  sessionId: string,
-  scratchPad: string | null,
-): ChatSessionRecord | null {
-  return updateChatSession(sessionId, { scratchPad: scratchPad });
+export function saveExecutionScratchpad(executionId: string, body: string, base: string): ExecutionScratchpadSave {
+  const db = getDb();
+  return db.transaction(() => {
+    const current = db.select().from(executionScratchpads).where(eq(executionScratchpads.executionId, executionId)).get();
+    const stored = current?.body ?? '';
+    const merged = stored !== base;
+    const next = merged ? mergeScratchpad(base, body, stored) : body;
+    if (merged && next.length > SCRATCHPAD_MAX_LENGTH) throw new ScratchpadTooLongError();
+    if (current && next === stored) return { record: current, merged };
+    const now = new Date().toISOString();
+    const record = db.insert(executionScratchpads)
+      .values({ executionId, body: next, createdAt: now, updatedAt: now })
+      .onConflictDoUpdate({ target: executionScratchpads.executionId, set: { body: next, updatedAt: now } })
+      .returning().get();
+    return { record, merged };
+  }, { behavior: 'immediate' });
+}
+
+/**
+ * Refuse a message whose `@scratchpad` copy is out of date, before anything is
+ * saved. `version` is set when the person's app took the copy from the pad as
+ * that window last loaded it (its `updatedAt`, or '' when nothing was stored):
+ * if the stored pad has changed since, the app couldn't know which version the
+ * person means (docs/scratchpad.md). A copy from the open pad, or from typing
+ * kept in the browser, is what the person saw, and isn't checked.
+ */
+export function checkScratchpadCopy(input: { chatSessionId: string; content: string; version?: string | null }): void {
+  if (input.version == null || !input.content.includes('[[scratchpad]]')) return;
+  const stored = getDb()
+    .select({ updatedAt: executionScratchpads.updatedAt })
+    .from(chatSessions)
+    .innerJoin(executionScratchpads, eq(executionScratchpads.executionId, chatSessions.executionId))
+    .where(eq(chatSessions.id, input.chatSessionId))
+    .get();
+  if ((stored?.updatedAt ?? '') !== input.version) throw new ScratchpadChangedError();
+}
+
+/**
+ * Record what a message that mentions `@scratchpad` shares, once, when the
+ * person sends or queues it. Like an attachment, the copy belongs to the
+ * message from then on: a retry, a delivery from the queue or a later
+ * resend never changes it (docs/scratchpad.md, "A workstream's pad").
+ *
+ * - `visible`: the copy the person's app took as they pressed Send or Queue.
+ * - `copyFrom`: a resend of an earlier message in the same chat shares that
+ *   message's copy, or nothing if it had none.
+ *
+ * With neither, nothing is shared: the Home never fills in the pad itself,
+ * since only the person's app knows which version they meant. A message
+ * without the mention records nothing.
+ */
+export function shareScratchpadWithMessage(input: { messageId: string; chatSessionId: string; content: string; visible?: string | null; copyFrom?: string | null }): void {
+  if (!input.content.includes('[[scratchpad]]')) return;
+  const db = getDb();
+  let body: string;
+  if (input.copyFrom) {
+    const original = db.select({ body: messageScratchpads.body }).from(messageScratchpads)
+      .where(and(eq(messageScratchpads.messageId, input.copyFrom), eq(messageScratchpads.chatSessionId, input.chatSessionId))).get();
+    if (!original) return;
+    body = original.body;
+  } else if (input.visible != null) {
+    body = input.visible;
+  } else {
+    return;
+  }
+  const now = new Date().toISOString();
+  db.insert(messageScratchpads)
+    .values({ messageId: input.messageId, chatSessionId: input.chatSessionId, body, createdAt: now, updatedAt: now })
+    .onConflictDoNothing({ target: messageScratchpads.messageId })
+    .run();
+}
+
+/** Drop what a queued message shared, when the person takes it back out of the queue (to delete or edit it). */
+export function forgetSharedScratchpad(messageId: string): void {
+  getDb().delete(messageScratchpads).where(eq(messageScratchpads.messageId, messageId)).run();
+}
+
+/** The pad as shared with this message, or undefined when it shared none (an agent's message, or one from before shares were kept). */
+export function sharedScratchpadFor(messageId: string, chatSessionId?: string): string | undefined {
+  return getDb().select({ body: messageScratchpads.body }).from(messageScratchpads)
+    .where(chatSessionId ? and(eq(messageScratchpads.messageId, messageId), eq(messageScratchpads.chatSessionId, chatSessionId)) : eq(messageScratchpads.messageId, messageId))
+    .get()?.body;
+}
+
+/** The scratchpad of the workstream a chat belongs to. Null when the chat has no workstream or nothing was written. */
+export function getSessionScratchPad(sessionId: string): string | null {
+  return getDb()
+    .select({ body: executionScratchpads.body })
+    .from(chatSessions)
+    .innerJoin(executionScratchpads, eq(executionScratchpads.executionId, chatSessions.executionId))
+    .where(eq(chatSessions.id, sessionId))
+    .get()?.body ?? null;
 }
 
 // ─── Triggers ────────────────────────────────────────────────

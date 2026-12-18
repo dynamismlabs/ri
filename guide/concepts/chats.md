@@ -9,6 +9,8 @@ A chat is one piece of work you hand to an [agent](/docs/concepts/agents): fix t
 
 Click **New chat** on an agent, or on its row in the rail. Describe the work, attach any files, and click **Start**. [Your first agent and chat](/docs/getting-started/first-agent) walks through it.
 
+In a narrow window, **New chat** slides up from the bottom and fills most of the screen. The **+** inside the message box adds files and references. **Browse** on its right opens a drawer to start from a task, PR, branch or existing chat. Agent, model, branch and computer choices also open in a separate drawer with room to scroll. On a touch screen, tap search when you want to filter a list. Close the picker to return to your draft. The model, **Open** and **Start** share one row above the keyboard. **Open** creates the chat without sending your message yet.
+
 - **Harness and model.** The menu beside the message picks both. Your default comes from **Settings**, under **Models**. You can change the model in a running chat on Claude Code, Codex and OpenCode. Switching to another harness starts a new chat.
 - **Worktree or Live.** In a git repo, **Worktree** gives the chat its own copy of the project on its own branch, so chats never step on each other. **Live** works in the agent's own folder. In a folder that isn't a git repo, chats work in the folder.
 - **Run on.** If you run agents on more than one computer, pick where this chat runs. See [Your phone and other devices](/docs/getting-started/devices).
@@ -59,7 +61,7 @@ Next to the conversation, a panel shows what the chat is working with:
 | **Changes** | What it changed, file by file. |
 | **Files** | The folder it works in. |
 
-**Results**, **Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. Results lists the work this chat has [handed off to you](/docs/concepts/chats#when-a-chat-finishes-work), so you can read it without leaving the chat. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
+**Results**, **Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. The [scratchpad](/docs/concepts/scratchpad) is the same in every tab of the chat. Results lists the work this chat has [handed off to you](/docs/concepts/chats#when-a-chat-finishes-work), so you can read it without leaving the chat. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
 
 ## On your phone
 
@@ -85,6 +87,8 @@ A chat is **Working** while its agent is in a turn, and also while subagents it 
 A chat is unread when it has something new for you: a reply, or a subagent it left running reporting back. Commands it leaves running, like a test run or a dev server, don't mark it unread or keep it Working, and neither does anything its subagents start. Its reply once that work is done does. [Notifications](/docs/guides/notifications) says when a chat pings you.
 
 Open an unread chat and a **New** line marks where you left off, so in a long chat you can start reading there. Your own last message sits above it. The line stays put while you're in the chat, even after you reply, and it's gone the next time you open the chat.
+
+To change a chat's read state, keep it in the rail or rename it, open the three-dot menu at the top of the chat. **Mark as read** or **Mark as unread** comes first, then **Pin to rail** or **Unpin from rail**, then **Rename**.
 
 ## Work still going
 
@@ -112,15 +116,17 @@ A handoff stays the last thing in the chat, so a finished command never sits bet
 A chat that finishes something you'll check, use or decide on hands it off to you. The chat's last message tells you everything that matters: what it did or found, what that means, and what it needs from you. The handoff under it adds ways to open the work, check it and act on it in a minute, without reading back through the chat. If that last message only points at the handoff, the handoff shows its own summary too:
 
 - **Open it.** Buttons for the work itself. **Open locally** shows on the computer running it, and a link that opens on any device shows everywhere. The pull request shows its live checks, and a published package or document has its own button.
+- Open **Agent checks** at the top to see what the agent checked, what it couldn't test and details like the branch and commits. On a narrow screen, look for the check count. If the agent listed no checks, the button says **Details**.
 - **Screenshots** you can open and page through with the arrow keys, and any files the chat made.
-- **Calls the agent made.** The choices it made without asking, each with what it means for you. Press **Change this** to start a reply about one.
-- **Check it yourself.** Only the checks the agent can't make for you, like how something feels or a device it can't reach. Each says what you should see. If it doesn't match, press **Didn't work** to start a reply.
-- **Show details.** What the agent checked, what it couldn't test, and the technical record, like the branch, commits and test results.
-- **What happens next.** One button for what the agent does once you say go, like **Merge PR #81**. When the agent needs you to choose, it asks under **Your decision**, with each option as a button and the one it recommends marked. Pressing one sends that reply for you. To say something else, write in the message box.
+- **What the agent chose** lists decisions the agent made without asking and what they mean for you. Press **Change this** to start a reply about one.
+- **For you to check** lists only the checks the agent can't make for you, like how something feels or a device it can't reach. Each says what you should see. If it doesn't match, press **Didn't work** to start a reply.
+- **Your decision** shows a question and the options. The agent can mark one **Recommended**. Press an option to send that reply, or type your own in the message box. When there's just one next step, it gets a button at the bottom, like **Merge PR #81**.
+
+On a phone or in a narrow chat, the review button sits above the next step. Long labels wrap to fit.
 
 Findings and research come the same way: the verdict first, then the calls behind it and how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
 
-**Have another agent review the code** asks a separate agent, one that didn't do the work, to read it against your request and report what it finds. It only looks. It never changes, merges or ships anything. For work that isn't code, the button says **Have another agent check this**. To have every handoff from an agent reviewed this way, turn on **Review before handoff** in that agent's settings. It's off by default, since each review takes time and uses your plan.
+At the bottom, **Have another agent review the code** asks a separate agent to read the work against your request and report what it finds. It only looks. It never changes, merges or ships anything. For work that isn't code, the button says **Have another agent check this**. To have every handoff from an agent reviewed this way, turn on **Review before handoff** in that agent's settings. It's off by default, since each review takes time and uses your plan.
 
 If a chat finishes work without a handoff, ask it for one in the chat. To find an earlier one, open **Results** in the chat's Tools. **Saved results** in search (⌘K or Ctrl+K) lists them from every chat. A handoff never merges, ships or completes anything by itself.
 

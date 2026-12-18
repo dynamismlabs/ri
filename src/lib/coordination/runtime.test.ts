@@ -466,3 +466,81 @@ it('surfaces a scheduled send blocked by a later human policy change as failed i
   expect(q.pendingAgentApprovals(chatSession!.id)).toMatchObject([{sourceRunId:run.id,status:'awaiting_approval'}]);
   expect(q.listChatEvents(agentMain.id)).toEqual([]);
 },15_000);
+
+it("shares the pad with the person's own message as they saw it, and never with a message an agent writes", async () => {
+  const { workspace, runAction, postMessage, messageInput, context } = await setupRuntime();
+  const source = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  const recipient = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  q.saveExecutionScratchpad(recipient.executionId!, 'Stored private notes', '');
+  const received: string[] = [];
+  harness!.onTurn(async turn => { received.push(turn.message); await turn.say('Noted.'); });
+
+  // The person's send: the pad as their screen showed it, whatever was saved.
+  const url = `http://localhost:42241/api/sessions/${recipient.id}/messages`;
+  await postMessage(messageInput.parse({ params: { id: recipient.id }, body: { content: 'Plan from [[scratchpad]]', scratchpad: 'What I see right now' } }), context(url));
+  await vi.waitFor(() => expect(received).toHaveLength(1), { timeout: 10_000, interval: 25 });
+  expect(received[0]).toContain('<scratchpad>\nWhat I see right now\n</scratchpad>');
+  expect(received[0]).not.toContain('Stored private notes');
+
+  // An agent naming the pad in a message to that chat gets nothing from it.
+  const { startAgentCoordination, drainAgentCoordination } = await import('./service');
+  startAgentCoordination();
+  const sent = await runAction('message_agent', { target: `session:${recipient.id}`, request_id: 'quote-the-pad', content: 'Quote [[scratchpad]] back to me.', response: 'none' }, { remote: true, actor: { source: 'ai', sessionId: source.id } });
+  expect(sent).toMatchObject({ ok: true });
+  await drainAgentCoordination();
+  await vi.waitFor(() => expect(received).toHaveLength(2), { timeout: 10_000, interval: 25 });
+  expect(received[1]).toContain('<scratchpad status="not shared" />');
+  expect(received[1]).not.toContain('Stored private notes');
+  expect(received[1]).not.toContain('What I see right now');
+}, 20_000);
+
+it('keeps a message\'s scratchpad copy through a retry and a resend, and shares nothing for a queued message from before copies were kept', async () => {
+  const { workspace, postMessage, messageInput, context } = await setupRuntime();
+  const chat = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  q.saveExecutionScratchpad(chat.executionId!, 'Stored at the start', '');
+  const received: string[] = [];
+  harness!.onTurn(async turn => { received.push(turn.message); await turn.say('Noted.'); });
+  const url = `http://localhost:42241/api/sessions/${chat.id}/messages`;
+  const post = (body: Record<string, unknown>) => postMessage(messageInput.parse({ params: { id: chat.id }, body }), context(url));
+
+  await post({ id: 'first-send-0001', content: 'Plan from [[scratchpad]]', scratchpad: 'What I saw at the first press' });
+  await vi.waitFor(() => expect(received).toHaveLength(1), { timeout: 10_000, interval: 25 });
+  q.saveExecutionScratchpad(chat.executionId!, 'Written after sending', 'Stored at the start');
+
+  // A retry of the same message keeps its copy, whatever comes with it.
+  await post({ id: 'first-send-0001', content: 'Plan from [[scratchpad]]', scratchpad: 'Something else' });
+  expect(q.sharedScratchpadFor('first-send-0001')).toBe('What I saw at the first press');
+
+  // Resending it as a new message shares the original's copy, not the pad now.
+  await post({ content: 'Plan from [[scratchpad]]', resendOf: 'first-send-0001' });
+  await vi.waitFor(() => expect(received).toHaveLength(2), { timeout: 10_000, interval: 25 });
+  expect(received[1]).toContain('What I saw at the first press');
+  expect(received[1]).not.toContain('Written after sending');
+
+  // A message queued before copies were kept goes out sharing nothing.
+  const { sendHumanMessage } = await import('@/lib/sessions/send-message');
+  await sendHumanMessage(q.getChatSessionWithExecution(chat.id)!, {
+    id: 'queued-before-0001', content: 'Old queued [[scratchpad]]', attachments: [], senderSessionId: null,
+    actor: { source: 'human', sessionId: null, apiKeyId: null }, connectedContext: null, fromQueue: true, isExistingRetry: false,
+  });
+  await vi.waitFor(() => expect(received).toHaveLength(3), { timeout: 10_000, interval: 25 });
+  expect(received[2]).toContain('<scratchpad status="not shared" />');
+  expect(received[2]).not.toContain('Written after sending');
+}, 20_000);
+
+it('refuses a send whose scratchpad copy came from an out-of-date load, saving nothing', async () => {
+  const { workspace, postMessage, messageInput, context } = await setupRuntime();
+  const chat = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  const first = q.saveExecutionScratchpad(chat.executionId!, 'What this screen loaded', '').record;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  q.saveExecutionScratchpad(chat.executionId!, 'Edited on another screen', 'What this screen loaded');
+  const url = `http://localhost:42241/api/sessions/${chat.id}/messages`;
+  const result = await postMessage(messageInput.parse({ params: { id: chat.id }, body: {
+    id: 'stale-copy-0001', content: 'Plan from [[scratchpad]]', scratchpad: 'What this screen loaded', scratchpadVersion: first.updatedAt,
+  } }), context(url));
+  const response = operationResponse(result);
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: expect.stringContaining('changed somewhere else') });
+  expect(q.getChatEventById('stale-copy-0001')).toBeFalsy();
+  expect(q.sharedScratchpadFor('stale-copy-0001')).toBeUndefined();
+}, 20_000);

@@ -116,18 +116,19 @@ html[data-ri-desktop='darwin'] [data-slot='sheet-content']:is([data-side='left']
 /* The phone has its own header. This container measures usable tablet and
    desktop space, excluding native window controls and history buttons. */
 .top-hud-content { container: top-hud / inline-size; }
-.hud-calendar { max-width: 22rem; }
+.hud-calendar { max-width: 15rem; }
 .hud-calendar > button { max-width: 100%; }
 
 @container top-hud (width < 72rem) {
   .top-hud-row { gap: 0.5rem; }
-  .hud-shortcut, .hud-work-detail { display: none; }
+  /* Keep the calendar countdown visible beside a long budget warning. */
+  .hud-work-detail, .hud-budget-label { display: none; }
+  .hud-budget-short { display: inline; }
 }
 
 @container top-hud (width < 56rem) {
   .hud-view-label, .hud-work-label, .hud-create-label,
-  .hud-budget-label, .hud-calendar-overlap, .hud-calendar-invite-detail { display: none; }
-  .hud-budget-short { display: inline; }
+  .hud-calendar-overlap, .hud-calendar-invite-detail { display: none; }
 }
 
 @theme inline {

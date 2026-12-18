@@ -29,6 +29,7 @@ export async function buildChatUiGallery() {
       plugins: [{ name: 'isolated-gallery', setup(builder) {
         builder.onResolve({ filter: /^@\/lib\/trpc\/client$/ }, () => ({ path: fixtureClient }));
         builder.onResolve({ filter: /^@\/lib\/folders\/source$/ }, () => ({ path: path.join(repo, 'src/components/chat-ui/gallery/folder-source.ts') }));
+        builder.onResolve({ filter: /^@\/lib\/realtime\/page-stream$/ }, () => ({ path: path.join(repo, 'src/components/chat-ui/gallery/page-stream.ts') }));
         // Only the selected example is compiled into each standalone document.
         // The gallery has no reason to initialize unrelated component modules.
         builder.onResolve({ filter: /^@\/components\// }, args => {

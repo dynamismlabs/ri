@@ -114,27 +114,46 @@ async function openPage() {
   return page;
 }
 
-/** What a chat does in the moment after it opens: a card above fills in, a bar appears, a card below loads. */
+/**
+ * Opening holds for a bounded moment. Rendering the cards can take longer
+ * than that on a busy runner, so advance browser time independently of CPU
+ * speed while checking behavior inside that window.
+ */
+async function pauseOpeningClock(page: Page) {
+  await page.clock.install({ time: new Date('2026-12-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-12-01T00:00:01Z'));
+}
+
+/** Advance a paused browser clock through the frame that commits the scene. */
+async function renderWithClock(page: Page, scene: Scene) {
+  const committed = render(page, scene);
+  await page.clock.runFor(32);
+  return committed;
+}
+
+/** A card above fills in, a bar appears, then a card below loads during opening. */
 async function settle(page: Page, session: string) {
-  await page.waitForTimeout(80);
-  await render(page, { session, top: 90 });
-  await page.waitForTimeout(80);
-  await render(page, { session, top: 90, bar: 40 });
-  await page.waitForTimeout(80);
-  await render(page, { session, top: 90, bar: 40, bottom: 320 });
-  await page.waitForTimeout(500);
+  await page.clock.runFor(80);
+  await renderWithClock(page, { session, top: 90 });
+  await page.clock.runFor(80);
+  await renderWithClock(page, { session, top: 90, bar: 40 });
+  await page.clock.runFor(80);
+  await renderWithClock(page, { session, top: 90, bar: 40, bottom: 320 });
+  await page.clock.runFor(500);
 }
 
 it('opens at the latest message and stays there while the chat settles', async () => {
   const page = await openPage();
   try {
-    await render(page, { session: 'a', loading: true });
-    await page.waitForTimeout(100);
-    await render(page, { session: 'a' });
-    await page.waitForTimeout(50);
+    await pauseOpeningClock(page);
+    await renderWithClock(page, { session: 'a', loading: true });
+    await page.clock.runFor(100);
     await mark(page);
+    const opened = await renderWithClock(page, { session: 'a' });
+    await page.clock.runFor(50);
     await settle(page, 'a');
-    const painted = await frames(page);
+    const painted = (await frames(page)).filter((f) => f.t > opened);
+    expect(painted.at(-1)!.t - opened).toBeLessThan(SETTLE_MS);
     expect(painted.length).toBeGreaterThan(10);
     expect(painted[0]!.top).toBeGreaterThan(1_000);
     expect(worstGap(painted)).toBeLessThanOrEqual(1);
@@ -146,16 +165,18 @@ it('opens at the latest message and stays there while the chat settles', async (
 it('opens the next chat at its latest message too, even after scrolling up in the last one', async () => {
   const page = await openPage();
   try {
-    await render(page, { session: 'a' });
-    await page.waitForTimeout(SETTLE_MS + 200);
+    await pauseOpeningClock(page);
+    await renderWithClock(page, { session: 'a' });
+    await page.clock.runFor(SETTLE_MS + 200);
     await page.mouse.move(450, 300);
     await page.mouse.wheel(0, -1_500);
-    await page.waitForTimeout(300);
+    await page.clock.runFor(300);
     // Straight to the next chat, its transcript already loaded.
     await mark(page);
-    const switched = await render(page, { session: 'b' });
+    const switched = await renderWithClock(page, { session: 'b' });
     await settle(page, 'b');
     const painted = (await frames(page)).filter((f) => f.t > switched);
+    expect(painted.at(-1)!.t - switched).toBeLessThan(SETTLE_MS);
     expect(painted.length).toBeGreaterThan(10);
     expect(worstGap(painted)).toBeLessThanOrEqual(1);
   } finally {
@@ -166,17 +187,20 @@ it('opens the next chat at its latest message too, even after scrolling up in th
 it('leaves you where you scrolled to while the chat settles', async () => {
   const page = await openPage();
   try {
-    await render(page, { session: 'a' });
-    await page.waitForTimeout(100);
+    await pauseOpeningClock(page);
+    const opened = await renderWithClock(page, { session: 'a' });
+    await page.clock.runFor(100);
     await page.mouse.move(450, 300);
     await page.mouse.wheel(0, -800);
-    await page.waitForTimeout(200);
+    await page.clock.runFor(200);
     const before = (await frames(page)).at(-1)!;
     expect(before.gap).toBeGreaterThan(400);
     await mark(page);
-    await render(page, { session: 'a', bottom: 320, bar: 40 });
-    await page.waitForTimeout(500);
+    await renderWithClock(page, { session: 'a', bottom: 320, bar: 40 });
+    await page.clock.runFor(500);
     const painted = await frames(page);
+    expect(painted.at(-1)!.t - opened).toBeLessThan(SETTLE_MS);
+    expect(painted.length).toBeGreaterThan(10);
     // The card below and the bar don't pull the view back down.
     expect(Math.min(...painted.map((f) => f.top))).toBeGreaterThanOrEqual(before.top - 1);
     expect(Math.max(...painted.map((f) => f.top))).toBeLessThanOrEqual(before.top + 1);

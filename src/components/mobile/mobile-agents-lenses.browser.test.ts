@@ -4,9 +4,10 @@
  * agent Chats tab (`AgentOverview`), with the real data hooks over a seeded
  * query cache and only the dashboard context stubbed.
  *
- * Checks that the Agents tab opens on Unread, with what wants you first and
- * each chat's status line, that its counts and the tab bar's badge agree,
- * that Working lists what's running and only that, that Agents lists every
+ * Checks that the Agents tab opens on Agents, with Unread and Working beside
+ * it, that Unread shows each chat's status line and its count agrees with
+ * the tab bar's badge, that Working lists what's running and only that,
+ * that Agents lists every
  * agent with its own state and counts and its chats one tap away, that the
  * picked tab is remembered across a reload, and that an agent's Chats tab
  * opens on All (pins, then every chat newest first) with Unread and Working
@@ -212,12 +213,14 @@ const rowTitles = (page: Page) =>
   );
 const actions = (page: Page) => page.evaluate(() => (window as unknown as { actions: { kind: string; value: string }[] }).actions);
 
-it('opens on Unread with what wants you first, and counts agree with the tab bar', async () => {
+it('puts Agents first, and Unread shows what wants you with matching counts', async () => {
   const { page, errors } = await phone();
   try {
     // Counts sit in the tabs: 4 want you (a reply from Ri, a blocked chat,
     // two unread), 2 are running. Agents carries none.
-    expect(await tabs(page)).toEqual(['Unread4', 'Working2', 'Agents']);
+    expect(await tabs(page)).toEqual(['Agents', 'Unread4', 'Working2']);
+    expect(await selected(page)).toBe('Agents');
+    await page.getByRole('group', { name: 'Show chats' }).getByRole('button', { name: /^Unread/ }).tap();
     expect(await selected(page)).toBe('Unread4');
     // Something is blocked on you, so Unread's count pulses.
     expect(await page.locator('[data-value="unread"] .ri-segment-count').getAttribute('class')).toContain('ri-segment-pulse');

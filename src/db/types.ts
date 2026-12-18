@@ -4,7 +4,7 @@
 import type { InferSelectModel, InferInsertModel } from 'drizzle-orm';
 import type { HarnessId } from '@/lib/harness/registry';
 import type {
-  userState, scratchpad, harnessSettings, harnessOperations, areas, stream, tasks, taskCompletions, taskStatusChanges, notes, decks, apiKeys, home, devices, deviceGrants, members, teamGrants, teamConnections, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks,
+  userState, scratchpad, executionScratchpads, messageScratchpads, harnessSettings, harnessOperations, areas, stream, tasks, taskCompletions, taskStatusChanges, notes, decks, apiKeys, home, devices, deviceGrants, members, teamGrants, teamConnections, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks,
   teamActivity, memberPreferences, memberChatViews, memberExecutionViews, workspaces, referenceFolders, executions, executionTasks, executionReviews, chatSessions, externalSessionImports, chatEvents, queuedMessages, chatRefs, agentCoordinationRequests, agentCoordinationDeliveries,
   triggers, runs, previewTargets, entityVersions, workResults, workResultTasks, workResultDecisions, workResultAiReviews,
   notificationChannels, webPushSubscriptions, notificationDeliveries,
@@ -97,6 +97,8 @@ export type UpdateUserStateInput = Partial<
 // ─── Scratchpad ────────────────────────────────────────────────
 
 export type ScratchpadRecord = InferSelectModel<typeof scratchpad>;
+export type ExecutionScratchpadRecord = InferSelectModel<typeof executionScratchpads>;
+export type MessageScratchpadRecord = InferSelectModel<typeof messageScratchpads>;
 
 export type HarnessSettingsRecord = InferSelectModel<typeof harnessSettings>;
 export type UpsertHarnessSettingsInput = Omit<InferInsertModel<typeof harnessSettings>, 'id'> & { id?: string };
@@ -187,6 +189,9 @@ export interface DeadlineTask {
   /** An unresolved blocker (a blocker that is not Done) sits on this task. */
   blocked: boolean;
   blockedOn: string | null;
+  /** "Snooze until", a bare `YYYY-MM-DD`. A day after today keeps the task
+   *  out of the Deck badge while it stays listed (lib/deck/deadline-badge.ts). */
+  resurfaceAfter: string | null;
 }
 
 // ─── Task Completions ─────────────────────────────────────────

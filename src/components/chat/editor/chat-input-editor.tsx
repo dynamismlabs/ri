@@ -277,6 +277,11 @@ export interface ChatInputEditorProps {
    */
   mentionAgents?: AgentMentionItem[];
   /**
+   * Offer `@scratchpad`: the chat belongs to a workstream, whose pad every
+   * tab shares (docs/scratchpad.md). Omitted: not offered.
+   */
+  mentionScratchpad?: boolean;
+  /**
    * Reference folders surfaced in the `@`-picker
    * (docs/reference-folders-spec.md §8). Selecting one inserts a folder
    * mention. Typing `/` after it optionally searches within the folder.
@@ -440,6 +445,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       mentionFiles,
       searchMentionEntities,
       mentionAgents,
+      mentionScratchpad,
       sourceChatId,
       mentionReferenceFolders,
       loadReferenceTree,
@@ -499,6 +505,8 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
     searchMentionEntitiesRef.current = searchMentionEntities;
     const mentionAgentsRef = useRef(mentionAgents);
     mentionAgentsRef.current = mentionAgents;
+    const mentionScratchpadRef = useRef(mentionScratchpad);
+    mentionScratchpadRef.current = mentionScratchpad;
     const mentionReferenceFoldersRef = useRef(mentionReferenceFolders);
     mentionReferenceFoldersRef.current = mentionReferenceFolders;
     const loadReferenceTreeRef = useRef(loadReferenceTree);
@@ -867,6 +875,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
             searchMentionEntitiesRef.current?.(search) ??
             Promise.resolve({ tasks: [], notes: [], totals: { tasks: 0, notes: 0 } }),
           getAgents: () => mentionAgentsRef.current ?? [],
+          hasScratchpad: () => mentionScratchpadRef.current ?? false,
           getReferenceFolders: () => mentionReferenceFoldersRef.current ?? [],
           loadReferenceTree: (id: string) =>
             loadReferenceTreeRef.current?.(id) ?? Promise.resolve([]),
